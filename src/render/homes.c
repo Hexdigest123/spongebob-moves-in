@@ -134,7 +134,7 @@ static RentPoint roof_top(Object o, int facing, Rectangle box, Vector2 step)
     return (RentPoint){(x-y)*step.x,(x+y)*step.y-catalog[o.kind].anchor*box.height};
 }
 
-static bool clear_of_numbers(RentPoint p, float r, const RentPlate *plates, int count)
+static bool clear_rent(RentPoint p, float r, const RentPlate *plates, int count)
 {
     for (int i = 0; i < count; ++i) {
         RentPlate b = plates[i];
@@ -146,8 +146,8 @@ static bool clear_of_numbers(RentPoint p, float r, const RentPlate *plates, int 
 }
 
 // Include originals whose other addresses are offscreen.
-enum { MAX_NUMBERS = BRANCH_LIMIT*STATION_COUNT, RENT_PASSES = 3 };
-static int rent_numbers(const Game *g, const Art *art, Rectangle area, Vector2 step, RentPlate *plates)
+enum { MAX_NUMBERS = BRANCH_LIMIT*STATION_COUNT, MAX_PLATES = MAX_NUMBERS+POST_CONTROLS, RENT_PASSES = 3 };
+static int rent_obstacles(const Game *g, const Art *art, Rectangle area, Vector2 step, RentPlate *plates)
 {
     bool numbered[KIND_COUNT] = {0};
     int count = 0;
@@ -166,6 +166,16 @@ static int rent_numbers(const Game *g, const Art *art, Rectangle area, Vector2 s
         box.y = 0;
         Rectangle p = shop_number_box(g,o.kind,box,facing,b,NULL);
         if (p.width) plates[count++] = (RentPlate){top.x+p.x,top.y+p.y,p.width,p.height};
+    }
+    // The HUD has already made space for the natural roof positions. Keep
+    // its actual controls clear throughout both searches for a new position.
+    Rectangle bounds[POST_CONTROLS];
+    int controls = g->post_controls ? g->post_controls(g,art,bounds) : 0;
+    double z = zoom_scale(g->camera.zoom);
+    double dx = g->camera.center.x*z-VIEW_W*.5, dy = g->camera.center.y*z-VIEW_H*.5;
+    for (int i = 0; i < controls; ++i) {
+        Rectangle b = bounds[i];
+        plates[count++] = (RentPlate){dx+b.x,dy+b.y,b.width,b.height};
     }
     return count;
 }
@@ -215,7 +225,7 @@ static void shift_rent(const RentCoin *coin, float r, const RentPlate *plates, i
 {
     HomeSprite *s = coin->sprite;
     RentPoint p = coin->roof;
-    RentPlate nearby[MAX_NUMBERS];
+    RentPlate nearby[MAX_PLATES];
     int n = 0;
     float down = near ? fminf(RENT_RISE,s->box.height) : s->box.height;
     float reach = s->box.width*.5f+r+6;
@@ -235,7 +245,7 @@ static void shift_rent(const RentCoin *coin, float r, const RentPlate *plates, i
                 RentPoint q = {p.x+d.x,p.y+d.y};
                 if (d.y < -RENT_RISE) continue;
                 double gap = clearance(coin,q,2*r+4,near,total,space);
-                if (gap < space || (gap == space && dx*dx+dy*dy >= best) || !clear_of_numbers(q,r+6,nearby,n)) continue;
+                if (gap < space || (gap == space && dx*dx+dy*dy >= best) || !clear_rent(q,r+6,nearby,n)) continue;
                 space = gap;
                 best = dx*dx+dy*dy;
                 s->rent_offset = d;
@@ -290,7 +300,7 @@ static bool separate_rents(RentCoin *coins, RentPoint *near, size_t n, float r, 
 
 static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle area)
 {
-    RentPlate plates[MAX_NUMBERS];
+    RentPlate plates[MAX_PLATES];
     int count = -1;
     float r = rent_radius(g);
     Vector2 step = project(zoom_scale(g->camera.zoom),0);
@@ -301,13 +311,13 @@ static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle 
         HomeSprite *s = &view.items[i];
         if (s->fish || s->home->rent || s->home->construction) continue;
         if (count < 0) {
-            count = rent_numbers(g,art,area,step,plates);
+            count = rent_obstacles(g,art,area,step,plates);
             coins = malloc(view.count*sizeof *coins);
             near = malloc(view.count*sizeof *near);
         }
         RentCoin c = {.sprite=s,.roof=roof_top(home_object(s->home),s->home->facing,s->box,step)};
         c.roof.y -= r+8;
-        c.constrained = !clear_of_numbers(c.roof,r+6,plates,count);
+        c.constrained = !clear_rent(c.roof,r+6,plates,count);
         if (c.constrained) shift_rent(&c,r,plates,count,NULL,0);
         if (coins) coins[n++] = c;
     }

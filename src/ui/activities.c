@@ -332,6 +332,15 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     Vector2 p = center(box);
     Rectangle pill = around(p,106*scale,44*scale);
     bool hot = ui_hover(ui,box);
+    // Let a passing wish show through the clear corners and margins. Test
+    // the resting outline; the extra hover stroke must not capture a click.
+    if (hot && act.type == ACT_WORK_PANEL && at_post(ui->game,act.value) &&
+        (ui->act.type == ACT_RESIDENT || ui->act.type == ACT_CIVILIAN)) {
+        Vector2 q = ui->game->pointer;
+        float straight = (pill.width-pill.height)/2;
+        Vector2 closest = {fminf(p.x+straight,fmaxf(p.x-straight,q.x)),p.y};
+        hot = CheckCollisionPointCircle(q,closest,pill.height/2+2*scale);
+    }
     if (hot) ui->act = act;
     if (!ui->draw) return;
 
@@ -818,11 +827,25 @@ void activity_hud(Ui *ui)
 
 // Like rent, these timers stay put when a pedestrian passes behind them.
 // Reserve both orders before placing either timer, even during a meal.
-static void post_timers(Ui *ui, Layout *layout)
+static int post_timers(Ui *ui, Layout *layout)
 {
     const Game *g = ui->game;
+    const FirstDay *d = &g->day;
+    for (int i = 0; i < FIND_COUNT; ++i)
+        if (d->finds.item[i].tile) layout->placed[layout->used++] = ground_find_box(g,i);
+    layout->finds = layout->used-layout->pickups;
+    if (g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who)) {
+        Rectangle b = g->activity_box;
+        layout->placed[layout->used++] = around(center(b),b.width+6,b.height+6);
+    }
+    if (g->discovery_ticks > 0) layout->placed[layout->used++] = discovery_box(false);
+    layout->placed[layout->used++] = (Rectangle){262,view_bounds().y+110,756,52};
+    reserve_stations(layout,g);
+    if (d->work[PATRICK].phase == WORK_OUTSIDE)
+        layout->placed[layout->used++] = building(g,PATRICK_LOT);
     Rectangle anchors[REG-KEVIN+1] = {0};
     layout->used += post_roofs(g,layout->placed+layout->used);
+    int first = layout->used;
     for (int i = KEVIN; i <= REG; ++i) {
         if (!at_post(g,i) || !resident_available(g,i)) continue;
         Rectangle body = performance_box(g,i), meal = meal_cloud_box(g,i);
@@ -834,6 +857,25 @@ static void post_timers(Ui *ui, Layout *layout)
         if (anchors[i-KEVIN].width)
             timer(ui,layout,anchors[i-KEVIN],(Action){ACT_WORK_PANEL,i},g->day.work[i].ticks,work_duration(i));
     }
+    return first;
+}
+
+// Use the very same placement while a drag hides the HUD. Only the fixed
+// controls are needed; never ask for a home view or resolve pointer hits.
+int post_controls(const Game *g, const Art *art, Rectangle bounds[POST_CONTROLS])
+{
+    if (!at_post(g,KEVIN) && !at_post(g,REG)) return 0;
+    Ui ui = {.game=g,.art=art};
+    int n = pickup_targets(&ui,bounds);
+    Layout layout = {.pickups=n};
+    for (int i = 0; i < n; ++i) layout.placed[layout.used++] = bounds[i];
+    int first = post_timers(&ui,&layout);
+    for (int i = first; i < layout.used; ++i) bounds[n++] = layout.placed[i];
+    if (layout.pending) {
+        Rectangle v = view_bounds();
+        bounds[n++] = (Rectangle){520+v.x,572-v.y,233-2*v.x,140};
+    }
+    return n;
 }
 
 void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
@@ -850,19 +892,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     if (!active) return;
     Layout layout = {.pickups=count};
     for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
-    for (int i = 0; i < FIND_COUNT; ++i)
-        if (d->finds.item[i].tile) layout.placed[layout.used++] = ground_find_box(g,i);
-    layout.finds = layout.used-count;
     bool open = g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who);
-    if (open) {
-        Rectangle b = g->activity_box;
-        layout.placed[layout.used++] = around(center(b),b.width+6,b.height+6);
-    }
-    if (g->discovery_ticks > 0) layout.placed[layout.used++] = discovery_box(false);
-    layout.placed[layout.used++] = (Rectangle){262,view_bounds().y+110,756,52};
-    reserve_stations(&layout,g);
-    if (d->work[PATRICK].phase == WORK_OUTSIDE)
-        layout.placed[layout.used++] = building(g,PATRICK_LOT);
     post_timers(ui,&layout);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {

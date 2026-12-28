@@ -181,10 +181,14 @@ static inline Vector2 carried_meal(Vector2 pointer, bool left)
     return (Vector2){pointer.x + (flip ? -59 : 59), pointer.y-39};
 }
 
-typedef struct {
+// The street can ask the HUD for pickups, two bodies, orders and timers,
+// plus the overflow strip. Keep the renderer independent of menu code.
+enum { POST_CONTROLS = PICKUP_CAPACITY + 2*3 + 1 };
+typedef struct Game {
     Town town;
     FirstDay day;
     City *city; // Borrowed from the platform session. Game snapshots never free this.
+    int (*post_controls)(const struct Game *, const Art *, Rectangle bounds[POST_CONTROLS]);
     CityId branch_selected, branch_moving;
     CityId pennant_selected, pennant_moving;
     CounterReview counter;
@@ -534,6 +538,7 @@ static inline Cell parcel_origin(int id)
 
 // All screen positions below are in design units. Use the same layout for hits and drawing.
 Action menus(const Game *game, const Art *art, bool draw);
+int post_controls(const Game *g, const Art *art, Rectangle bounds[POST_CONTROLS]);
 void restaurant_queue_openings(Game *game, BranchSites before);
 const char *branch_capacity_label(Station station);
 const char *garden_goal(const Game *g);

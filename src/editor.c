@@ -13,7 +13,8 @@ void game_init(Game *game)
 {
     *game = (Game){.selected = -1, .moving = -1, .hovered = -1, .bubbles = true,
                    .drag_food = -1, .focus_who = -1, .find_index = -1, .production_index = -1, .slot = -1,
-                   .hover_cell = {-1, -1}, .last_cell = {-1, -1}, .clear_kind = KIND_COUNT};
+                   .hover_cell = {-1, -1}, .last_cell = {-1, -1}, .clear_kind = KIND_COUNT,
+                   .post_controls = post_controls};
     starter_town(&game->town);
     camera_home(&game->camera);
 }
