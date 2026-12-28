@@ -176,7 +176,7 @@ if(BUILD_TESTING)
                  mood jellies level fishing fish_walk fishing_story jelly_food lighting
                  commute work fields encounters juice quests decor activities destinations rig_data discovery
                  preferences dialogue cinema plankton selling pantry drumming larry films school chum workshop market
-                  orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
+                  orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story tasting_clock ticki leash gary leash_story tiki_guest
                   lagoon_guest bubble_ride retreat daily outings finds icecream requests gifts museum passport cake station_audio
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk critic critic_walk manray manray_walk jail good_deed
                   households newcomers dishes dish_save progression save_recovery save_race manray_audio city terrain city_route camera_sim city_stroke live_land
@@ -187,7 +187,7 @@ if(BUILD_TESTING)
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
                   prizes prizes_play prizes_render wardrobe outfit_render)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(dish_save|save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes)$")
+        if(test MATCHES "^(dish_save|tasting_clock|save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes)$")
             target_link_libraries(${test}_test PRIVATE town_core)
         elseif(test MATCHES "^(dishes|households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
             target_link_libraries(${test}_test PRIVATE town_play)

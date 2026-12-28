@@ -897,7 +897,7 @@ bool day_learned(const FirstDay *day, int product)
     return false;
 }
 
-int day_lesson(const FirstDay *day, int who)
+static int lesson_at(const FirstDay *day, int who, int elapsed)
 {
     if ((unsigned)who >= RESIDENT_COUNT || !day_built(day,BAKERY_LOT)) return -1;
     for (int i = 0; i < LESSONS; ++i) {
@@ -908,8 +908,13 @@ int day_lesson(const FirstDay *day, int who)
     }
     // Even an ordinary Toast roll must wait to teach a later recipe. Delivery
     // and the discovery board both consult this before crediting the meal.
-    if (day->shake_window[who]) return -1;
+    if (day->shake_window[who] > elapsed) return -1;
     return dish_lesson(day,who);
+}
+
+int day_lesson(const FirstDay *day, int who)
+{
+    return lesson_at(day,who,0);
 }
 
 static void learn(FirstDay *day, int food)
@@ -2266,9 +2271,9 @@ bool meal_stock_only(int food)
 
 // Replace the previous meal after a timeout or a lesson. Otherwise a regular
 // Toast roll could trigger the next lesson immediately.
-static int next_meal(const City *city, const FirstDay *day, int who, unsigned *seed, bool replace)
+static int next_meal(const City *city, const FirstDay *day, int who, unsigned *seed, bool replace, int elapsed)
 {
-    int lesson = day_lesson(day,who), previous = day->wishes[who].food;
+    int lesson = lesson_at(day,who,elapsed), previous = day->wishes[who].food;
     if (late_dish(lesson) && previous == LESSON_WISH) replace = true;
     if (lesson >= 0 && (!replace || previous != LESSON_WISH)) return LESSON_WISH;
     int demand[FAMILIES] = {0}, repeats[FOOD_COUNT] = {0};
@@ -2292,11 +2297,11 @@ static int next_meal(const City *city, const FirstDay *day, int who, unsigned *s
     bool tasting = !day->kelp_furry && day->kitchen.stock[KELP_SHAKE] > 0 &&
                    day_recipe(day,KELP_SHAKE);
     bool reserve = tasting && !day_away(day,DAVE) && day->visits[DAVE] <= 0 &&
-                   (day_timed_wish(day,DAVE) || day->shake_window[DAVE]);
+                   (day_timed_wish(day,DAVE) || day->shake_window[DAVE] > elapsed);
     unsigned basics = preference_weight(who,BURGER) + preference_weight(who,SALAD);
     // Budget both waits at 1x, even if the player changes speed mid-tasting.
     // The second shake only needs to be served before the window closes.
-    int window = day->shake_window[who];
+    int window = day->shake_window[who] > elapsed ? day->shake_window[who]-elapsed : 0;
     int left = window - day->wishes[who].wait;
     unsigned weights[FOOD_COUNT];
     unsigned total = 0;
@@ -2324,7 +2329,7 @@ static int next_meal(const City *city, const FirstDay *day, int who, unsigned *s
         weights[food] = w;
         total += w;
     }
-    if (weights[KELP_SHAKE] && (tasting || day->shake_window[who])) return KELP_SHAKE;
+    if (weights[KELP_SHAKE] && (tasting || window)) return KELP_SHAKE;
     // Keep the normal seeded draw, but prioritize stocked chum over Toast.
     if (weights[CHUM_BURGER] || weights[KRABBY_KLONE]) {
         total -= weights[TOAST];
@@ -2362,16 +2367,20 @@ unsigned city_story_wish_step(const City *city, FirstDay *day, int ticks)
             active |= 1u << i;
     // Advance to each deadline in order, even if a single step spans several.
     // Simultaneous offers always draw in the same resident order after reload.
+    int elapsed = 0;
     while (ticks > 0 && active) {
         int step = ticks;
         for (int i = 0; i < RESIDENT_COUNT; ++i)
             if ((active & (1u<<i)) && step > WISH_TICKS-day->wish_age[i])
                 step = WISH_TICKS-day->wish_age[i];
+        // Read the tasting clock at this deadline. Only day_advance_meal
+        // consumes the frame's active ticks, after all wishes have refreshed.
+        elapsed += step;
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!(active & (1u<<i))) continue;
             day->wish_age[i] += step;
             if (day->wish_age[i] < WISH_TICKS) continue;
-            day->wishes[i].food = next_meal(city,day,i,&day->random,true);
+            day->wishes[i].food = next_meal(city,day,i,&day->random,true,elapsed);
             day->wish_age[i] = 0;
             changed |= 1u << i;
         }
@@ -2422,7 +2431,7 @@ bool city_story_deliver(const City *city, FirstDay *day, int who, int served, Pa
         ++day->growth_orders;
     w->wait = (fullness[w->food] + 1 + (int)roll(&seed, 3)) * SIM_HZ;
     day->wish_age[who] = 0;
-    w->food = next_meal(city,day,who,&seed,lesson >= 0);
+    w->food = next_meal(city,day,who,&seed,lesson >= 0,0);
     day->random = seed;
     if (paid) *paid = p;
     return true;
