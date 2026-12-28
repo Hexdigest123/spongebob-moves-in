@@ -21,6 +21,7 @@ static const struct {
                                                     [FACE_ANNOYED]={UI_CUSTOMER_DISGUSTED,112,216}}},
     [TUNA_SPEAKER-RESIDENT_COUNT] = {"Talking Tuna Fish", {{UI_TALKING_TUNA,256,133}}},
     [CRICKET_SPEAKER-RESIDENT_COUNT] = {"Cricket", {{UI_CRICKET,228,203}}},
+    [MARTIAN_TV_SPEAKER-RESIDENT_COUNT] = {"Martian TV", {{UI_MARTIAN_TV,224,173}}},
     // The two reunion portraits use the full texture at the reviewed proportions.
     [IRON_EYE_SPEAKER-RESIDENT_COUNT] = {"Iron Eye", {{UI_IRON_EYE,132,192}}},
     [TORPEDO_BELLY_SPEAKER-RESIDENT_COUNT] = {"Torpedo Belly", {{UI_TORPEDO_BELLY,192,192}}},
@@ -71,11 +72,13 @@ static void speech(const Ui *ui, const StoryLine *line)
         bounds = (Rectangle){170-w/2,bottom-h,w,h};
         name = speakers[i].name;
     } else {
-        // The reunion depicts the uniform even if he changed on the way there.
+        // The scripted disguises stay in the picture if the player changes clothes.
         int scene = ui->game->talk_scene;
-        bool uniform = who == KRABS && (scene == TALK_NAVY_3616 || scene == TALK_NAVY_3617);
-        portrait = uniform ? outfit_picture(art,OUTFIT_NAVY) :
-                             resident_picture(art,&ui->game->day,who,line->face);
+        if (who == KRABS && (scene == TALK_NAVY_3616 || scene == TALK_NAVY_3617))
+            portrait = outfit_picture(art,OUTFIT_NAVY);
+        else if (who == PATRICK && (scene == TALK_MARS_3724 || scene == TALK_MARS_3728 || scene == TALK_MARS_3729))
+            portrait = outfit_picture(art,OUTFIT_MARTIAN);
+        else portrait = resident_picture(art,&ui->game->day,who,line->face);
         // Restore the full figure proportions used in the task journal.
         float aspect = who == DAVE || who == JUDY || who == HARRY || who == PLANKTON || who == GENE ||
                        is_household(who) ? .5f :

@@ -150,7 +150,51 @@ objective 3612 and its quest line. The separate quest 3613 in `q_0.json`
 is silent. Handle its grants before 3614, outside the dialogue panel.
 In 3616 and 3617 Mr. Krabs uses his Navy portrait even if the player
 changed clothes during the trip. The panel leaves his wardrobe alone.
-All other resident lines follow the current outfit.
+All other Navy resident lines follow the current outfit.
+
+**Invasion of the Bottomite Snatchers (HEX-788, dialogue only):** Use the
+same `story_talk`, `story_line` and `story_has_next` calls as Navy. The 18
+`TALK_MARS_*` exchanges are callable from code. No calendar, quest, grant
+or save changes open them. Each starts at index zero and ends with its own
+Finish or Skip and the usual 150 free-map ticks. Bill and Squilliam remain
+the final newcomer scenes. No Mars scene occupies a `TALK` bit.
+
+| `TALK_MARS_` suffix | `Dialogs.csv` character IDs | `!!QUEST_ID` key suffixes | Boundary |
+|---|---|---|---|
+| `3700` | 2208–2213 | `3700_TEXT1`–`6` | Martian TV on page 3 |
+| `3702` | 2216–2223 | `3702_TEXT1`–`8` | Moneygrubbing Krabs on page 3 uses happy |
+| `3704` | 2226–2233 | `3704_TEXT1`–`8` | First two coffins |
+| `3706` | 2236–2240 | `3706_TEXT1`–`5` | Quest line starts at 2241 |
+| `3708` | 2244–2251 | `3708_TEXT1`–`8` | Cauldron |
+| `3710` | 2254–2262 | `3710_TEXT1`–`9` | Find the Junkers |
+| `3712` | 2265–2274 | `3712_TEXT1`–`10` | First order |
+| `3714` | 2277–2281 | `3714_TEXT1`–`5` | Wagon wheel |
+| `3716` | 2284–2288 | `3716_TEXT1`–`5` | Back to the Junkers |
+| `3718` | 2291–2298 | `3718_TEXT1`–`8` | Ten shakes |
+| `3720` | 2301–2305 | `3720_TEXT1`–`5` | Last objective of the quest line |
+| `3722` | 2308–2313 | `3722_TEXT1`–`6` | Finish before quest-line completion 2314 |
+| `3722_ROCKET` | 2315–2320 | `3722_TEXT8`–`13` | After 2314, before the costume objective |
+| `3724` | 2323–2326 | `3724_TEXT1`–`4` | Third coffin |
+| `3726` | 2329–2334 | `3726_TEXT1`–`6` | Outward trip; 2336 (3727) only marks completion |
+| `3728` | 2337–2344 | `3728_TEXT1`–`8` | After 3727, before the return trip |
+| `3729` | 2347–2359 | `3729_TEXT1`–`13` | Home after return completion 2346 |
+| `3730` | 2360–2362 | `3730_TEXT1`–`3` | Separate closing for an unfinished event only |
+
+Use the 123 character rows in order. The other 32 rows are 15 objective
+starts and completions and the two quest-line markers. Both trips require
+tasks 607 and 608 in `q_0.json` event 17. Only 3728 closes the event.
+`MicroEvents.csv` lists 3730 separately. The two spare English keys
+`3726_TEXT7` and `3726_TEXT8` have no dialogue records. Keep both of Iron
+Eye's whispers. Replace `||` with a space and drop the two single layout
+bars after spaces in 2209. The panel wraps the localized English itself.
+
+Patrick's lines in 3724 (page 2), 3728 (1, 8) and 3729 (1, 3, 7, 9, 13)
+always show `OUTFIT_MARTIAN`. His map outfit is untouched. Other lines,
+including 3730, use the resident's current outfit. Happy, energized and
+moneygrubbing use happy; worried, quizzical, confused and bummed use
+curious; determined, mad, annoyed, angry, stern, cross and sick use annoyed.
+Other poses use normal. Pearl has one full figure, so cross displays that
+same portrait. Karen, Iron Eye and Torpedo Belly reuse their existing art.
 
 **Display:** press F11 or use the Fullscreen switch under Settings on the
 town selector or pause menu. The game fills the current monitor at its
@@ -2416,6 +2460,7 @@ engineering writer refuses to replace Story files.
 | Convention Hall and Mr. Krabs' Locker | `assets/moves-in/shared/frames/obj_portraits/{ConventionHall,KrabsNavyLocker}.png`, `tools/navy_rears.py` → `assets/desktop/{convention-hall,krabs-locker}-rear.png` | HEX-787 · `python3 -I tools/navy_rears.py` with Pillow rebuilds both backs. `CONVENTION_HALL` (21000) takes 3×3 with the sill at (248,549) in 335×576. `KRABS_LOCKER` (21001) takes 1×1. The loader reflects its 101×162 front so (75,148) below the door faces +x at turn zero. |
 | Empty Dumpster and Navy map rendering | `assets/moves-in/shared/frames/debrisdeco/Dumpster_Empty.png`, `src/catalog.{h,c}`, `src/render/{sprites,walk,town,lighting,shadows}.c`, `tests/navy_render_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-787 · `EMPTY_DUMPSTER` (2054) flips on one cell. The two buildings turn four ways. All three cast shadows; the hall lights its two portholes and two door panes. The hidden test covers depth, picking, doors and day/night drawing. Story lots and menus come later. |
 | Navy exchanges and guest portraits | `src/core/talk.h`, `src/{dialogue.h,dialogue_lines.c,ui/dialogue.c,render/art.h,render/sprites.c}`, `tests/{navy_dialogue,navy_dialogue_render}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-787, HEX-788 · `IRON_EYE_SPEAKER` and `TORPEDO_BELLY_SPEAKER` use `FACE_NORMAL` and can speak in the Martian story. The tests check cast, English lines, page boundaries, pause, controls and clothing at both sizes. See the page table above. |
+| Martian dialogue and broadcast | `src/core/talk.h`, `src/{dialogue.h,dialogue_lines.c,ui/dialogue.c,render/art.h,render/sprites.c}`, `tests/{mars_dialogue,mars_dialogue_render}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv` | HEX-788 · `MARTIAN_TV_SPEAKER` uses `UI_MARTIAN_TV` and `FACE_NORMAL`. Tests check source order, cast, faces, English, pause, panel input, texture selection and clothing at 1280×720 and 640×360. See the scene table above. |
 | Kevin and Reg: arrivals, rent, food and outdoor work | `src/core/{day.h,day.c,preferences.c,work.c}`, `src/{catalog.h,catalog.c,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,pickups,work}.c`, `docs/runtime-assets.tsv` | HEX-146, HEX-295 · Building/unit 1012/3012 and 1014/3015, wish tables 18 and 21, tasks 150 and 133. Portraits: `assets/moves-in/characters/kevin/obb/portraits/Portrait_Kevin.png` and `assets/moves-in/characters/reg/obb/portraits/Portrait_Reg.png`. |
 | Later homes, saved part `HOME` and roster pages | `src/core/{day_codec.h,day_parts.c,day_save.c}`, `src/{game.h,story.c}`, `src/ui/{level,neighborhood,school,widgets}.c`, `tests/homes_test.c`, `CMakeLists.txt` | HEX-146, HEX-295 · `homes` checks Story and City files, doors and paths, visits, jobs, rent, wishes, unlocks and menus. The school shows 15 pupils per page; the roster currently fills one. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
@@ -2934,6 +2979,7 @@ and `obb/` appear where available. Named townsfolk can share bodies under
 | Ding Dong and the Bakery cook | `characters/realtor/obb/portraits/realtorportrait_happy.png`, `characters/cook-citizen/obb/portraits/CookCitizen_{Happy,Exhuberant}.png` | HEX-789 |
 | Customer, Talking Tuna Fish and Cricket | `characters/customer/obb/portraits/Portrait_Customer_{Neutral,Disgusted}.png`, `characters/talking-tuna/obb/portraits/Portrait_TalkingTunaFish.png`, `characters/cricket/obb/portraits/Portrait_Cricket.png` | HEX-789 |
 | Iron Eye and Torpedo Belly | `characters/iron-eye/obb/portraits/Portrait_IronEye.png`, `characters/torpedo-belly/obb/portraits/Portrait_TorpedoBelly.png` · Full frames at 132×192 and 192×192. The uniform uses the existing `characters/mr-krabs/obb/portraits/Portrait_MrKrabs_Navy.png` through `outfit_picture()`. | HEX-787, HEX-788 |
+| Martian TV and Patrick | `characters/martian-tv/obb/portraits/Portrait_Martian_TV.png` · Catalog row 12099, 256×128, full `portraits.json` source aspect 224:173. Draw at 192×148.3, centered at x=170, bottom y=632. Label from the icon name. Reuse `characters/patrick/obb/portraits/Portrait_Patrick_Martian.png` via `outfit_picture()` at its existing 144:201 aspect. | HEX-788 |
 | Pearl | `characters/pearl/obb/{parts/PearlKrabs_S.png,portraits/Portrait_PearlKrabs.png}` and `characters/pearl/frames/building/MrKrabsHouse.png` | HEX-39, HEX-277 |
 | Mrs. Puff | `characters/mrs-puff/parts/MrsPuff_Body.png` | HEX-38 |
 | Dave | `characters/dave/index.json` → shared `Green_Male_Average` | HEX-54 |

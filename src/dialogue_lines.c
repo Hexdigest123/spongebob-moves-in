@@ -292,6 +292,217 @@ static const StoryLine scenes[TALK_COUNT][20] = {
         {IRON_EYE_SPEAKER, FACE_NORMAL, "How about you, \"Armor Abs?\" Anything you want to tell us?"},
         {KRABS, FACE_NORMAL, "I reckon I do. . . Ye should go to the gym, like I do!"},
     },
+    [TALK_MARS_3700] = { // 2208-2213
+        {SPONGEBOB, FACE_NORMAL, "We were only at Grandma's for a couple days, Patrick, but look what's happened "
+                                 "to Bikini Bottom! It's all SPOOKY!"},
+        {PATRICK, FACE_CURIOUS, "Turn on the TV -- let's see if there's anything on the news. . ."},
+        {MARTIAN_TV_SPEAKER, FACE_NORMAL, "--and it's called, Operation: Invasion of the Bottomite Snatchers! "
+                                          "By replacing everyone with exact copies, no one will know they've been "
+                                          "invaded by Mars until it's too late!"},
+        {SPONGEBOB, FACE_CURIOUS, "We've intercepted an alien broadcast!"},
+        {PATRICK, FACE_CURIOUS, "Switch it off, switch it off! What do we do, what do we do?!"},
+        {SPONGEBOB, FACE_CURIOUS, "We have to warn everybody, we have to warn everybody!"},
+    },
+    [TALK_MARS_3702] = { // 2216-2223
+        {SPONGEBOB, FACE_CURIOUS, "Martian Monsters are invading Bikini Bottom!"},
+        {SQUIDWARD, FACE_ANNOYED, "Did you take their order?"},
+        {KRABS, FACE_HAPPY, "Do they have money?"},
+        {PATRICK, FACE_CURIOUS, "This is serious! Though, hmmm. . . I wonder what Martian Monsters eat?"},
+        {SPONGEBOB, FACE_CURIOUS, "Probably US! Or maybe just our brains!"},
+        {SQUIDWARD, FACE_ANNOYED, "YOUR brains? I suppose even Martians would like junk food. . . . . .in small amounts. . ."},
+        {KRABS, FACE_ANNOYED, "All right, enough messin' about! There be no Martian Invasion! "
+                              "This be a ploy to get out of doing work!"},
+        {SPONGEBOB, FACE_CURIOUS, "They don't believe us, Patrick! Maybe there's more news on the TV!"},
+    },
+    [TALK_MARS_3704] = { // 2226-2233
+        {SPONGEBOB, FACE_CURIOUS, "There wasn't anything more about the Invasion on TV, just some talent show! "
+                                  "One skit was even about Martians, but it was just a kid running around in a mask."},
+        {PATRICK, FACE_CURIOUS, "Maybe the Martians took over the TV station!"},
+        {SPONGEBOB, FACE_CURIOUS, "Yeah. . . and at the Krusty Krab, it's not that they didn't believe us. . . "
+                                  "They've been replaced by Martian Duplicates!"},
+        {PATRICK, FACE_CURIOUS, "Operation: Invasion of the Bottomite Snatchers!"},
+        {PEARL, FACE_ANNOYED, "SpongeBob, where are those coffins you're supposed to get? We need two!"},
+        {SPONGEBOB, FACE_CURIOUS, "Coffins? Gulp. For two?"},
+        {PATRICK, FACE_CURIOUS, "Pssst. . . SpongeBob. . . She must be one of those \"you know whats\". . . "
+                                "and she thinks we are, too! Better play along so she doesn't suspect. . ."},
+        {SPONGEBOB, FACE_HAPPY, "Oh. . . right. . . Yes, Pearl. . . Two coffins. . . coming right up! "
+                                "I mean, um, I'll go buy some."},
+    },
+    [TALK_MARS_3706] = { // 2236-2240, before the quest line starts at 2241
+        {SPONGEBOB, FACE_CURIOUS, "I have a plan about how to stop this Martian Invasion!"},
+        {PATRICK, FACE_NORMAL, "You mean ask Sandy how to do it?"},
+        {SPONGEBOB, FACE_ANNOYED, "No, we'll fly Sandy's rocket to Mars and convince the Martians to go away!"},
+        {PATRICK, FACE_NORMAL, "Sounds easy! I mean, sounds hard! How will you convince them to stop the invasion?"},
+        {SPONGEBOB, FACE_ANNOYED, "Let's get there first, then we can worry about what to say. "
+                                  "I saw Sandy at the Barg'N-Mart -- let's go!"},
+    },
+    [TALK_MARS_3708] = { // 2244-2251
+        {SANDY, FACE_HAPPY, "Martian Monster invaders? Replacing everyone with exact duplicates? "
+                            "Fly to Mars and stop them? That's amazing!"},
+        {SPONGEBOB, FACE_HAPPY, "You believe us!"},
+        {SANDY, FACE_HAPPY, "Of course not! There's no such thing as Martians! "
+                            "But usually your crazy ideas aren't so entertaining!"},
+        {PATRICK, FACE_CURIOUS, "Pssst. . . SpongeBob. . . She's one of those \"you know whats\". . ."},
+        {SANDY, FACE_NORMAL, "I can hear you, Patrick."},
+        {SPONGEBOB, FACE_NORMAL, "Nevermind, Sandy. . . We're. . . just kidding. "
+                                 "It was just a show the high school kids put on TV. We'll see you later."},
+        {PEARL, FACE_ANNOYED, "SpongeBob, we need that big pot now, like a witch's cauldron. Where's your list!"},
+        {SPONGEBOB, FACE_CURIOUS, "One Witch's Cauldron. . . to boil folks in, I guess. . . ? "
+                                  "Right away, your Leadership!"},
+    },
+    [TALK_MARS_3710] = { // 2254-2262
+        {SANDY, FACE_NORMAL, "Hey guys. . . This invasion thing. . . there's nothing I can say to convince you "
+                             "it's a load of poppycock, is there?"},
+        {PATRICK, FACE_NORMAL, "Correct!"},
+        {SANDY, FACE_NORMAL, "Sigh. . . Okay, well. . . I was just testing you, I reckon. "
+                             "You can't be too careful -- I didn't know if you were Martian duplicates, right?"},
+        {SPONGEBOB, FACE_HAPPY, "Right! And we're pretty sure we're not! Where's your rocket, Sandy?"},
+        {SANDY, FACE_NORMAL, "You don't remember? You broke it on the moon? Chasing aliens that don't exist?"},
+        {SPONGEBOB, FACE_HAPPY, "Sounds familiar. . . but. . . Nope! Don't remember that!"},
+        {SANDY, FACE_NORMAL, "Okay, well, seeing as it was broke and all, I sold it for scrap."},
+        {SPONGEBOB, FACE_HAPPY, "We'll go get it back! Who'd you sell it to?"},
+        {SANDY, FACE_NORMAL, "The Junkers, Iron Eye and Torpedo Belly. I think I saw them at the Krusty Krab a bit ago."},
+    },
+    [TALK_MARS_3712] = { // 2265-2274
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "You want our rocket? HA HA HA! That bucket o' bolts'll never fly again!"},
+        {SPONGEBOB, FACE_ANNOYED, "How much you want for it?"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "It's a work of art now! High class wrought iron post-modern sculpture!"},
+        {SPONGEBOB, FACE_ANNOYED, "HOW. . . MUCH. . . ? Name your price."},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "HA HA HA, you're a funny ol' sponge! Let me discuss it with my partner. . ."},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "(Whisper. . . whisper. . .)"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "HA HA HA!"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "All right, SpongeBob. 'Cause yer a friend, and so darned yellow. . . "
+                                             ". . .we'll make ya a deal."},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "We heard ol' Plankton's back, bless his tiny cold heart. "
+                                             "We want to see what he's servin' up now, HA, HA! Nice and fresh, "
+                                             "not old stuff, but made right now."},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "Then we'll CONSIDER selling you that junked rock-- "
+                                        "I mean, our PRICELESS post-modern sculpture!"},
+    },
+    [TALK_MARS_3714] = { // 2277-2281
+        {PLANKTON, FACE_NORMAL, "Boys, before you go. . . why the sudden interest in my. . . high class cuisine? "
+                                "Did my wife put you up to this?"},
+        {SPONGEBOB, FACE_CURIOUS, "No, no. . . it's for. . . It's for a friend."},
+        {KAREN_SPEAKER, FACE_NORMAL, "If you had any friends, Plankton, you'd know things like this happen sometimes."},
+        {PEARL, FACE_ANNOYED, "SpongeBob, there you are! Where's that Wagon Wheel you were supposed to get! "
+                              "Do I have to do everything myself?!"},
+        {SPONGEBOB, FACE_CURIOUS, "No, no, I'll get it, I'll get it! Don't report me to. . . your overlords. . . or. . . "
+                                  "whoever. . ."},
+    },
+    [TALK_MARS_3716] = { // 2284-2288
+        {PATRICK, FACE_NORMAL, "Quick, let's show the Chum food to the Junkers before they change their minds."},
+        {SPONGEBOB, FACE_CURIOUS, "Yeah, but. . . What do the Martians need with a caudron and this spooky old wagon wheel?"},
+        {PATRICK, FACE_NORMAL, "Maybe to make some diabolical torture device?"},
+        {SPONGEBOB, FACE_CURIOUS, "Yikes! I know we need to play along so we don't get caught, but. . . . . ."
+                                  "it sorta feels like WE are the Martian invaders!"},
+        {PATRICK, FACE_NORMAL, "It's a strange bottom of the sea we live in, SpongeBob. . . . . .no doubt about it."},
+    },
+    [TALK_MARS_3718] = { // 2291-2298
+        {SPONGEBOB, FACE_HAPPY, "Here's the food from the Chum Bucket!"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "HA HA HA! That looks even worse than I expected!"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "And it smells like a dead pile of decomposing. . . dead things."},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "But ya gotta admit, it's pretty darn greasy, HA HA!"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "(Whisper. . . whisper. . .)"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "Yep, these Chum Shakes will do the trick! "
+                                             "Make us ten of these and Sandy's Rocket is all yours again, HA HA HA!"},
+        {SPONGEBOB, FACE_ANNOYED, "You want TEN Chum Shakes? Just thinking about it makes me want to--"},
+        {PATRICK, FACE_NORMAL, "THROW A PARTY! Let's go, SpongeBob! Time's running out -- "
+                               "we might be the last real Bottomites here!"},
+    },
+    [TALK_MARS_3720] = { // 2301-2305
+        {PLANKTON, FACE_HAPPY, "You sure you boys don't want burgers and fries to go with these shakes! "
+                               "Not that I'm complaining or anything, it's just that. . ."},
+        {KAREN_SPEAKER, FACE_NORMAL, "It's just that you ARE complaining, Sheldon."},
+        {SPONGEBOB, FACE_ANNOYED, "No, no, this is what they asked for! Please don't give us any free samples!"},
+        {PLANKTON, FACE_ANNOYED, "Free samples! Don't try to use reverse psychology on me, SpongeBob! "
+                                 "I'm one step ahead of you!"},
+        {KAREN_SPEAKER, FACE_NORMAL, "And walking backwards. . ."},
+    },
+    [TALK_MARS_3722] = { // 2308-2313, before quest line completion at 2314
+        {SPONGEBOB, FACE_ANNOYED, "Here you go. . . (glurp) TEN Chum Shakes."},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "Perfect! This greasy chum will do the trick, HA HA!"},
+        {PLANKTON, FACE_HAPPY, "And there's plenty more where that came from! Come back to eat at the Chum Bucket anytime!"},
+        {TORPEDO_BELLY_SPEAKER, FACE_NORMAL, "HA HA HA! We're not going to EAT this slime -- "
+                                             "it's to grease the bulldozer engine! We won't need more for another year or so!"},
+        {PLANKTON, FACE_CURIOUS, "Aw, nuts! And now I owe Karen five bucks, too!"},
+        {IRON_EYE_SPEAKER, FACE_NORMAL, "A deal's a deal, SpongeBob, that hunk of junk rocket is all yours. "
+                                        "As soon as you put it in Bikini Bottom somewhere, you can, um. . . "
+                                        "well. . . do whatever you do with junk rockets."},
+    },
+    [TALK_MARS_3722_ROCKET] = { // 2315-2320, still 3722 (TEXT8-13)
+        {SANDY, FACE_NORMAL, "Okay, I'm a gonna. . . er. . . fix. . . the rocket so's it can fly. . . . . .yeah. . . "
+                             "Are you guys ready for yer. . . misson?"},
+        {PATRICK, FACE_NORMAL, "SpongeBob, how are you going to convince the Martians to stop the invasion?"},
+        {SPONGEBOB, FACE_HAPPY, "How about I pretend I'm the Martian SpongeBob Duplicate! "
+                                "Then I'll tell them the mission's a failure and they have to call it off!"},
+        {PATRICK, FACE_NORMAL, "What if they think you're the real SpongeBob!"},
+        {SPONGEBOB, FACE_ANNOYED, "You're right, Patrick! You'll need to disguise yourself as a Martian, like we saw on TV! "
+                                  "Then they'll believe!"},
+        {SPONGEBOB, FACE_ANNOYED, "Maybe there's a costume in the store that looks close enough, and we can fix it up!"},
+    },
+    [TALK_MARS_3724] = { // 2323-2326
+        {SPONGEBOB, FACE_CURIOUS, "Huh, isn't it odd that the store had a costume EXACTLY like the Martian on TV?"},
+        {PATRICK, FACE_NORMAL, "And they said a kid bought it to put on a show, but then afterwards he returned it. . . "
+                               "So we're DOUBLE LUCKY!"},
+        {PEARL, FACE_ANNOYED, "SpongeBob, there you are! Looks like we need another coffin."},
+        {SPONGEBOB, FACE_CURIOUS, "A third coffin. . . ? Okay, you can count on me. . ."},
+    },
+    [TALK_MARS_3726] = { // 2329-2334, only TEXT1-6 have dialogue rows
+        {SANDY, FACE_NORMAL, "The rocket's fixed, guys, but when you get to, uh, Mars, it'll look just like Bikini Bottom. "
+                             "I bet they made a duplicate town up there to. . . train the duplicates."},
+        {SANDY, FACE_NORMAL, "And the Martians are probably taking the real Bottomites up there when they get "
+                             "replaced down here. Anyway, it'll look the same up there as it does down here."},
+        {SPONGEBOB, FACE_CURIOUS, "But then how will I know who's in charge!"},
+        {SANDY, FACE_NORMAL, "Well ya know I'm real, right? So if ya see me up there, that has to be my Martian duplicate, "
+                             "right? And I bet she's in charge of all space missions, of course."},
+        {SPONGEBOB, FACE_HAPPY, "Boy, I'm sure glad you're on our side, Sandy! You're probably smarter than everyone "
+                                "here combined!"},
+        {SANDY, FACE_NORMAL, "Yeah, probably. Now git on the rocket boys, scoot!"},
+    },
+    // 2336 (3727) only marks the end of the outward trip.
+    [TALK_MARS_3728] = { // 2337-2344
+        {PATRICK, FACE_NORMAL, "That didn't take long! I guess Mars is closer than I thought. "
+                               "And Sandy's right, it looks the same on Mars as back home!"},
+        {SPONGEBOB, FACE_CURIOUS, "Yeah. . . But shouldn't the trip have been more. . . exciting? "
+                                  "It was like someone was just outside shaking the rocket and humming!"},
+        {SANDY, FACE_ANNOYED, "You there! Martian SpongeBob! Martian Monster! Give me your report!"},
+        {SPONGEBOB, FACE_ANNOYED, "Um, yes, sir. . . I mean Ma'am -- Martian Ma'am! "
+                                  "Martian Duplicate SpongeBob reporting from Bikini Bottom! The. . . invasion. . . "
+                                  "it isn't. . . um. . . it isn't going so good!"},
+        {SANDY, FACE_ANNOYED, "Understood -- I'll cancel Operation: Invasion of the Bottomite Snatchers, immediately! "
+                              "Take this rocket back to the real Bikini Bottom so they don't get suspicious!"},
+        {SPONGEBOB, FACE_ANNOYED, "Yes, Martian Ma'am!"},
+        {SANDY, FACE_ANNOYED, "Everything will be back to normal when you get there. You'll be stranded, "
+                              "but your sacrifice will be remembered! You, Martian Monster, go with him. . . "
+                              "to keep him company!"},
+        {PATRICK, FACE_NORMAL, "Yes, Martian Sandy Ma'am! Wow, SpongeBob -- uh, I mean Martian SpongeBob. . . "
+                               "That was easy!"},
+    },
+    [TALK_MARS_3729] = { // 2347-2359, home after the second trip completes at 2346
+        {PATRICK, FACE_NORMAL, "Home again!"},
+        {SPONGEBOB, FACE_CURIOUS, "That time the rocket shook even less and I didn't hear any humming. . . "
+                                  "It's almost like the rocket was getting tired!"},
+        {PATRICK, FACE_NORMAL, "But look, everything's still spooky! Maybe everything's not back to normal yet!"},
+        {PEARL, FACE_NORMAL, "Hey guys, thanks for helping with the party!"},
+        {SPONGEBOB, FACE_CURIOUS, "What party?"},
+        {PEARL, FACE_NORMAL, "Duh, the Halloween party you've been helping me decorate for! "
+                             "Thanks again -- it was totally coral!"},
+        {PATRICK, FACE_NORMAL, "Oh yeah, I remember now. . . I signed up to do decorations, then I changed my mind "
+                               "and put your name instead, SpongeBob."},
+        {PEARL, FACE_NORMAL, "Nice Martian costume, Patrick! We used it to put on that play for TV, "
+                             "but then we took it back to the store afterwards because it smelled terrible!"},
+        {PATRICK, FACE_NORMAL, "Geez. . . when it comes to noses, some folks can be so picky. . ."},
+        {SANDY, FACE_HAPPY, "Hey SpongeBob, Patrick, you're back!"},
+        {SPONGEBOB, FACE_ANNOYED, "Sandy. . . tell us the truth. . . did we actually really go anywhere?"},
+        {SANDY, FACE_HAPPY, "Well. . . you're a hero in your own mind, that's all that matters. Right, Patrick?"},
+        {PATRICK, FACE_NORMAL, "Hey! How'd you know it was me?!"},
+    },
+    [TALK_MARS_3730] = { // 2360-2362, unfinished event only
+        {SPONGEBOB, FACE_HAPPY, "Bikini Bottom isn't spooky anymore! Looks like everything's back to normal!"},
+        {PATRICK, FACE_NORMAL, "Yeah, maybe it was just some Halloween thing. . . But I feel like we missed out "
+                               "on something big. . ."},
+        {SPONGEBOB, FACE_HAPPY, "We probably did. . . There's always next year!"},
+    },
     [TALK_BILL] = { // 40036: 846-850
         {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
         {BILL, FACE_HAPPY, "So, this is where the delicious trail of greasy goodness is coming from?"},
