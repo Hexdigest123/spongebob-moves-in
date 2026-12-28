@@ -14,6 +14,34 @@ _Static_assert(SEASON_REWARDS <= 31 && UINT16_MAX >= 9999-1970+1, "Claim bits an
 
 /* ---- the event ------------------------------------------------------------ */
 
+// A job saves its task number, but not the scene that assigned it. Work can
+// survive a date jump, including a jump stopped early by an unplaced site.
+// The same number may recur only between jumps (as in winter's two cheers).
+static bool goals_valid(const SeasonDef *def)
+{
+    unsigned char section[SEASON_TASKS+1] = {0};
+    int current = 1;
+    for (int i = def->goal_count-1; i >= 0; --i) {
+        const SeasonGoal *goal = &def->goals[i];
+        if ((goal->type == GOAL_DATE && goal->date) || (goal->type == GOAL_PLACE && current > 1))
+            ++current;
+        if (goal->type == GOAL_LAUNCH) {
+            // A launch consumes the load. There is no saved progress for a
+            // second payment that might then be blocked by the wallet.
+            Payout pay = goal->reward;
+            if (pay.coins || pay.xp || pay.jelly) return false;
+        }
+        if (goal->type != GOAL_TASKS) continue;
+        for (int j = 0; j < GOAL_JOBS && goal->tasks[j]; ++j) {
+            int task = goal->tasks[j];
+            if (task < 1 || task > def->task_count) return false;
+            if (section[task] && section[task] != current) return false;
+            section[task] = current;
+        }
+    }
+    return true;
+}
+
 // Every event must fit its own row of saved keys, including one full building
 // per annual closing. An absent table never borrows the active event's row.
 static const SeasonDef *definition(int id)
@@ -23,13 +51,23 @@ static const SeasonDef *definition(int id)
     if (!def->name || (unsigned)def->reward_count > SEASON_REWARDS ||
         (unsigned)def->task_count > SEASON_TASKS ||
         (unsigned)def->goal_count > SEASON_GOALS ||
-        (unsigned)def->load_limit > UINT32_MAX/(9999-1970+1)) return NULL;
+        (unsigned)def->load_limit > UINT32_MAX/(9999-1970+1) ||
+        (def->task_count && !def->tasks) || (def->goal_count && !def->goals) ||
+        (def->reward_count && !def->rewards) || !goals_valid(def)) return NULL;
+    for (int i = 0; i < def->reward_count; ++i)
+        if ((unsigned)def->rewards[i].ride > RIDE_KINDS) return NULL;
     return def;
 }
 
 const SeasonDef *season_def(const FirstDay *day)
 {
-    return day ? definition(day->season.id) : NULL;
+    // The compiled tables are constant. Check them at selection and load,
+    // without walking the goals again for each resident on every tick.
+    static _Thread_local const SeasonDef *active;
+    int id = day ? day->season.id : NO_SEASON;
+    if (id <= NO_SEASON || id >= SEASON_COUNT) return NULL;
+    if (active != &season_defs[id]) active = definition(id);
+    return active;
 }
 
 bool season_running(const FirstDay *day)
@@ -822,11 +860,27 @@ static bool currency_valid(const Season *s, const SeasonDef *def, int site)
     return s->count <= minimum;
 }
 
+// Unbuilt rides outlive their event. Only enabled tracks can supply them.
+static uint32_t offered_rides(void)
+{
+    uint32_t rides = 0;
+    for (int id = NO_SEASON+1; id < SEASON_COUNT; ++id) {
+        const SeasonDef *def = definition(id);
+        if (!def) continue;
+        for (int i = 0; i < def->reward_count; ++i) {
+            int ride = def->rewards[i].ride;
+            if (ride) rides |= UINT32_C(1) << (ride-1);
+        }
+    }
+    return rides;
+}
+
 static bool kept_valid(const FirstDay *day)
 {
     const SeasonKept *kept = &day->season_kept;
     int rest = season_running(day) ? season_def(day)->gift_seconds*SIM_HZ : 0;
-    if (kept->rides >> RIDE_KINDS || kept->rest < 0 || kept->rest > rest) return false;
+    if (kept->rides && (kept->rides & ~offered_rides())) return false;
+    if (kept->rest < 0 || kept->rest > rest) return false;
     for (int id = 0; id < 32; ++id) {
         if (!((kept->held >> id) & 1)) continue;
         int other = id < SEASON_COUNT ? partner(id) : 0;
@@ -845,7 +899,7 @@ bool season_valid(const FirstDay *day)
     if (!kept_valid(day)) return false;
     if ((unsigned)s->closed > 1 || (s->closed && s->over)) return false;
     if (s->credited_until && (s->over || s->closed || day->saved_at <= 0 || s->credited_until <= day->saved_at)) return false;
-    const SeasonDef *def = season_def(day);
+    const SeasonDef *def = definition(s->id);
     if (!def || !daily_date(s->opened) || s->opened%10000 != def->opens || !day_present(day,def->resident) ||
         (unsigned)s->over > 1 || (unsigned)s->told > 1 || (unsigned)s->placed > 1 ||
         s->count < 0 || s->count > SEASON_TOP || (unsigned)s->goal > (unsigned)def->goal_count) return false;

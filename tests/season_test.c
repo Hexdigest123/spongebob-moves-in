@@ -791,6 +791,42 @@ static void sign(uint8_t *data, size_t size)
     put32(data+size-4,hash);
 }
 
+// A correctly framed CARN still needs a source for every ride. No track
+// in this winter build offers either one. Leave even the disk slot intact.
+static void unsupported_rides(void)
+{
+    static const char path[] = "winter-unsupported-ride.town";
+    static uint8_t bytes[DAY_SAVE_BYTES], copy[DAY_SAVE_BYTES];
+    settle(true,true);
+    CHECK(season_date(&day,OPENING) == SEASON_STARTED);
+    size_t n = day_encode(&day,bytes);
+    CHECK(n && n+20 < sizeof bytes && !memcmp(bytes,"BBF1",4));
+    size_t count = get32(bytes+4)+8;
+    put32(bytes+count,get32(bytes+count)+1);
+    memcpy(bytes+n-4,"CARN",4);
+    put32(bytes+n,12);
+    put32(bytes+n+4,0);
+    put32(bytes+n+12,0);
+    n += 20;
+    for (int rides = 1; rides <= 3; ++rides) {
+        put32(bytes+n-12,rides);
+        sign(bytes,n);
+        FirstDay back;
+        memcpy(&back,&day,sizeof day);
+        CHECK(!day_decode(&back,bytes,n) && !memcmp(&day,&back,sizeof day));
+        FILE *f = fopen(path,"wb");
+        CHECK(f && fwrite(bytes,n,1,f) == 1 && !fclose(f));
+        uint64_t revision = 1;
+        CHECK(day_read_file(&back,path) == STORY_UNREADABLE);
+        CHECK(city_slot_inspect(&back,path,&revision) == STORY_UNREADABLE && !revision);
+        CHECK(!memcmp(&day,&back,sizeof day) && !day_save_slot(&day,path,false));
+        f = fopen(path,"rb");
+        CHECK(f && fread(copy,1,sizeof copy,f) == n && !fclose(f));
+        CHECK(!memcmp(bytes,copy,n) && !remove(path));
+    }
+    remove("winter-unsupported-ride.town.lck");
+}
+
 static void prize_codes(void)
 {
     static uint8_t data[DAY_SAVE_BYTES];
@@ -1145,6 +1181,7 @@ int main(void)
     full_wallet();
     ended_treats();
     combined_jobs();
+    unsupported_rides();
     prize_codes();
     damaged();
     currency_gates();
