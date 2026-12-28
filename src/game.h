@@ -217,7 +217,7 @@ typedef struct {
     int full_slot, full_food;
     Panel full_return;
     bool fast, leave, launch, new_game, erase_save;
-    unsigned arrivals; // bit per resident awaiting a saved move-in cinematic
+    unsigned arrivals; // New this frame: checkpoint these openings even during a retry delay.
     unsigned pending_finds; // Announce new arrivals once the map is visible.
     BranchSites pending_branch_open; // One notice per address, after higher-priority Story messages.
     int counter_meals;

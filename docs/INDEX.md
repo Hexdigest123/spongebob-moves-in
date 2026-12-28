@@ -85,6 +85,14 @@ A replay returns to the gallery without
 restarting a conversation or paying a reward. M toggles mute. Skip, Space,
 Enter and Esc end playback. A video-disabled build still tracks unlocked cards.
 
+Automatic move-in shorts wait for a free map and a successful town save.
+Closing the window before or during a short keeps it in that slot. Switching
+towns also keeps each town's invitations separate. Waiting shorts play in
+order: Patrick, Squidward, Sandy, Plankton. After
+Plankton, Karen speaks before a suspended side conversation resumes. Skip
+ends just the current short. Missing media and video-disabled builds continue
+to the next invitation or conversation. Gallery replays leave this queue alone.
+
 **Conversations:** Next or Enter advances a line; Skip or Escape
 returns to the town or the active kitchen. The town clock continues while
 reading. A new town, first Pineapple, first Krabby Patty on the grill,
@@ -165,7 +173,7 @@ The new-town clock starts after the intro. A missing timestamp starts a fresh
 clock; a backward adjustment resets the baseline without undoing progress.
 
 Construction opens buildings in deadline order, starts rent at opening and
-queues move-in films after saving. Patrick doubles building speed only if
+saves move-in invitations with the opening. Patrick doubles building speed only if
 already on site. Crops, batches, trees, clearing, rent, fishing, running
 activities, lab work, destination jobs and cooldowns advance. School and
 beach trips first use up their fixed travel delay at 1×. Pickups wait for
@@ -506,9 +514,9 @@ three-quarter-second boom follows the Effects slider and softens during speech.
 **New neighbors:** after opening the Bakery, expanding and clearing one piece, Q or B offers both
 new homes in either order. Patrick’s Rock costs 800 coins and pays 70 coins
 and 6 XP every 12 production hours. Squidward’s Easter Island house costs
-1,200 coins and pays 30 coins and 2 XP every hour. Each gives 10 XP, plays
-one skippable move-in movie and starts a new wish. A free move or reload
-does not play the movie again.
+1,200 coins and pays 30 coins and 2 XP every hour. Each gives 10 XP, queues
+one skippable move-in movie and starts a new wish. Moving a home or reloading
+the town never queues a finished or skipped movie again.
 
 **Town progress:** click the XP star for the level, population, next goal
 and current capacity. The arrows beside the resident list turn the page
@@ -1533,7 +1541,7 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 The builder, beach guest or order can name someone whose home appears
 only in a part. `day_read_image` reads the fields; `day_loaded_valid`
 checks the whole town once, after all parts have been read.
-The order is `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `TALK`, `HOME`. Omit each
+The order is `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `TALK`, `HOME`, `FILM`. Omit each
 unused part.
 
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
@@ -1585,6 +1593,15 @@ cooldown. Times use desktop ticks. Flag 1 marks a real origin at (−1,−1);
 flag 2 means the resident is in class. The fixed class mask ends with
 Squilliam. An unknown resident number, duplicate, reordered record or other
 flag refuses the slot without replacing it. Absent homes take no space.
+
+`FILM` is one nonzero LE32 mask of pending automatic invitations. Bits 3, 4,
+5 and 8 identify Patrick, Squidward, Sandy and Plankton by resident number.
+Each home must be open. Plankton also requires Karen's first line. Only
+`open_building()` adds bits. An absent part means an empty queue, including
+in older towns with unlocked cards or an unfinished conversation. The last
+completion or Skip removes the part. Older readers refuse a slot while this
+part is present. `tests/move_in_test.c` uses the hidden loop with movie and
+mixer doubles; `tests/speakers_test.c` checks masks and the original bytes.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
@@ -2620,7 +2637,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Plankton's drum, two mallets and parade | `tools/rigs/export.py`, `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk,actors,routines,sprites}.c`, `src/ui/{activities,work}.c`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{drumming,rig_data,day_save}_test.c`. `assets/moves-in/characters/plankton/obb/props/Plankton_props.png`, `assets/moves-in/characters/plankton/animations/Plankton_S_{WalkDrum,DrumWalk}.json`. Synthesized hits follow frames 0, 8, 20, 30, 41 and 50; the first of four bars is accented. | HEX-110, HEX-336, HEX-352 |
 | Active grill and alternate facing | `assets/moves-in/characters/mr-krabs/frames/building/KrustyKrab{,_producing}.png`, `src/render/{art.h,sprites.c,town.c,signage.c}`, `tests/picking_test.c`. Four frames at 3 fps. Source stride 686×568, visible 682×546, width 244, anchor .72, 3×5 footprint. | HEX-16 |
 | Garden states at the Seed Shop | `assets/moves-in/shared/frames/debrisdeco/GardenPlot_{PreOpen,Blank}.png`, `{Lettuce,Tomato,Onion}_{Seeded,HalfGrown,FullGrown}.png` in the same folder. `src/render/{art.h,sprites.c,town.c}`, `tests/picking_test.c`. Before Pineapple placement show the closed sign. All stages share a 64-wide base, anchor .50 and one cell. | HEX-19 |
-| Film Collection, unlocks, playback and media staging | `src/ui/{films,menus}.c`, `src/ui/widgets.h`, `src/{game.h,story.c,editor.c}`, `src/platform/{input.c,loop.c,mixer.c,intro.h,intro.c}`, `CMakeLists.txt`, `tests/films_test.c`. Source `assets/moves-in/characters/{mr-krabs/video/5_krabs,spongebob/video/7_spongebob,plankton/video/3_plankton}.m4v` | HEX-269, HEX-353–355 |
+| Film Collection, unlocks, pending move-ins, playback and media staging | `src/core/{day.h,day.c,day_parts.c}`, `src/ui/{films,menus}.c`, `src/ui/widgets.h`, `src/{game.h,story.c,editor.c}`, `src/platform/{input.c,loop.c,mixer.c,intro.h,intro.c}`, `CMakeLists.txt`, `tests/{films,move_in,speakers,story,plankton}_test.c`. Source `assets/moves-in/characters/{mr-krabs/video/5_krabs,spongebob/video/7_spongebob,plankton/video/3_plankton}.m4v` | HEX-269, HEX-353–355, HEX-789 |
 | Larry, welcome quest, Gym, solo workout, Lagoon and BBDL | `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c,destination.c}`, `src/ui/{tasks,widgets,level,neighborhood,activities,work,pickups,beach,destination}.c`, `src/render/{town,walk,lighting,meal,mood,rig_mood,actors,sprites}.c`, `tests/{larry,commute,day_save,plankton,mood,rig_data}_test.c`. Supplied `assets/moves-in/characters/larry/{frames/building/Gym.png,obb/portraits/Portrait_Larry.png,animations/}`. CharacterBuildings 1009, unit 3013, wish table 19; Tasks 100, 102 and 87. The two barbells use the original shoulder and elbow chains. | HEX-42, HEX-111, HEX-143, HEX-327, HEX-341, HEX-345, HEX-403–404 |
 | Larry's rescue ring | `src/render/{actors.c,art.h,life_ring.c}`, `src/ui/beach.c`, `CMakeLists.txt`. The raised right claw holds the top grab loop, suspending the shaded 3D float and red bindings underneath. Inspired by `assets/moves-in/shared/frames/debrisdeco/LifePreserver.png`. | HEX-539 |
 | Lagoon surf | `src/render/{art.h,sprites.c,destination_land.c}`, `src/destination.c`. Three background swimmers reuse `assets/moves-in/characters/{sophie,tyler,martha}/portraits/Portrait_{Sophie,Tyler,Martha}.png` respectively. Martha leaves the water once she lives in town. | HEX-541, HEX-297 |

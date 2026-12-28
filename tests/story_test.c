@@ -398,7 +398,8 @@ static int confirm_at(int kind, Cell cell, int cost, int arrival)
     }
     CHECK(game.tool == BROWSE && game.day.kitchen.coins == coins-cost+level_rewards(old_xp,game.day.kitchen.xp).coins);
     CHECK(game.arrivals == (arrival ? 1u<<arrival : 0) && day_valid(&game.day));
-    game.arrivals = 0; // Consume the queued events as the desktop loop would.
+    CHECK(game.day.pending_movies == game.arrivals);
+    game.day.pending_movies = game.arrivals = 0; // The desktop loop finished the short.
     int index = town_at(&game.town,footprints,cell);
     CHECK(index >= 0 && game.town.objects[index].kind == kind);
     return index;

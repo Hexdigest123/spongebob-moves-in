@@ -12,6 +12,7 @@ typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, P
 // Sets of residents are 64-bit masks.
 static inline uint64_t resident_bit(int who) { return UINT64_C(1) << who; }
 _Static_assert(RESIDENT_COUNT <= 64, "Extend the resident masks");
+enum { MOVE_IN_FILMS = (1u<<PATRICK) | (1u<<SQUIDWARD) | (1u<<SANDY) | (1u<<PLANKTON) };
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
 static inline bool is_household(int who) { return who >= FRANK && who <= TOMMY; }
@@ -336,6 +337,7 @@ typedef struct {
     uint32_t talks; // One-time conversations in the optional TALK part. See talk.c.
     uint32_t talk_moment; // One bit from talks while a side scene is open.
     int talk_page; // 1-based, zero without a moment.
+    uint32_t pending_movies; // FILM: automatic move-ins still waiting, by resident.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);

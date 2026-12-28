@@ -1243,6 +1243,13 @@ bool day_valid(const FirstDay *day)
         (day->extra_freezers && !day_built(day,ICE_CREAM_LOT))) return false;
     if (!talks_valid(day) || day->karen_line < 0 || day->karen_line > KAREN_LINES ||
         (day->karen_line && !day_built(day,CHUM_LOT))) return false;
+    if (day->pending_movies) {
+        if (day->pending_movies & ~MOVE_IN_FILMS) return false;
+        for (int who = 0; who < RESIDENT_COUNT; ++who)
+            if ((day->pending_movies & resident_bit(who)) && !day_present(day,who)) return false;
+        // Opening the Chum Bucket reserves Karen's first line until the short ends.
+        if ((day->pending_movies & resident_bit(PLANKTON)) && day->karen_line != 1) return false;
+    }
     if ((unsigned)day->pearl_line > PEARL_LINES ||
         (day->pearl_line && !day_built(day,ANCHOR_LOT))) return false;
     for (int i = 0; i < NEWCOMERS; ++i) {

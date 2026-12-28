@@ -234,9 +234,8 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   if (created)
     story_talk(game, TALK_INTRO);
   else {
-    // Only resume a previously saved conversation. A newly opened Chum
-    // Bucket starts its conversation after the queued movie.
-    if (game->day.karen_line)
+    // A queued movie takes priority over both Karen and a suspended offer.
+    if (game->day.karen_line && !game->day.pending_movies)
       story_talk(game, TALK_KAREN);
     catch_up(game, utc_ticks());
     // Restore before the first map input, after any arrivals have queued their films.
@@ -330,7 +329,6 @@ int run_game(void) {
   Mixer mixer;
   mixer_open(&mixer, &game.sound, paths.sandbox);
   bool writable = false, timer_changed = false;
-  unsigned pending_movies = 0;
   bool was_focused = false, diagnostics = false;
   double retry_after = 0, last_save = 0;
   double previous_frame = GetTime();
@@ -389,7 +387,7 @@ int run_game(void) {
         }
       }
     }
-    bool welcoming = (game.arrivals || (pending_movies && !game.dirty)) &&
+    bool welcoming = (game.arrivals || (game.day.pending_movies && !retry_after)) &&
                      game.panel == NO_PANEL && game.tool == BROWSE &&
                      !game.pressed && game.drag_food < 0;
     if (focused && view.scale > 0 && !welcoming && !toggle) {
@@ -444,7 +442,6 @@ int run_game(void) {
       focused = IsWindowFocused() && !IsWindowMinimized();
       view = window_view(&game);
       timer_changed = diagnostics = false;
-      pending_movies = 0;
       retry_after = 0;
       previous_frame = last_save = GetTime();
       dt = 0;
@@ -645,7 +642,6 @@ int run_game(void) {
       game.dirty = true;
     // A temporary write failure must not consume a new neighbor's short.
     // Several homes can finish in one frame. Save them before playing.
-    pending_movies |= game.arrivals;
     if (writable && game.dirty && !game.painting && game.panel != SAVE_ERROR_PANEL &&
         (game.arrivals || GetTime() >= retry_after)) {
       if (!save_game(&game, &paths))
@@ -658,7 +654,7 @@ int run_game(void) {
     }
     game.arrivals = 0;
     bool replay = game.panel == FILMS_PANEL && game.replay;
-    unsigned arrivals = game.panel == NO_PANEL ? pending_movies : 0;
+    unsigned arrivals = game.panel == NO_PANEL ? game.day.pending_movies : 0;
     if ((replay || (arrivals && !game.dirty && game.tool == BROWSE)) &&
         !launching && focused && !game.pressed && game.drag_food < 0 &&
         !game.leave) {
@@ -671,8 +667,6 @@ int run_game(void) {
                     : who == SQUIDWARD ? MOVIE_SQUIDWARD
                     : who == SANDY     ? MOVIE_SANDY
                                        : MOVIE_PLANKTON;
-      if (!replay)
-        pending_movies &= ~(1u << who);
       game.replay = 0;
       // The unfocused mixer path also pauses active meal voices.
       mixer_update(&mixer, &game, false, 0);
@@ -681,10 +675,16 @@ int run_game(void) {
         game.quit = true;
         continue;
       }
-      if (!replay && who == PLANKTON && game.day.karen_line)
-        story_talk(&game, TALK_KAREN);
-      if (replay)
+      if (replay) {
         game.films_available = available_movies();
+      } else {
+        // Finish, Skip and missing media settle just this invitation. A
+        // window close above leaves it in the slot, ahead of any dialogue.
+        game.day.pending_movies &= ~(1u << who);
+        game.dirty = true;
+        if (!game.day.pending_movies && game.day.karen_line)
+          story_talk(&game, TALK_KAREN);
+      }
       // Draw before polling gameplay again to consume the skip input.
       view = window_view(&game);
       focused = IsWindowFocused() && !IsWindowMinimized();
@@ -707,15 +707,14 @@ int run_game(void) {
         choose_town(&game, &paths);
         art_sync_civilians(&art,NULL,false);
         outfit_art_sync(&art,NULL);
-        pending_movies = 0;
         timer_changed = writable = diagnostics = false;
       }
     }
-    if (branch_sites_any(game.pending_branch_open) && focused && !paused(&game) && !pending_movies)
+    if (branch_sites_any(game.pending_branch_open) && focused && !paused(&game) && !game.day.pending_movies)
       restaurant_open_notice(&game);
     if (game.counter_meals && game.panel == NO_PANEL && game.tool == BROWSE && focused &&
         game.drag_food < 0 && game.message_time <= 0 && !game.level_ticks &&
-        !game.discovery_ticks && !game.pending_talk && !pending_movies && !cake_airborne(&game)) {
+        !game.discovery_ticks && !game.pending_talk && !game.day.pending_movies && !cake_airborne(&game)) {
       Payout p = game.counter_rewards;
       const char *notice = game.counter_festival ? festival_notice(game.city) : "";
       editor_message(&game,TextFormat("Counter: %d %s served   +%d coins   +%d XP%s%s",
