@@ -711,10 +711,11 @@ static inline bool resident_outside(const Game *g, int who)
     return resident_available(g,who) || (heading_home(g,who) &&
            g->walkers[who].phase != ENTER_HOUSE && g->walkers[who].phase != EXIT_HOUSE);
 }
-// Squidward plays through the streets in his daily parade, and once more for the holidays.
+// The daily and holiday parades use the clarinet. Swagger keeps its walk even after a change of clothes.
 static inline bool parading(const Game *g, int who)
 {
-    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE;
+    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE &&
+           day_outfit_job(&g->day,who) < 0;
 }
 static inline bool judy_returned(const Game *g)
 {

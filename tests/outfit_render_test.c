@@ -818,9 +818,21 @@ static void check_job_walks(void)
         alone(who,job->outfit);
         game.gait[who] = (Gait){.distance=11,.weight=1};
         Image stroll = cell_of(who);
+        Image parade = {0};
+        if (who == SQUIDWARD) {
+            game.day.work[who] = (IndoorJob){WORK_OUTSIDE,work_duration(who)};
+            CHECK(parading(&game,who));
+            parade = cell_of(who);
+            game.day.work[who] = (IndoorJob){0};
+        }
         game.day.outfit_jobs[i] = (IndoorJob){WORK_OUTSIDE,job->ticks};
         Image walk = cell_of(who);
         CHECK(!same(stroll,walk));
+        if (who == SQUIDWARD) {
+            CHECK(!same(walk,parade));
+            UnloadImage(parade);
+        }
+        CHECK(!parading(&game,who));
         UnloadImage(stroll);
         UnloadImage(walk);
         for (int t = 0; t < 60; t += 5) {
@@ -829,6 +841,7 @@ static void check_job_walks(void)
             CHECK(bounds.bottom-bounds.top > 50 && bounds.right-bounds.left > 15);
         }
         change(who,-1);
+        CHECK(!parading(&game,who));
         Image changed = cell_of(who);
         outfit_art_sync(&art,NULL); // Reopen in the usual clothes, still on the same job.
         Image resumed = cell_of(who);

@@ -935,7 +935,11 @@ rock before beginning his reps. The other five performers roam the streets.
 Squilliam strolls with his mirror and stops to look into it after every
 eight seconds of walking.
 Their meals still work, rent walks wait and no one can fish and work at the
-same time. Squidward plays, takes a breath, then repeats, quieter at a distance.
+same time. During Clarinet parade and Spread Holiday Spirit, Squidward plays,
+takes a breath, then repeats, quieter at a distance. Be the Squid with Swagger
+keeps its own walk through clothing changes. The clarinet flourish after a meal
+can still interrupt it. `parading()` in `src/game.h` controls the parade pose
+and sound; `tests/outfit_render_test.c` and `tests/season_audio_test.c` check both.
 The indoor timers begin at the door. Grill, home kitchen and rent keep working.
 
 **Outfit jobs and wishes:** click SpongeBob or Squidward → Outfits and put on

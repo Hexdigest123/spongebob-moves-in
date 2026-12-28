@@ -1,6 +1,7 @@
 /* Decode the supplied recordings offline. Run the real mixer against silent
  * cursors; this test never opens a device, window or settings file. */
 #include "platform/mixer.h"
+#include "core/outfits.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,8 +10,9 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-static bool sounding[CUE_COUNT+LINE_COUNT];
-static int plays[CUE_COUNT+LINE_COUNT];
+enum { CLARINET_SOUND = CUE_COUNT+LINE_COUNT };
+static bool sounding[CLARINET_SOUND+1];
+static int plays[CLARINET_SOUND+1];
 typedef struct { int starts, resumes; bool playing; float pos, gain; } Cursor;
 static Cursor cursors[TRACK_COUNT];
 
@@ -161,6 +163,30 @@ static void goals(void)
     CHECK(cursors[TOWN_THEME].starts == 1 && cursors[TOWN_THEME].resumes == 1);
 }
 
+static void clarinet(void)
+{
+    FirstDay *d = &game.day;
+    mixer.clarinet.sound.frameCount = CLARINET_SOUND;
+    d->work[SQUIDWARD] = (IndoorJob){WORK_OUTSIDE,work_duration(SQUIDWARD)};
+    frames(1);
+    CHECK(mixer.clarinet.active && plays[CLARINET_SOUND] == 1);
+    d->work[SQUIDWARD] = (IndoorJob){0};
+
+    // Swagger continues in his usual clothes. Only a meal can interrupt it with a flourish.
+    int row = 0;
+    while (row < OUTFIT_JOB_COUNT && outfit_job_defs[row].did != 225) ++row;
+    CHECK(row < OUTFIT_JOB_COUNT);
+    d->outfit_jobs[row] = (IndoorJob){WORK_OUTSIDE,outfit_job_defs[row].ticks};
+    frames(1);
+    CHECK(!mixer.clarinet.active);
+    game.clarinet_left = CLARINET_TICKS;
+    frames(1);
+    CHECK(mixer.clarinet.active && plays[CLARINET_SOUND] == 2);
+    game.clarinet_left = 0;
+    frames(1);
+    CHECK(!mixer.clarinet.active);
+}
+
 int main(void)
 {
     SetTraceLogLevel(LOG_WARNING);
@@ -177,5 +203,6 @@ int main(void)
     game.sound.level[MIX_MUSIC] = game.sound.level[MIX_EFFECTS] = 100;
     music();
     goals();
+    clarinet();
     return 0;
 }
