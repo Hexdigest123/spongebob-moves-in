@@ -1,85 +1,9 @@
-/* Script the desktop loop with a hidden window, no audio, and two clocks.
- * The wall clock advances once while the town is closed. The frame clock
- * lets a blocked autosave reach its retry deadline without a real wait. */
-#include "core/save_file.h"
-#include "editor.h"
-#include "platform/intro.h"
-#include "platform/mixer.h"
-#include "platform/storage.h"
-#include "platform/wall_clock.h"
-
-static int pressed_key;
-#define IsKeyPressed(k) ((k) == pressed_key)
-#include "platform/input.c"
-#undef IsKeyPressed
-
-// Exercise the real settings writer, including shutdown, with no audio device.
-#define InitAudioDevice() ((void)0)
-#define IsAudioDeviceReady() false
-#include "platform/mixer.c"
-
-#include <stdlib.h>
-#include <string.h>
-
-#define CHECK(expr) do { if (!(expr)) { \
-    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
-} } while (0)
-
 #define BASE "save-loop-test.v1"
 #define SLOT BASE ".town1"
-#define AUDIO BASE ".audio"
-static int step;
-static double frame_seconds = 1, advance;
-static bool display, missing, close_window;
-static Art art;
+#include "save_loop.h"
+
 static FirstDay original;
 static SaveLock town_lock;
-static void (*script)(Game *game, const Mixer *mixer);
-
-bool layout_path(char *dest, size_t capacity)
-{
-    CHECK(capacity >= sizeof BASE);
-    if (missing) {
-        *dest = 0;
-        return false;
-    }
-    strcpy(dest, BASE);
-    return true;
-}
-
-static bool fixed_time(struct timespec *now)
-{
-    *now = (struct timespec){.tv_sec = 1700000000};
-    return true;
-}
-
-#define wall_time fixed_time
-#define SetConfigFlags(flags) SetConfigFlags(FLAG_WINDOW_HIDDEN)
-#define IsWindowReady() (display = IsWindowReady())
-#define IsWindowFocused() true
-#define IsWindowMinimized() false
-#define WindowShouldClose() close_window
-#define GetTime() (step * frame_seconds + advance)
-#define editor_update(g,a,dt) script(g,&mixer)
-#define available_movies() 0
-#define play_intro(s,m) ((void)(m), false)
-#include "platform/loop.c"
-#undef editor_update
-
-static void key(Game *g, int code)
-{
-    pressed_key = code;
-    editor_update(g,&art,(float)frame_seconds);
-    pressed_key = 0;
-}
-
-static void press(Game *g, int x, int y, ActionType type)
-{
-    g->pointer = (Vector2){x,y};
-    Action hit = menus(g,&art,false);
-    CHECK(hit.type == type);
-    editor_action(g,hit);
-}
 
 static void town_retry(Game *g, const Mixer *mixer)
 {

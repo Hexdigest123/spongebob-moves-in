@@ -1632,8 +1632,15 @@ and launches can take the counter to 10,000 even while the story waits
 for Squidward. These are minimums, not spending thresholds.
 `tests/save_recovery_test.c` exercises the first four parts with test-only
 decorations and all five with winter gifts. It compares an appended unknown
-part with a damaged prize count or checkpoint in Story, BBC2 and signed
-BBC3, then checks retry and a single tuxedo payout after time away.
+part with a damaged prize count or checkpoint in Story, BBC2, signed
+BBC3 and boardwalk BBCg, then checks retry and a single tuxedo payout
+after time away.
+`tests/save_loop.h` drives the real desktop loop with a hidden window,
+scripted clocks and audio initialization disabled for `tests/save_loop_test.c`
+and `tests/winter_recovery_test.c`. The latter crosses January 6 with town
+and sound writes blocked. Both window sizes exercise retry, deliberate
+discard, expired placement on refocus, storage notices, a full prize list
+and wearing the Santa Suit after reopening the last committed town.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the

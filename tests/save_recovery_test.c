@@ -662,7 +662,8 @@ static void full_slot(bool winter)
 
     City *city = NULL;
     CHECK(city_slot_load(&city, legacy.path, 7) && city_attach(city, &d));
-    for (int land = 0; land < (winter ? 3 : 2); ++land) {
+    const char *const formats[] = {"BBF1","BBC2","BBC3","BBCg"};
+    for (int land = 0; land < (winter ? 4 : 2); ++land) {
         CityQuote quote;
         if (land == 1) CHECK(city_quote(city, (Cell){-1,1}, &quote) && city_purchase(city, quote));
         if (land == 2) {
@@ -676,10 +677,11 @@ static void full_slot(bool winter)
                 }
             CHECK(prizes_placed(&d) == 1 && city_sync_story(city, &town));
         }
+        if (land == 3) CHECK(city_quote(city, (Cell){4,0}, &quote) && city_purchase(city, quote));
         CHECK(city_slot_update(city, legacy.path));
         Image saved, wrapper;
         read_file(legacy.path, &saved);
-        CHECK(!memcmp(saved.bytes, land == 2 ? "BBC3" : land ? "BBC2" : "BBF1", 4));
+        CHECK(!memcmp(saved.bytes, formats[land], 4));
         classify(&saved, STORY_SAVED, false);
         wrapper.size = day_encode(&d, wrapper.bytes);
         CHECK(wrapper.size > 8192 && !memcmp(wrapper.bytes, "BBF1", 4));

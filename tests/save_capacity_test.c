@@ -101,8 +101,10 @@ static void too_big(size_t n, size_t at)
     CHECK(!memcmp(&keep,&back,sizeof back) && !day_save_slot(&day,file,false));
     CHECK(fetch() == n+1 && !memcmp(data,copy,n+1));
 
-    // Same oversized envelope, now a full *valid* TEST followed by a
+    // Same oversized envelope, now a valid TEST followed by a
     // genuinely later record. Neither version is loadable or replaceable.
+    uint8_t original[sizeof data];
+    memcpy(original,data,n+1);
     put32(story+DAY_IMAGE_BYTES+8,2);
     put32(story+DAY_IMAGE_BYTES+16,PAD-8);
     memcpy(story+size-13,"NEXT\1\0\0\0x",9);
@@ -116,6 +118,9 @@ static void too_big(size_t n, size_t at)
     CHECK(newer == (!at || !memcmp(data,"BBC2",4))); // BBC1 isn't a live slot.
     CHECK(!city_slot_load(&city,file,7) && !city && !day_save_slot(&day,file,false));
     CHECK(fetch() == n+1 && !memcmp(data,copy,n+1));
+    // The caller also checks replacement of the oversized known part.
+    f = fopen(file,"wb");
+    CHECK(f && fwrite(original,1,n+1,f) == n+1 && !fclose(f));
 }
 
 static void files(size_t size)
