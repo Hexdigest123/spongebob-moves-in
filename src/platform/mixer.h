@@ -52,7 +52,9 @@ typedef struct {
     Speech speech;
     Music dance;
     float dance_gain;
-    AudioSettings saved;
+    AudioSettings saved; // Last local request, independent of other windows.
+    unsigned unsaved; // One pending bit per channel and one for mute.
+    float retry_in;
     char settings_path[4096];
     bool ready;
 } Mixer;
@@ -88,8 +90,10 @@ static inline float mixer_effect_level(const AudioSettings *s, AudioCue sound, b
 }
 
 void mixer_open(Mixer *mixer, AudioSettings *settings, const char *layout);
+void mixer_restore_path(Mixer *mixer, AudioSettings *settings, const char *layout);
 void mixer_update(Mixer *mixer, const Game *game, bool focused, float dt);
 void mixer_suspend(Mixer *mixer);
-void mixer_close(Mixer *mixer, const AudioSettings *settings);
+// Releases the audio device once. If false, call again to retry the settings.
+bool mixer_close(Mixer *mixer, const AudioSettings *settings);
 
 #endif

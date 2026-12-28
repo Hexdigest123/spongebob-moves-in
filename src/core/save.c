@@ -175,16 +175,6 @@ static bool write_town_locked(const Town *t, const char *path)
     return save_finish(f,ok,tmp,path);
 }
 
-bool town_save(const Town *t, const char *path)
-{
-    SaveLock lock;
-    if (!t || t->count < 0 || t->count > SANDBOX_LIMIT || save_lock(&lock,path) != SAVE_LOCKED)
-        return false;
-    bool ok = write_town_locked(t,path);
-    save_unlock(&lock);
-    return ok;
-}
-
 /* Reads one newline-terminated line; rejects overlong lines and embedded NULs. */
 static bool read_line(FILE *f, char *buf, int size)
 {
@@ -259,18 +249,35 @@ static bool parse_town(FILE *f, Town *next, const Footprint *sizes)
     return read_line(f, line, sizeof line) && strcmp(line, "end") == 0 && fgetc(f) == EOF;
 }
 
+static bool read_town(Town *next, const Footprint *sizes, const char *path, bool allow_missing)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return allow_missing && errno == ENOENT;
+    bool ok = parse_town(f, next, sizes) && !ferror(f);
+    return fclose(f) == 0 && ok;
+}
+
 bool town_load(Town *t, const Footprint *sizes, const char *path)
 {
     if (!t || !sizes || !path)
         return false;
-    FILE *f = fopen(path, "rb");
-    if (!f)
-        return false;
-
     Town next = {0};
-    bool ok = parse_town(f, &next, sizes) && !ferror(f);
-    fclose(f);
-    if (ok)
-        *t = next;
+    if (!read_town(&next, sizes, path, false))
+        return false;
+    *t = next;
+    return true;
+}
+
+bool town_save(const Town *t, const char *path)
+{
+    SaveLock lock;
+    if (!t || t->count < 0 || t->count > SANDBOX_LIMIT || save_lock(&lock,path) != SAVE_LOCKED)
+        return false;
+    // Another build may have saved since launch, even with a familiar
+    // header (for example, a new object kind). Check before touching .tmp.
+    Town previous = {0};
+    bool ok = read_town(&previous, footprints, path, true) && write_town_locked(t,path);
+    save_unlock(&lock);
     return ok;
 }

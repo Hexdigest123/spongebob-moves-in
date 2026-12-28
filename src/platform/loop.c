@@ -72,8 +72,35 @@ typedef struct {
 
 static bool front_end(const Game *game) {
   return game->panel == TITLE_PANEL || game->panel == NAME_PANEL ||
-         game->panel == DELETE_PANEL ||
+         game->panel == DELETE_PANEL || game->panel == SOUND_ERROR_PANEL ||
          (game->panel == SOUND_PANEL && game->sound_return == TITLE_PANEL);
+}
+
+static void recover_sound_path(Mixer *mixer, Game *game, const SavePaths *paths) {
+  if (*mixer->settings_path)
+    return;
+  // A failed startup lookup must not bind a running Sandbox to a new file.
+  char layout[sizeof paths->sandbox];
+  if (*paths->sandbox)
+    mixer_restore_path(mixer, &game->sound, paths->sandbox);
+  else if (layout_path(layout, sizeof layout))
+    mixer_restore_path(mixer, &game->sound, layout);
+}
+
+static void sound_save_notice(Game *game, bool pending) {
+  // The message can outlive Settings. Only replace our own live notice.
+  if (game->message_time > 0 && game->sound_notice == NO_SOUND_NOTICE)
+    return;
+  if (pending && game->panel != SAVE_ERROR_PANEL) {
+    editor_message(game, "Sound settings not saved. Retrying shortly.");
+    game->sound_notice = SOUND_SAVE_PENDING;
+  } else if (!pending && game->panel == SOUND_PANEL) {
+    editor_message(game, "Sound settings saved.");
+    game->sound_notice = SOUND_SAVE_SUCCESS;
+  } else if (game->sound_notice != NO_SOUND_NOTICE) {
+    game->message_time = 0;
+    game->sound_notice = NO_SOUND_NOTICE;
+  }
 }
 
 static void reset_session(Game *game) {
@@ -103,7 +130,7 @@ static void choose_town(Game *game, SavePaths *paths) {
     slot->state = SLOT_INVALID;
     if (n <= 0 || (size_t)n + 4 >= sizeof paths->towns[i])
       continue;
-    StoryFileState state = city_slot_inspect(&slot->day, path, &paths->revisions[i]);
+    StoryFileState state = city_slot_preview(&slot->day, path, &paths->revisions[i], &slot->newer);
     if (state == STORY_SAVED)
       slot->state = SLOT_SAVED;
     else if (state == STORY_ABSENT && !FileExists(path))
@@ -327,17 +354,36 @@ int run_game(void) {
   bool was_focused = false, diagnostics = false;
   double retry_after = 0, last_save = 0;
   double previous_frame = GetTime();
+  double check_folder = previous_frame + 5;
   for (;;) {
     if (game.quit || WindowShouldClose()) {
       bool discard = game.quit && game.panel == SAVE_ERROR_PANEL && game.confirm_discard;
       if (discard || !writable || (game.mode != STORY && !game.dirty && !timer_changed) ||
-          save_game(&game, &paths))
-        break;
-      // The window must stay alive for retry. A second window-close request
-      // is another save attempt, never confirmation to discard the town.
-      editor_cancel_pointer(&game);
-      editor_save_failed(&game, false);
-      retry_after = GetTime() + 5;
+          save_game(&game, &paths)) {
+        // The town is settled. Retrying or discarding sound must never
+        // repeat a town write or inherit a town discard confirmation.
+        bool retry = game.panel == SOUND_ERROR_PANEL;
+        if (retry && game.quit && game.confirm_discard)
+          break;
+        recover_sound_path(&mixer, &game, &paths);
+        if (mixer_close(&mixer, &game.sound))
+          break;
+        editor_cancel_pointer(&game);
+        city_free(paths.city);
+        paths.city = NULL;
+        reset_session(&game);
+        writable = timer_changed = diagnostics = false;
+        pending_movies = 0;
+        game.panel = SOUND_ERROR_PANEL;
+        game.sound_unsaved = true;
+        if (retry)
+          editor_message(&game, "Still couldn't save sound settings.");
+      } else {
+        // Another window-close request retries, never confirms discard.
+        editor_cancel_pointer(&game);
+        editor_save_failed(&game, false);
+        retry_after = GetTime() + 5;
+      }
     }
     local_clock(&game);
     bool focused = IsWindowFocused() && !IsWindowMinimized();
@@ -434,7 +480,7 @@ int run_game(void) {
     if (launching) {
       writable = launch(&game, &paths, &mixer, &art);
       if (game.quit)
-        break;
+        continue; // Closing during the intro still needs the settings check.
       local_clock(&game);
       if (writable && game.mode == STORY)
         season_opened(&game);
@@ -724,12 +770,22 @@ int run_game(void) {
       game.counter_festival = false;
       game.counter_rewards = (Payout){0};
     }
-    mixer_update(&mixer, &game, focused, dt);
+    if (game.panel != SOUND_ERROR_PANEL) {
+      if (!*mixer.settings_path && (*paths.sandbox || game.retry_sound || frame >= check_folder)) {
+        recover_sound_path(&mixer, &game, &paths);
+        check_folder = frame + 5;
+      }
+      mixer_update(&mixer, &game, focused, dt);
+      bool pending = mixer.unsaved != 0;
+      if (pending != game.sound_unsaved || game.retry_sound)
+        sound_save_notice(&game, pending);
+      game.sound_unsaved = pending;
+      game.retry_sound = false;
+    }
     draw_frame(&game, &art, view, diagnostics);
   }
 
   editor_cancel_pointer(&game);
-  mixer_close(&mixer, &game.sound);
   city_free(paths.city);
   unload_outline();
   art_unload(&art);

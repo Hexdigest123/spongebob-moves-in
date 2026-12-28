@@ -1736,25 +1736,14 @@ bool day_save_slot(const FirstDay *day, const char *path, bool creating)
     return ok;
 }
 
-bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
-                      bool outer_cleared, const DayLayout *layout)
+static int image_fields(int version)
 {
-    if (!day || !data || size < 4 || size > SAVE_SIZE ||
-        outer_parcels < 0 || outer_parcels > INT_MAX-12) return false;
-    if (!outer_parcels) {
-        if (outer_cleared) return false;
-        if (layout && ((!layout->city_plots && !layout->orchard_count && !layout->city_pots) ||
-            layout->seam_lots || plot_mask_any(layout->seam_plots) || layout->outer_campus))
-            return false;
-    }
-    int paid_pots = layout ? layout->city_pots : 0;
-    int orchard_count = layout ? layout->orchard_count : 0;
-    if ((unsigned)paid_pots > CITY_POTS || (unsigned)orchard_count > TREE_LIMIT) return false;
-    // Only the first six paid pots have bits in the original lot mask.
-    int masked_pots = paid_pots < SEAM_POTS ? paid_pots : SEAM_POTS;
-    if (layout && ((unsigned)layout->city_plots > CITY_PLOTS ||
-                   layout->seam_lots >> (SEAM_LOTS+masked_pots) ||
-                   !plot_mask_fits(layout->seam_plots,STORY_EXTRA_PLOTS+layout->city_plots))) return false;
+    return version == 1 ? BBD1_FIELDS : version == 2 ? BBD2_FIELDS : BBD3_FIELDS;
+}
+
+int day_image_version(const uint8_t *data, size_t size)
+{
+    if (!data || size < 4 || size > SAVE_SIZE) return 0;
     int version;
     if (!memcmp(data, "BBEF", 4)) version = 51;
     else if (!memcmp(data, "BBEE", 4)) version = 50;
@@ -1772,12 +1761,11 @@ bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer
     else if (!memcmp(data, "BBE2", 4)) version = 38;
     else if (!memcmp(data, "BBE1", 4)) version = 37;
     else if (!memcmp(data, "BBE0", 4)) version = 36;
-    else if (memcmp(data, "BBD", 3)) return false;
+    else if (memcmp(data, "BBD", 3)) return 0;
     else if (data[3] >= '1' && data[3] <= '9') version = data[3] - '0';
     else if (data[3] >= 'A' && data[3] <= 'Z') version = 10 + data[3] - 'A';
-    else return false;
-    int count = version == 1 ? BBD1_FIELDS : version == 2 ? BBD2_FIELDS : BBD3_FIELDS;
-    int name = 4 + 4 * (count + 1);
+    else return 0;
+    int name = 4 + 4 * (image_fields(version) + 1);
     int payload = name + NAME_SIZE;
     if (version == 4) payload = size == EXTRA_OFFSET + 4 ? EXTRA_OFFSET : JOBS_OFFSET;
     if (version == 5) payload = STORE_OFFSET;
@@ -1825,9 +1813,31 @@ bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer
     if (version == 49) payload = BBEE_OFFSET;
     if (version == 50) payload = BBEF_OFFSET;
     if (version == 51) payload = SAVE_SIZE - 4;
-    if (size != (size_t)payload + 4 || get32(data + payload) != checksum(data, payload))
-        return false;
+    return size == (size_t)payload + 4 && day_intact(data,size) ? version : 0;
+}
 
+bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
+                      bool outer_cleared, const DayLayout *layout)
+{
+    if (!day || outer_parcels < 0 || outer_parcels > INT_MAX-12) return false;
+    if (!outer_parcels) {
+        if (outer_cleared) return false;
+        if (layout && ((!layout->city_plots && !layout->orchard_count && !layout->city_pots) ||
+            layout->seam_lots || plot_mask_any(layout->seam_plots) || layout->outer_campus))
+            return false;
+    }
+    int paid_pots = layout ? layout->city_pots : 0;
+    int orchard_count = layout ? layout->orchard_count : 0;
+    if ((unsigned)paid_pots > CITY_POTS || (unsigned)orchard_count > TREE_LIMIT) return false;
+    // Only the first six paid pots have bits in the original lot mask.
+    int masked_pots = paid_pots < SEAM_POTS ? paid_pots : SEAM_POTS;
+    if (layout && ((unsigned)layout->city_plots > CITY_PLOTS ||
+                   layout->seam_lots >> (SEAM_LOTS+masked_pots) ||
+                   !plot_mask_fits(layout->seam_plots,STORY_EXTRA_PLOTS+layout->city_plots))) return false;
+    int version = day_image_version(data,size);
+    if (!version) return false;
+    int count = image_fields(version);
+    int name = 4 + 4 * (count + 1);
     FirstDay next;
     day_init(&next); // BBD1 had fixed opening origins and only the center sectors.
     next.outer_parcels = outer_parcels;
@@ -1854,7 +1864,7 @@ bool day_decode_image(FirstDay *day, const uint8_t *data, size_t size, int outer
     next.random = get32(data + name - 4);
     memcpy(next.name, data + name, NAME_SIZE);
     if (version >= 4) memcpy(next.cleared, data + CLEAR_OFFSET, DAY_CLEAR_BYTES);
-    if (payload >= EXTRA_OFFSET) {
+    if (size - 4 >= EXTRA_OFFSET) {
         for (int i = 0; i < CLEAR_JOB_COUNT; i++) {
             const uint8_t *p = data + JOBS_OFFSET + i * CLEAR_JOB_SIZE;
             uint32_t ticks = get32(p + 4);

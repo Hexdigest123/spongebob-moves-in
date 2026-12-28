@@ -557,7 +557,8 @@ static void sound_panel(Ui *ui)
     };
     const AudioSettings *sound = &ui->game->sound;
     Font font = title_font(ui);
-    panel_frame(ui, (Rectangle){224, 88, 832, 584}, "Settings", true);
+    bool pending = ui->game->sound_unsaved;
+    panel_frame(ui, (Rectangle){224, 88, 832, 584}, pending ? "Sound not saved" : "Settings", true);
     fullscreen_row(ui);
     for (int i = 0; i < MIX_COUNT; ++i) {
         float y = 270 + i * 80;
@@ -589,7 +590,32 @@ static void sound_panel(Ui *ui)
     ui_bar_button(ui, sound->muted ? UI_RED : UI_BLUE, (Rectangle){266, 564, 350, 72},
                   sound->muted ? "Unmute all" : "Mute all", ACT(ACT_MUTE, 0), true);
     ui_key_chip(ui, "M", (Vector2){566, 598}, 36);
-    ui_bar_button(ui, UI_GREEN, (Rectangle){664, 564, 350, 72}, "Back", ACT(ACT_CLOSE, 0), true);
+    if (pending)
+        ui_bar_button(ui, UI_GREEN, (Rectangle){638, 564, 194, 72}, "Retry save", ACT(ACT_RETRY_SAVE, 0), true);
+    Rectangle back = pending ? (Rectangle){848, 564, 166, 72} : (Rectangle){664, 564, 350, 72};
+    ui_bar_button(ui, pending ? UI_BLUE : UI_GREEN, back, "Back", ACT(ACT_CLOSE, 0), true);
+}
+
+static void sound_error_panel(Ui *ui)
+{
+    bool discard = ui->game->confirm_discard;
+    panel_frame(ui,(Rectangle){292,185,696,350},discard ? "Discard changes?" : "Sound not saved",false);
+    if (ui->draw) {
+        const char *a = discard ? "Quit without saving sound settings?" : "Couldn't save your sound settings.";
+        const char *b = discard ? "Your last sound changes will be lost." :
+                                  "Check the save folder or close other game windows.";
+        inset(ui,(Rectangle){333,255,614,122},UI_SEA);
+        ui_text(ui,title_font(ui),a,(Vector2){640,294},ui_fit(title_font(ui),a,32,570),UI_HONEY);
+        ui_text(ui,body_font(ui),b,(Vector2){640,339},ui_fit(body_font(ui),b,27,570),UI_CREAM);
+    }
+    Rectangle left = {331,411,300,68}, right = {649,411,300,68};
+    if (discard) {
+        ui_bar_button(ui,UI_RED,left,"Quit and discard",ACT(ACT_DISCARD_QUIT,1),true);
+        ui_bar_button(ui,UI_BLUE,right,"Go back",ACT(ACT_CLOSE,0),true);
+    } else {
+        ui_bar_button(ui,UI_GREEN,left,"Retry and quit",ACT(ACT_RETRY_SAVE,0),true);
+        ui_bar_button(ui,UI_PLANK,right,"Quit without saving",ACT(ACT_DISCARD_QUIT,0),true);
+    }
 }
 
 static void save_error_panel(Ui *ui)
@@ -815,11 +841,15 @@ Action menus(const Game *game, const Art *art, bool draw)
     Ui ui = {game, art, draw, game->panel == NO_PANEL, ACT(ACT_NONE, 0)};
 
     if (game->panel == TITLE_PANEL || game->panel == NAME_PANEL || game->panel == DELETE_PANEL ||
+        game->panel == SOUND_ERROR_PANEL ||
         (game->panel == SOUND_PANEL && game->sound_return == TITLE_PANEL)) {
         ui.live = true;
         ui.act = ACT(ACT_BLOCK,0);
         title_screen(&ui);
-        if (game->panel == SOUND_PANEL) {
+        if (game->panel == SOUND_ERROR_PANEL) {
+            ui_dim(&ui);
+            sound_error_panel(&ui);
+        } else if (game->panel == SOUND_PANEL) {
             ui_dim(&ui);
             sound_panel(&ui);
         }

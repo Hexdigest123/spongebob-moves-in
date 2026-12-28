@@ -180,7 +180,8 @@ if(BUILD_TESTING)
                   orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story ticki leash gary leash_story tiki_guest
                   lagoon_guest bubble_ride retreat daily outings finds icecream requests gifts museum passport cake station_audio
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk critic critic_walk manray manray_walk jail good_deed
-                  households newcomers progression save_recovery save_capacity save_race manray_audio season_audio city terrain city_route camera_sim city_stroke live_land
+                  households newcomers progression save_recovery save_capacity save_race save_fault save_loop settings_save
+                  manray_audio season_audio city terrain city_route camera_sim city_stroke live_land
                   land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
@@ -188,9 +189,9 @@ if(BUILD_TESTING)
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
                   prizes prizes_play prizes_render wardrobe outfit_render winter_render season season_play season_debt)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
+        if(test MATCHES "^(save_race|save_fault|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
+        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|save_loop)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|save_capacity|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -204,6 +205,9 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
+    # It traces its own child, which only works on Linux with an x86-64 CPU.
+    set_tests_properties(save_fault PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+    set_tests_properties(save_loop PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
