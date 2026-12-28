@@ -2372,6 +2372,18 @@ lists them yet, and nobody haunts the town until the event supplies
 | Coffin #1, Coffin #2, Upright Coffin (20052–20054) and Wagon Wheel (20063) | `assets/moves-in/shared/frames/debrisdeco/{SardineCoffin1,SardineCoffin2,SardineCoffin3,SubmergedWagonWheel}.png`, `docs/runtime-assets.tsv` | HEX-788 · Static map frames. `Decorations.csv` gives 2×1, 2×1, 1×1 and 1×1; `ItemIdentities.csv` gives 500, 500, 750 and 50 coins. Use the existing `WITCH_CAULDRON` (20066) and `ROCKET` (22000). |
 | Map and storage pictures | `src/{catalog.h,catalog.c}`, `src/render/{sprites,town,shadows}.c`, `tests/mars_render_test.c`, `CMakeLists.txt` | HEX-788 · `mars_decor()` covers just the four additions after the Halloween range. The loader clears the stray 31×4 strip above the open lid, then reflects both long coffins to align with +x. Flipping them restores the atlas view along +y. All four receive light and cast shadows. Art only: no menu, Story addresses or ownership yet. |
 
+### Smitty Werbenmanjensen · local art trial
+
+| What to find | Path | Linear |
+|---|---|---|
+| Smitty's coffin (DID 22003) | `assets/moves-in/characters/smitty/obb/extras/SmittyCoffin.png`, `assets/desktop/rigs/smitty.rig`, `tools/rigs/export.py`, `docs/runtime-assets.tsv`, `CMakeLists.txt` | HEX-793 · Full 256×256 atlas (`assets/moves-in/catalog/files.tsv` row 12473). For comparison only: `assets/moves-in/characters/smitty/obb/portraits/SmittyPortrait--37285b8652.png` (12102). The supplied mesh has its own dark outline. |
+| One-cell fixture, selection and playback | `src/{catalog.h,catalog.c,game.h,editor.c,platform/input.c,platform/loop.c,core/save.c}`, `src/render/{art.h,smitty.h,smitty.c,sprites.c,town.c,shadows.h,shadows.c}`, `tests/{smitty_render,rig_data}_test.c` | HEX-793 · Add `SMITTY_COFFIN` to a test town with `town_place_facing`. A left click in Browse starts one cycle per copy, up to two at once. `pose_smitty` runs before drawing; picks, outlines, light blockers and shadows use the current door. The two timers live in `Game` and follow moves and undo. Hidden CTest `smitty_render` needs a display. |
+
+`Decorations.csv` ID 111 gives 20×20 and a flip. `ItemIdentities.csv` ID 295
+lists 80 jelly with both Show in Store and Can Sell off. Leave availability
+undecided. The trial stays outside Pearl's `mars_decor()` range, both menus,
+Story lots, rewards and payments. Sandbox rejects it on both read and write.
+
 ### Systems and tests
 
 | What to find | Path | Linear |
@@ -2606,7 +2618,7 @@ proportions and stride lengths. The Glove World rides on the boardwalk use
 the same format and exporter with a single clip, which loops. Rusty Rickets
 and his ghosts have a rig each and are drawn outside the cast. The export is
 offline: `python tools/rigs/export.py` (Python 3.11+, NumPy and UnityPy
-1.25.4); append a slug to rebuild one actor or ride. The importer looks up
+1.25.4); append a slug to rebuild one actor, ride or decoration. The importer looks up
 `assets/moves-in/catalog/unity-objects.tsv`, uses serialized mesh, transform
 and skin data under `assets/moves-in/source/obb/assets/bin/Data/` and reads
 the supplied motion JSON. CMake copies only `assets/desktop/rigs/*.rig`
@@ -2633,15 +2645,15 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `officer.rig` | PoliceFish_S · PoliceFish_Bare. `characters/police-fish/animations/PoliceFish_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json` | `characters/police-fish/obb/parts/PoliceFish_S.png`. Retain the animated `BN_HEAD` joint for the two sets of desktop expressions. | HEX-49, HEX-485–488 |
 | `neptune.rig` | KingNeptune_S · `characters/king-neptune/animations/KingNeptune_{Bare_Idle,Bare_Walk,S_Cheer,Eating}.json`. Export the cheer at ⅔ scale, restore at the feet in town. | `characters/king-neptune/obb/parts/KingNeptune_Body.png`, `characters/king-neptune/obb/portraits/Portrait_Neptune.png`. Mouth vertices 78–81, contest grip 64–67. | HEX-46, HEX-294, HEX-330 |
 | `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291 |
-
 | `ferris-wheel.rig` | FerrisWheel_Bare · `FerrisWheel@anim`, 120 frames. Turned round to match its icon and measured in town cells of 20 units. `TRIMS` pulls two corners of the rings back from the leg drawn beside them on the sheet. | `shared/obb/decorations/FerrisWheel_Bare.png`, which is the 512 px cell at (0,256) of the 2048 px building atlas the mesh was made for. The copy in `shared/decorations/` is blotchy. | HEX-301 |
 | `rollercoaster.rig` | Rollercoaster_Bare · `Rollercoaster@anim`, 600 frames. Turned round like the wheel, so its sign can be read. The car returns to the start while it waits out of sight, since the renderer would blend the supplied jump at the end of the clip into view. `TRIMS` moves six corners that cut into a neighboring drawing or cut off an outline. | `shared/obb/decorations/Rollercoaster_Bare.png`, the cell at (1024,1024) of the same atlas. The copy in `shared/decorations/` is darker. | HEX-301 |
+| `smitty.rig` | `SmittyCoffin_Anim_Open_Close` · `characters/smitty/animations/SmittyCoffin_Anim_Open_Close@Take 001.json` (11388). Clip 0 plays once for 90 ticks. `Close` is identical, `Open` ends at tick 60. `M_COFFIN` has 32 vertices and 28 triangles; only `BN_DOOR` turns. The swing reverses at ticks 44, 53 and 60. | `characters/smitty/obb/extras/SmittyCoffin.png`. `src/render/smitty.c` fills the solid lid's UV seams and reverses the red #1 before flipping the sprite, in memory only. | HEX-793 |
 | `rusty.rig` | RustyRickets_Bare · `characters/rusty-rickets/animations/RustyRickets_{Idle,Bare_Walk,Bare_AngryIdle,Eat,Drink,Bare_AngryWalk}.json`, clips 0 to 5 in this order. He holds his spatula except while he eats and drinks. | `characters/rusty-rickets/parts/RustyRickets_Bare.png`. The smaller copy under `obb/` has blotchy edges, and so do those of the ghosts. | HEX-304 |
 | `casper.rig`, `cyclops.rig`, `gargoyle.rig`, `godzilla.rig`, `goober.rig` | {EvilCasper,Cyclops,Gargoyle,Godzilla,Goober}Ghost_Bare · the same six clips of their own, `*Ghost_Bare_*.json` | `characters/{evil-casper,cyclops,gargoyle,godzilla,goober}-ghost/parts/*_Bare.png` | HEX-304 |
 
 `RIG1` holds named joints, texture coordinates, four preweighted bind-space
 positions per vertex, triangle indices and 30 Hz world transforms for each
-clip. Pose 0 is idle, 1 is walk; 2 and 3 are actor-specific performances.
+clip. For residents, pose 0 is idle, 1 is walk; 2 and 3 are actor-specific performances.
 `animate_steps` drives walk distance independently of the production clock;
 `pose_actors` renders to a supersampled depth-tested sheet before the map.
 Positive model Z faces the viewer. Keep the two separate prop bindings:

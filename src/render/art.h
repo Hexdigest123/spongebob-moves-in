@@ -40,6 +40,13 @@ typedef struct { Vector2 grip; float angle, size, handle; } GiftProp;
 typedef struct { float open, look_down; bool grin; } AllowanceFace;
 AllowanceFace rig_allowance(const RigData *rig, RigMatrix *pose, int who, int line, float frame);
 
+enum { SMITTY_COPIES = 2, SMITTY_TICKS = 90 };
+typedef struct {
+    RenderTexture2D sheet;
+    Image mask;
+    int tick, facing;
+} SmittyPose;
+
 typedef struct {
     RigData models[RESIDENT_COUNT];
     RigData gary;
@@ -52,6 +59,9 @@ typedef struct {
     RigData rides[RIDE_KINDS];
     Texture2D ride_skin[RIDE_KINDS];
     RenderTexture2D ride_sheet[RIDE_KINDS];
+    RigData smitty;
+    Texture2D smitty_skin[2];
+    SmittyPose coffin[SMITTY_COPIES];
     RigData haunts[HAUNT_KINDS];
     Texture2D haunt_skin[HAUNT_KINDS];
     RenderTexture2D haunt_sheet;

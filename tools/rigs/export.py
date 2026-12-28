@@ -45,6 +45,7 @@ CAST = {
     # Boardwalk rides have a single clip, which loops.
     "ferris-wheel": ("FerrisWheel_Bare", "FerrisWheel@anim", None, None),
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
+    "smitty": ("SmittyCoffin_Anim_Open_Close", "SmittyCoffin_Anim_Open_Close@Take 001", None, None),
 }
 HAUNTS = ("Idle", "Walk", "AngryIdle", "Eat", "Drink", "AngryWalk")
 # The rides' meshes use the 2048 px atlas of all buildings. Corner of the
@@ -274,7 +275,10 @@ def export(slug):
         skins.extend(prop.skins)
         effects.append((active, source, prop, aliases))
 
-    if slug in SHEETS:
+    if slug == "smitty":
+        # Both Close and Open_Close already contain the complete three seconds.
+        clips = [base]
+    elif slug in SHEETS:
         clips = [base]
         skin, = skins
         skin.uv = (skin.uv*2048 - SHEETS[slug])/512

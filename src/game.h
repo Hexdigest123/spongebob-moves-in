@@ -322,6 +322,10 @@ typedef struct {
         bool preview, impact;
         unsigned long long until; // Cosmetic only; the transaction finishes on confirmation.
     } cake;
+    struct {
+        Cell at;
+        unsigned long long until;
+    } smitty[SMITTY_COPIES]; // Live art trial only. Never enters a Town or undo snapshot.
     SimClock clock;
     TownCamera camera;
     Panel panel;

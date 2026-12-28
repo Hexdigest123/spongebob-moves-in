@@ -7,6 +7,7 @@
 #include "render/scenery.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
+#include "render/smitty.h"
 #include "render/party.h"
 #include "render/net.h"
 
@@ -87,6 +88,7 @@ static bool growing_tree(const Game *g, Object o)
 const Image *object_mask(const Game *g, const Art *art, Object object, int facing)
 {
     int kind = object.kind;
+    if (kind == SMITTY_COFFIN) return smitty_mask(g,art,object);
     if (growing_tree(g,object)) return &art->growing_masks[kind-APPLE_TREE];
     if (kind == ROCK_HOME && rock_lift(g) > 0)
         return facing >= 2 ? &art->lifted_rear_mask : &art->lifted_rock_mask;
@@ -737,8 +739,12 @@ static void draw_placement(const Game *game, const Art *art)
     // Ghost sprite.
     bool growing = orchard_kind(g.kind) &&
                    (game->moving < 0 || growing_tree(game,game->town.objects[game->moving]));
-    const Texture2D tex = growing ? art->growing[g.kind-APPLE_TREE] :
-                          game->preview_flipped >= 2 ? art->rear[g.kind] : art->objects[g.kind];
+    Texture2D tex = growing ? art->growing[g.kind-APPLE_TREE] :
+                    game->preview_flipped >= 2 ? art->rear[g.kind] : art->objects[g.kind];
+    if (g.kind == SMITTY_COFFIN && game->moving >= 0) {
+        SmittyPose *pose = smitty_pose(game,art,game->town.objects[game->moving]);
+        if (pose) tex = pose->sheet.texture;
+    }
     if (!texture_ok(tex)) return;
     const Placement p = place_object(game,art,g,game->preview_flipped);
     draw_shadow(p.ground, p.dst.width, catalog[g.kind].shadow, 0.6f);
@@ -746,7 +752,9 @@ static void draw_placement(const Game *game, const Art *art)
     bool extra = game->mode == STORY && game->branch_preview;
     const CityBranch *branch = extra ? city_location(game->city,game->branch_moving) : NULL;
     bool cooking = extra ? branch_cooking(branch) : grill_cooking(game,g.kind);
+    if (g.kind == SMITTY_COFFIN) BeginShaderMode(art->cast->resolve);
     draw_object(game,art,tex,g.kind,game->preview_flipped,p.dst,ColorTint(ghost,bubble_tint(game->sky_ticks)),cooking);
+    if (g.kind == SMITTY_COFFIN) EndShaderMode();
     if (ok) preview_light(game,art,p.dst);
     if (extra && g.kind == KRUSTY_KRAB && branch_number(game,branch) == 2)
         draw_marquee(art,p.dst,game->preview_flipped,branch && branch->opening,ghost);
@@ -1167,7 +1175,8 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
 static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses and travel signs.
-    if (catalog_placeable(kind) || orchard_kind(kind) || halloween_kind(kind) || mars_decor(kind)) return true;
+    if (catalog_placeable(kind) || orchard_kind(kind) || halloween_kind(kind) || mars_decor(kind) ||
+        kind == SMITTY_COFFIN) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;
@@ -1215,6 +1224,10 @@ static void crop(const Game *g, const Art *art, int index, Placement p)
 static Texture2D lot_texture(const Game *g, const Art *art, Object o, int facing)
 {
     int kind = o.kind;
+    if (kind == SMITTY_COFFIN) {
+        SmittyPose *p = smitty_pose(g,art,o);
+        if (p) return p->sheet.texture;
+    }
     if (growing_tree(g,o)) return art->growing[kind-APPLE_TREE];
     if (kind == ROCK_HOME && rock_lift(g) > 0)
         return facing >= 2 ? art->lifted_rear : art->lifted_rock;
@@ -1650,7 +1663,8 @@ void draw_town(const Game *game, const Art *art)
         if (index == hidden) continue;
         const Object o = town->objects[index];
         int flipped = town->flipped[index];
-        const Texture2D tex = lot_texture(game,art,o,flipped);
+        const Texture2D tex = index == game->moving && o.kind == SMITTY_COFFIN ?
+                              art->objects[o.kind] : lot_texture(game,art,o,flipped);
         if (!texture_ok(tex)) continue;
         const Placement p = place_object(game,art,o,flipped);
         bool lesson = driving(game,o.kind) ||
@@ -1676,7 +1690,9 @@ void draw_town(const Game *game, const Art *art)
         if (lesson && flipped >= 2) draw_school_trip(game,art);
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,true);
         bool cooking = grill_cooking(game,o.kind);
+        if (o.kind == SMITTY_COFFIN) BeginShaderMode(art->cast->resolve);
         draw_object(game,art,tex,o.kind,flipped,box,tint,cooking);
+        if (o.kind == SMITTY_COFFIN) EndShaderMode();
         ShopBadge badge = shop_badge(game,o.kind,box,flipped,NULL,false);
         draw_shop_badge(game,art,badge,tint,false);
         if (index != game->moving && o.kind == ROCKET) rocket_smoke(game,flipped,box);

@@ -12,6 +12,7 @@
 #include "render/lighting.h"
 #include "render/shadows.h"
 #include "render/signage.h"
+#include "render/smitty.h"
 
 #include <raylib.h>
 #include <rlgl.h>
@@ -751,6 +752,7 @@ bool art_load(Art *art)
     for (int i = 0; i < TREE_TYPES; ++i)
         load_texture(&art->growing[i],&art->growing_masks[i],growing[i],false,&report);
     for (int k = 0; k < KIND_COUNT; k++) {
+        if (k == SMITTY_COFFIN) continue; // Skinned after loading the cast shaders.
         load_texture(&art->objects[k], &art->masks[k], catalog[k].path, false, &report);
         if (catalog_flippable(k) && art->masks[k].data) {
             Image reverse = facing_image(k,art->masks[k]);
@@ -788,6 +790,12 @@ bool art_load(Art *art)
         load_texture(&art->people[i], NULL, people_paths[i], false, &report);
     load_expressions(art,&report);
     load_cast(art,&report);
+    const char *path = catalog[SMITTY_COFFIN].path;
+    Image skin = load_image(path,&report);
+    if (!report.failed && smitty_init(art,skin))
+        upload(&art->objects[SMITTY_COFFIN],&art->masks[SMITTY_COFFIN],false,path,&report);
+    else ++report.failed;
+    UnloadImage(skin);
     for (int i = 0; i < FOOD_COUNT; ++i) {
         if (recipes[i].station != FARM) continue;
         for (int j = 0; j < 3; ++j)
@@ -904,6 +912,7 @@ void art_unload(Art *art)
     free_texture(&art->gary_portrait);
     free_texture(&art->rusty_portrait);
     if (art->cast) {
+        smitty_free(art->cast);
         cast_free(art->cast);
         free(art->cast);
         art->cast = NULL;

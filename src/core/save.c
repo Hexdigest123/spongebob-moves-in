@@ -121,6 +121,7 @@ bool save_finish(FILE *file, bool written, char *tmp, const char *path)
 
 static bool valid_facing(int kind, int facing)
 {
+    if (kind == SMITTY_COFFIN) return false; // In-memory art trial only, on both read and write.
     return facing == 0 || (facing == 1 && catalog_flippable(kind)) ||
            ((facing == 2 || facing == 3) && catalog_rotatable(kind));
 }

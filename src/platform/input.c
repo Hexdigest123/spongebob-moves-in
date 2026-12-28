@@ -2,6 +2,7 @@
 #include "clear_brush.h"
 #include "ui/widgets.h"
 #include "render/homes.h"
+#include "render/smitty.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -544,6 +545,7 @@ void editor_update(Game *game, const Art *art, float dt)
         if (index < 0) index = pick_object(game, art, game->pointer);
         if (index >= 0 && index < game->town.count)
             game->hovered = index;
+        if (click && button == MOUSE_BUTTON_LEFT) smitty_open(game,index);
         // A frond can project into the next (possibly unowned) parcel.
         if (game->mode == STORY) {
             // Use the very same pick as a click, after HUD and resident hit tests.

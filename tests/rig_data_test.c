@@ -404,6 +404,32 @@ static void check_ghost(const RigData *rig)
     CHECK(rig->body_triangles == rig->triangles && rig_joint(rig,"BN_HEAD") >= 0);
 }
 
+static void check_smitty(const RigData *r)
+{
+    CHECK(r->vertices == 32 && r->triangles == 28 && r->bones == 2);
+    CHECK(rig_joint(r,"BN_ROOT") == 0 && rig_joint(r,"BN_DOOR") == 1);
+    for (int i = 0; i < r->vertices; ++i) {
+        CHECK(r->points[i].joints[0] == (i < 22));
+        CHECK(r->points[i].local[0][3] == 1);
+    }
+    // Measure the native hinge and outer corner, including both overshoots.
+    const RigMatrix *first = r->clips[0].frames;
+    float corner[90];
+    for (int f = 0; f < 90; ++f) {
+        const RigMatrix *pose = first+2*f;
+        CHECK(!memcmp(pose,first,sizeof *pose));
+        float p[3];
+        place(r->points,pose,p);
+        CHECK(fabsf(p[0]+.870472f) < .00001f && fabsf(p[1]-2.851755f) < .00001f &&
+              fabsf(p[2]-.576857f) < .00001f);
+        place(&r->points[6],pose,p);
+        corner[f] = p[0];
+    }
+    CHECK(fabsf(corner[0]-1.13685f) < .0001f && fabsf(corner[10]-.5333f) < .0001f);
+    CHECK(fabsf(corner[44]+2.80586f) < .0001f && fabsf(corner[53]+2.17404f) < .0001f);
+    CHECK(fabsf(corner[60]+2.80205f) < .0001f && fabsf(corner[89]-1.10922f) < .0001f);
+}
+
 static void check_asset(const char *name)
 {
     char path[128];
@@ -413,12 +439,14 @@ static void check_asset(const char *name)
         fprintf(stderr, "Cannot load %s\n", path);
         exit(EXIT_FAILURE);
     }
-    const int lap = !strcmp(name,"ferris-wheel") ? 120 : !strcmp(name,"rollercoaster") ? 600 : 0;
+    const int lap = !strcmp(name,"ferris-wheel") ? 120 : !strcmp(name,"rollercoaster") ? 600 :
+                    !strcmp(name,"smitty") ? 90 : 0;
     CHECK(rig.points && rig.indices && rig.clips[0].count);
     if (lap) CHECK(rig.clips[0].count == lap && !rig.clips[1].count && rig.body_triangles == rig.triangles);
     else CHECK(rig.clips[1].count);
     if (lap == 120) check_wheel(&rig);
     if (lap == 600) check_coaster(&rig);
+    if (lap == 90) check_smitty(&rig);
     static const char *const ghosts[] = {"rusty","casper","cyclops","gargoyle","godzilla","goober"};
     for (int i = 0; i < 6; ++i) if (!strcmp(name,ghosts[i])) check_ghost(&rig);
     if (!strcmp(name, "krabs")) check_wish_props(&rig,false);
@@ -499,7 +527,7 @@ int main(void)
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
-                           "ferris-wheel", "rollercoaster",
+                           "ferris-wheel", "rollercoaster", "smitty",
                            "rusty", "casper", "cyclops", "gargoyle", "godzilla", "goober"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);

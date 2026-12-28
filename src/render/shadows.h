@@ -10,6 +10,7 @@ typedef struct {
     int kind;
     int facing;
     const Ride *ride; // In place of a kind and its still mask.
+    const Texture2D *pose;
 } CastShadow;
 
 typedef struct {

@@ -2,6 +2,7 @@
 #include "clear_brush.h"
 #include "dialogue.h"
 #include "core/boardwalk.h"
+#include "render/smitty.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -47,6 +48,7 @@ static void commit(Game *game, const Town *next)
         }
         game->history[game->history_count++] = game->town;
     }
+    smitty_edit(game,next);
     game->town = *next;
     game->dirty = true;
 }
@@ -746,6 +748,7 @@ void editor_action(Game *game, Action action)
     case ACT_HELP: open_panel(game, HELP_PANEL); break;
     case ACT_RESET: open_panel(game, RESET_PANEL); break;
     case ACT_RESET_YES:
+        memset(game->smitty,0,sizeof game->smitty);
         starter_town(&game->town);
         game->history_count = 0;
         game->dirty = true;
@@ -803,6 +806,7 @@ void editor_action(Game *game, Action action)
             editor_message(game, "Nothing to undo.");
             break;
         }
+        smitty_edit(game,&game->history[game->history_count-1]);
         game->town = game->history[--game->history_count];
         game->cue = CUE_TAP;
         game->dirty = true;

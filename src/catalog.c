@@ -26,7 +26,7 @@ bool catalog_flippable(int kind)
 {
     return catalog_rotatable(kind) || (catalog_placeable(kind) && kind != GARDEN) ||
            kind == GOO_SIGN || kind == TICKI_SIGN || kind == FLOWER_POT || kind == PERFUME_SHOP ||
-           kind == FESTIVAL_PENNANTS || halloween_kind(kind) || mars_decor(kind);
+           kind == FESTIVAL_PENNANTS || halloween_kind(kind) || mars_decor(kind) || kind == SMITTY_COFFIN;
 }
 
 bool catalog_rotatable(int kind)
@@ -92,6 +92,7 @@ const Footprint footprints[MAX_KINDS] = {
     [SKULL_ROCK] = {2,2}, [WITCH_CAULDRON] = {1,1},
     [SARDINE_COFFIN_1] = {2,1}, [SARDINE_COFFIN_2] = {2,1},
     [SARDINE_COFFIN_3] = {1,1}, [WAGON_WHEEL] = {1,1},
+    [SMITTY_COFFIN] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -232,6 +233,8 @@ const Definition catalog[KIND_COUNT] = {
     [SARDINE_COFFIN_2] = {"Coffin #2", "shared/frames/debrisdeco/SardineCoffin2.png", 76, .56f, .36f},
     [SARDINE_COFFIN_3] = {"Upright Coffin", "shared/frames/debrisdeco/SardineCoffin3.png", 36, .945f, .39f},
     [WAGON_WHEEL] = {"Wagon Wheel", "shared/frames/debrisdeco/SubmergedWagonWheel.png", 46, .89f, .41f},
+    // The full swing needs clear space on either side of the foot.
+    [SMITTY_COFFIN] = {"Smitty Werbenmanjensen", "characters/smitty/obb/extras/SmittyCoffin.png", 138, 242.f/288, .18f},
 };
 
 void starter_town(Town *town)

@@ -1,6 +1,7 @@
 #include "render/shadows.h"
 #include "render/homes.h"
 #include "render/lighting.h"
+#include "render/smitty.h"
 
 #include <math.h>
 #include <rlgl.h>
@@ -8,7 +9,7 @@
 
 static bool solid(int kind)
 {
-    return catalog_rotatable(kind) || mars_decor(kind) ||
+    return catalog_rotatable(kind) || mars_decor(kind) || kind == SMITTY_COFFIN ||
            (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
            (halloween_kind(kind) && kind != PUMPKIN_PATCH); // Loose pumpkins lie on the sand.
 }
@@ -34,9 +35,11 @@ static void draw_cast(CastShadow s, const Art *art)
         return;
     }
     Texture2D texture = (s.facing & 2) ? art->rear_shadow[s.kind] : art->shadow[s.kind];
+    if (s.pose) texture = *s.pose;
     if (!texture.id) return;
-    float scale = 88.f/72, height = s.length/catalog[s.kind].anchor;
+    float scale = s.pose ? 1 : 88.f/72, height = s.length/catalog[s.kind].anchor;
     Vector2 pivot = {s.width*scale*.5f,s.length+height*(scale-1)*.5f};
+    if (s.pose) BeginShaderMode(art->cast->ride_shadow);
     rlPushMatrix();
     rlTranslatef(s.foot.x,s.foot.y,0);
     rlScalef(1,.5f,1);
@@ -44,6 +47,7 @@ static void draw_cast(CastShadow s, const Art *art)
                    (Rectangle){0,0,s.width*scale,height*scale},pivot,
                    atan2f(s.direction.x,-s.direction.y)*RAD2DEG,shade);
     rlPopMatrix();
+    if (s.pose) EndShaderMode();
 }
 
 static void project_shadow(Shadows *field, const Art *overflow, CastShadow s, Vector2 dir, float length, float opacity)
@@ -98,6 +102,10 @@ static bool standing(const Game *g, const Art *art, HomeView homes, size_t i, Ca
         height += rise;
     }
     *s = (CastShadow){.foot=foot,.width=width,.height=height,.kind=o.kind,.facing=facing};
+    if (o.kind == SMITTY_COFFIN) {
+        SmittyPose *p = smitty_pose(g,art,o);
+        s->pose = p ? &p->sheet.texture : &art->objects[SMITTY_COFFIN];
+    }
     return true;
 }
 
