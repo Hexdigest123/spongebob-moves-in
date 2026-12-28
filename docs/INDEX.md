@@ -1003,6 +1003,9 @@ one side of the door so neighbors can pass even on a one-tile street.
 Serve either while on duty. Their meal clouds reserve space for the countdown
 before rent and work markers are placed. If the orders would overlap, Kevin’s
 moves across the Stand, or above or below Reg’s near the screen edge.
+Both posts keep their meal and timer positions while either worker eats
+and celebrates. `post_release` in `tests/homes_test.c` holds a second meal
+over the other worker through each transition.
 Both can take beach walks and join Mrs. Puff’s
 class. Neither adds a movie, conversation, quest or Passport stamp.
 

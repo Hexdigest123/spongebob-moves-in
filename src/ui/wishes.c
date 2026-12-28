@@ -258,7 +258,7 @@ static Rectangle initial_wish_box(const Game *g, int who)
     }
     Rectangle b = resident_box(g,who);
     if ((who == NEPTUNE || who == PEARL || who == GENE || who == MAN_RAY || who == KEVIN || who == REG) &&
-        g->celebration_left[who]) {
+        g->celebration_left[who] && !at_post(g,who)) {
         float side = g->walkers[who].left ? -1 : 1;
         return (Rectangle){b.x+b.width*.5f+side*(64*zoom_scale(g->camera.zoom)+44)-43,
                            b.y-18,86,60};

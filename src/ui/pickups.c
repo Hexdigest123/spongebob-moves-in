@@ -794,7 +794,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
     // still yield to pickups until the player drags a meal.
     for (size_t i = 0; i < sizeof posts/sizeof *posts; ++i) {
         int who = posts[i];
-        if (g->day.work[who].phase != WORK_OUTSIDE || !resident_available(g,who)) continue;
+        if (!at_post(g,who) || !resident_available(g,who)) continue;
         Rectangle b = meal_clearance(meal_cloud_box(g,who));
         // Placement tests a circle (at most r=38). Also clear the corners
         // of the square returned to the activity HUD (half-width r+1).

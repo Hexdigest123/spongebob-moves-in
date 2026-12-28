@@ -1645,6 +1645,51 @@ static void collect_post_rent(Viewport view, int i)
     CHECK(!"Missing rent at a worker's post");
 }
 
+static Vector2 post_timer(int who, const Rectangle *pickups, int n)
+{
+    for (int y = 130; y < 550; y += 42)
+        for (int x = 170; x < VIEW_W; x += 92) {
+            Ui ui = {.game=&game,.art=&art,.live=true};
+            game.pointer = (Vector2){x,y};
+            activity_hud_avoiding(&ui,pickups,n);
+            if (ui.act.type == ACT_WORK_PANEL && ui.act.value == who) return game.pointer;
+        }
+    CHECK(!"Missing work timer");
+    return (Vector2){0};
+}
+
+// Keep the pointer over the other order across the start or end of the
+// reaction. Even the hidden order still anchors its own timer and rent.
+static void post_release(Viewport view, const Rectangle meals[2], int first, bool end)
+{
+    int diner = KEVIN+first, other = KEVIN+1-first;
+    int food = game.day.wishes[other].food;
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle before[PICKUP_CAPACITY], after[PICKUP_CAPACITY];
+    int n = pickup_targets(&ui,before);
+    CHECK(n == 2 && game.meals[diner].left == MEAL_TICKS);
+    Vector2 timer = post_timer(diner,before,n);
+    animate_steps(&game,MEAL_TICKS-1+(end ? CELEBRATION_TICKS : 0));
+    CHECK(game.meals[diner].left == !end && game.celebration_left[diner] == end);
+    Vector2 p = food_point(meals[1-first]);
+    pointer_at(view,meal_center(&game,food),DOWN);
+    pointer_at(view,p,HELD);
+    CHECK(game.drag_food == food);
+    animate_steps(&game,1);
+    CHECK(game.celebration_left[diner] == (end ? 0 : CELEBRATION_TICKS));
+    pointer_at(view,p,UP);
+    CHECK(!game.day.kitchen.stock[food] && game.meals[other].left == MEAL_TICKS);
+    CHECK(pickup_targets(&ui,after) == n && !memcmp(before,after,n*sizeof *after));
+    pointer_at(view,timer,DOWN);
+    pointer_at(view,timer,UP);
+    CHECK(game.panel == WORK_PANEL && game.worker == diner);
+    act(ACT_CLOSE,0);
+    for (int i = 0; i < 2; ++i) {
+        Rectangle box = meal_cloud_box(&game,KEVIN+i);
+        CHECK(!memcmp(&box,&meals[i],sizeof box));
+    }
+}
+
 static void neighboring_workers(Cell stand_at, Cell door_at)
 {
     FirstDay d = at_posts(stand_at,door_at);
@@ -1693,8 +1738,7 @@ static void neighboring_workers(Cell stand_at, Cell door_at)
                 CHECK(!game.day.kitchen.stock[food] && game.day.wishes[who].served == d.wishes[who].served+1);
                 CHECK(!day_rent_left(&game.day,KEVIN) && !day_rent_left(&game.day,REG));
                 CHECK(game.day.kitchen.stock[i ? SALAD : BURGER] == 1);
-                Rectangle remaining = meal_cloud_box(&game,KEVIN+1-i);
-                CHECK(!memcmp(&remaining,&meals[1-i],sizeof remaining));
+                post_release(view,meals,i,width == 1280);
                 collect_post_rent(view,i);
                 collect_post_rent(view,1-i);
             }
