@@ -77,10 +77,11 @@ static inline int street_piece(Game *g, int kind, int x, int y, int facing)
     return i;
 }
 
-static inline void toy_street(Game *g)
+static inline void toy_neighborhood(Game *g, bool factory)
 {
-    // Keep (-10,6) and (6,-10) clear for two 3x3 lots and (-5,14) for a 2x2.
-    static const int pieces[][4] = {
+    // The last field marks the apartment shot's scenery that the factory
+    // forecourt replaces. Keep insertion order for the old dusk lighting.
+    static const int pieces[][5] = {
         {PINEAPPLE,-5,3}, {MAILBOX,-4,5}, {HOLIDAY_TREE,-3,1}, {GIFT_STACK_2,-4,-1},
         {STREET_LIGHT,-1,2}, {WINTER_PLANT_2,-2,0}, {WINTER_PLANT_5,-2,1},
         {MOAI,3,-4,1}, {MAILBOX,5,-3,1}, {ROCK_HOME,0,-5,1},
@@ -90,24 +91,26 @@ static inline void toy_street(Game *g)
         {SNOW_GLOBE,-3,-6}, {REEF,-6,0}, {SEA_BULB,-5,2},
         {CANDY_ARCH,10,0}, {HOLIDAY_TREE,9,2},
         {WINTER_PLANT_5,6,3}, {SUNSET_LIGHT,9,1}, {WINTER_PLANT_2,5,4},
-        {WINTER_PLANT_5,4,7}, {GIFT_STACK_3,1,9}, {HOLIDAY_TREE,3,7}, {SHELL,3,6},
-        {STREET_LIGHT,0,9,1}, {SEA_GRASS,0,10},
+        {WINTER_PLANT_5,4,7}, {GIFT_STACK_3,1,9}, {HOLIDAY_TREE,3,7,0,1}, {SHELL,3,6},
+        {STREET_LIGHT,0,9,1,1}, {SEA_GRASS,0,10},
         {GIFT_STACK_2,5,5}, {CORAL,4,9}, {SEAWEED,7,7}, {SNOW_SNORKELER,9,4},
-        {CIVILIAN_PIER,-7,5}, {CIVILIAN_HOME,-7,8},
-        {HOLIDAY_TREE,-7,10}, {GARLAND_POLE,-5,8,1}, {STREET_LIGHT,-8,10,1},
+        {CIVILIAN_PIER,-7,5,0,1}, {CIVILIAN_HOME,-7,8,0,1},
+        {HOLIDAY_TREE,-7,10,0,1}, {GARLAND_POLE,-5,8,1,1}, {STREET_LIGHT,-8,10,1,1},
         {CIVILIAN_BEND,4,-7,1}, {CIVILIAN_TERRACE,9,-9,1},
         {HOLIDAY_TREE,9,-6}, {STREET_LIGHT,11,-8}, {CUP_FLOWER,8,-5},
-        {CIVILIAN_PIER,12,0,3}, {CIVILIAN_BEND,0,12,2},
-        {CIVILIAN_TERRACE,-2,14,2}, {GARLAND_POLE,-3,13}, {LANTERN,12,-2},
+        {CIVILIAN_PIER,12,0,3}, {CIVILIAN_BEND,0,12,2,1},
+        {CIVILIAN_TERRACE,-2,14,2,1}, {GARLAND_POLE,-3,13,0,1}, {LANTERN,12,-2},
         {NUTCRACKER_1,13,-4}, {SUNSET_LIGHT,14,-4}, {GIFT_STACK_3,14,-2},
-        {SEA_GRASS,13,-2}, {OLIVE_CORAL,-1,10}, {PINK_CORAL,-3,12},
-        {CIVILIAN_HOME,-9,-1}, {CIVILIAN_BEND,-9,3}, {SHELL,-7,0},
+        {SEA_GRASS,13,-2}, {OLIVE_CORAL,-1,10,0,1}, {PINK_CORAL,-3,12,0,1},
+        {CIVILIAN_HOME,-9,-1}, {CIVILIAN_BEND,-9,3,0,1}, {SHELL,-7,0},
         {CIVILIAN_TERRACE,-1,-9,1}, {FAN_CORAL,-7,-3},
         {SUNSET_LIGHT,-6,-2}, {HOLIDAY_TREE,-5,-2},
         {GARLAND_POLE,-4,2}, {BENCH,10,5}, {SUNSET_LIGHT,12,4}
     };
-    for (size_t i = 0; i < sizeof pieces/sizeof *pieces; ++i)
+    for (size_t i = 0; i < sizeof pieces/sizeof *pieces; ++i) {
+        if (factory && pieces[i][4]) continue;
         street_piece(g,pieces[i][0],pieces[i][1],pieces[i][2],pieces[i][3]);
+    }
     // Let winter choose the attendant's post from the actual occupied cells.
     int index = street_piece(g,BOTTLE_SHOOTER,-1,3,0);
     Object shooter = g->town.objects[index];
@@ -118,6 +121,11 @@ static inline void toy_street(Game *g)
     CHECK(g->winter.visitor && stan_ready(&g->winter) && !g->winter.faint && g->winter.snow);
     CHECK(g->winter.position.x == shooter.x-1.1f && g->winter.position.y == shooter.y+.6f);
     CHECK(city_validate_layout(g->city,&g->town));
+}
+
+static inline void toy_street(Game *g)
+{
+    toy_neighborhood(g,false);
 }
 
 static inline void passer(const Art *art, ElfWorkers *crew, ElfSlot slot, Vector2 feet, bool left, ElfClip clip, float frame)
@@ -143,12 +151,12 @@ static inline void toy_visitors(const Art *art, Fran *a, ElfWorkers *crew, float
     fran_pose(a,art,FRAN_NORMAL,t < 54 ? FRAN_WALK : FRAN_CHEER,t-54,1);
 }
 
-static inline Image street_picture(Game *g, Art *art)
+static inline Image street_capture(Game *g, Art *art, Viewport view)
 {
     pose_actors(g,art);
     BeginDrawing();
     ClearBackground(BLACK);
-    BeginMode2D((Camera2D){.zoom=1});
+    BeginMode2D((Camera2D){.offset={view.x,view.y},.zoom=view.scale});
     draw_landscape(g,art);
     draw_boardwalk(g,boardwalk_state(g),art);
     draw_scenery(g,art);
@@ -156,9 +164,14 @@ static inline Image street_picture(Game *g, Art *art)
     EndMode2D();
     Image img = LoadImageFromScreen();
     EndDrawing();
-    CHECK(img.data && img.width == VIEW_W && img.height == VIEW_H);
+    CHECK(img.data && img.width == view.width && img.height == view.height);
     CHECK(img.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
     return img;
+}
+
+static inline Image street_picture(Game *g, Art *art)
+{
+    return street_capture(g,art,(Viewport){0,0,1,VIEW_W,VIEW_H});
 }
 
 #endif

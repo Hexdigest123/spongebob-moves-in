@@ -115,7 +115,7 @@ const Footprint footprints[MAX_KINDS] = {
     [SNOW_SNORKELER] = {1,1}, [GARLAND_POLE] = {1,1}, [LAWN_REINDEER] = {1,1}, [SANTA_TRAP] = {1,2},
     [NUTCRACKER_2] = {1,1}, [NUTCRACKER_1] = {1,1}, [HOLIDAY_TREE] = {1,1}, [GIFT_STACK_3] = {2,2},
     [SNOW_GLOBE] = {2,2}, [NUTCRACKER_PLANKTON] = {1,1}, [BOTTLE_SHOOTER] = {1,1},
-    [ELF_APARTMENTS] = {2,2},
+    [ELF_APARTMENTS] = {2,2}, [TOY_FACTORY] = {3,3},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -217,6 +217,8 @@ const Definition catalog[KIND_COUNT] = {
     [BOTTLE_SHOOTER] = {"Bottle Shooter", "desktop/bottle-shooter.png", 64, .782f, .38f, .133f},
     [ELF_APARTMENTS] = {"Elf Apartments", "characters/stan/frames/building/sbmi_holiday_ElfApartment_2.png",
                         112, .875f, .42f},
+    [TOY_FACTORY] = {"Toy Factory", "shared/frames/building/sbmi_holiday_ToyFactory_Snowy.png",
+                     196, 448.f/588, .38f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

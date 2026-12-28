@@ -329,20 +329,25 @@ static void test_facing(void)
     decor.objects[0].kind = GARDEN;
     CHECK(!town_save(&decor, SAVE_FILE));
     // A review build must not give an unassigned Sandbox number a new meaning.
-    Town stage = {0};
-    CHECK(town_place(&stage, footprints, (Object){ELF_APARTMENTS,2,2}, -1));
-    for (int face = 0; face < 4; ++face) {
-        stage.flipped[0] = face;
-        CHECK(!town_save(&stage, SAVE_FILE));
-    }
     decor.objects[0].kind = SIGN;
     CHECK(town_load(&loaded, footprints, SAVE_FILE) && town_equal(&loaded, &decor));
-    for (int face = 0; face < 4; ++face) {
-        char head[80];
-        snprintf(head, sizeof head, "BBTOWN %d\nobjects 1\n%d 2 2 0 %d\n",
-                 face < 2 ? 3 : 4, ELF_APARTMENTS, face);
-        CHECK(write_text(head, DOTS "\n", "end\n"));
-        CHECK(!town_load(&loaded, footprints, SAVE_FILE) && town_equal(&loaded, &decor));
+    const int reviews[] = {ELF_APARTMENTS, TOY_FACTORY};
+    for (size_t i = 0; i < sizeof reviews/sizeof *reviews; ++i) {
+        Town stage = {0};
+        CHECK(town_place(&stage, footprints, (Object){reviews[i],2,2}, -1));
+        CHECK(town_save(&decor, SAVE_FILE));
+        for (int face = 0; face < 4; ++face) {
+            stage.flipped[0] = face;
+            CHECK(!town_save(&stage, SAVE_FILE));
+        }
+        CHECK(town_load(&loaded, footprints, SAVE_FILE) && town_equal(&loaded, &decor));
+        for (int face = 0; face < 4; ++face) {
+            char head[80];
+            snprintf(head, sizeof head, "BBTOWN %d\nobjects 1\n%d 2 2 0 %d\n",
+                     face < 2 ? 3 : 4, reviews[i], face);
+            CHECK(write_text(head, DOTS "\n", "end\n"));
+            CHECK(!town_load(&loaded, footprints, SAVE_FILE) && town_equal(&loaded, &decor));
+        }
     }
     remove(SAVE_FILE);
 }

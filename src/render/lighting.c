@@ -105,7 +105,7 @@ static void sky(float night, float twilight, bool morning)
 // The two axes scale independently (e.g. the tall, narrow tower portholes).
 // A pane with a color is a small light of its own; alpha is its strength.
 typedef struct { float x, y, rx, ry; Color color; } Pane;
-enum { PANES = 9 };
+enum { PANES = 14 };
 #define BAUBLE_RED {255,84,66,255}
 #define BAUBLE_GREEN {112,255,96,255}
 #define BAUBLE_BLUE {84,178,255,255}
@@ -147,6 +147,15 @@ static const Pane panes[KIND_COUNT][PANES] = {
     [TOMMY_HOME]     = {{52,89,8,7},{111,90,8,7},{38,153,7,7},{95,190,7,6}},
     [BILL_HOME]      = {{43,114,7,7},{116,90,7,7},{92,162,7,7}}, // Light blue rims glow with wider panes.
     [ELF_APARTMENTS] = {ELF_WINDOWS},
+    // Porthole, four arches (two partly hidden), star, ridge and side
+    // bulbs, then the two small lights on top of the striped posts.
+    [TOY_FACTORY]    = {{45,137,10,13},{109,161,17,14},{133,147,10,13},
+                        {170,132,16,11},{191,120,7,9},
+                        {142,21,22,22,BAUBLE_GOLD},{68,91,4,7,BAUBLE_GOLD},
+                        {99,76,4,7,{72,255,255,255}},{130,62,4,7,BAUBLE_RED},
+                        {159,48,4,7,{255,89,222,255}},{29,148,3,5,{255,89,222,255}},
+                        {59,162,3,5,BAUBLE_RED},{153,183,4,4,BAUBLE_GOLD},
+                        {189,167,4,4,BAUBLE_GOLD}},
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -224,6 +233,18 @@ static const Pane *windows(int kind, int facing)
     return (facing & 2) ? rear_panes[kind] : panes[kind];
 }
 
+static float factory_glass(Pane p, Color c, float glass)
+{
+    // The porthole has a darker bevel. On the other windows leave the
+    // neighboring blue-green pipe alone, even where it crosses the glass.
+    if (!p.color.a) return p.x < 50 ? glass : glass*smooth((c.b-221.f)/30);
+    // Isolate each bulb's own hue from the bear, stripes and white glints.
+    if (p.color.g > 2*p.color.b)
+        return smooth((c.r-c.b-55.f)/100)*smooth((c.g-60.f)/88); // Gold
+    if (p.color.r < p.color.b) return smooth((c.b-c.r-50.f)/110); // Cyan
+    return smooth((c.r-c.g-95.f)/110); // Red and pink
+}
+
 // Use the original illustration as a stencil. Tint only the actual glass,
 // keeping crossbars, rivets, door handles and the outlines of the shades.
 static Image glass_mask(int kind, Image source, const Pane *row)
@@ -254,6 +275,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 if (kind == ELF_APARTMENTS)
                     strength = p.color.a ? smooth((c.g-88.f)/100)*smooth((c.r-c.b-50.f)/95) :
                                smooth((c.b-96.f)/64)*smooth((c.b-c.r-5.f)/30);
+                if (kind == TOY_FACTORY) strength = factory_glass(p,c,strength);
                 if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
@@ -263,7 +285,8 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 // Light fades toward the tops of the panes, with the warmth
                 // strongest near the sill. Keep highlights on shells and flames.
                 strength *= lamp ? .74f+c.g*.001f : .84f+.15f*((y+.5f)*sy-p.y)/ry;
-                if (kind == ELF_APARTMENTS && !p.color.a) strength = fminf(1,1.2f*strength);
+                if ((kind == ELF_APARTMENTS || kind == TOY_FACTORY) && !p.color.a)
+                    strength = fminf(1,1.2f*strength);
                 Color *dest = &pixels[y*source.width+x];
                 unsigned char alpha = (unsigned char)(c.a*strength);
                 if (alpha > dest->a) dest->a = alpha;
@@ -403,6 +426,7 @@ static const Vector2 thresholds[KIND_COUNT] = {
     [DAVE_HOME]={119,182}, [JUDY_HOME]={119,182}, [HARRY_HOME]={119,212},
     [FRANK_HOME]={150,189}, [MARTHA_HOME]={119,182}, [TOMMY_HOME]={169,204}, [BILL_HOME]={150,189},
     [ELF_APARTMENTS]={180,208.65f},
+    [TOY_FACTORY]={421*220.f/548,516*220.f/588},
     [CIVILIAN_HOME]={154,200},
     [CIVILIAN_TOWER]={130,192}, [CIVILIAN_BEND]={116,210},
     [CIVILIAN_TERRACE]={169,204}, [CIVILIAN_PIER]={150,189},
@@ -814,7 +838,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     float brightness = power_at(k,seed,night);
     if (s.preview) brightness *= .55f;
     Color light = ColorLerp((Color){255,149,73,255},(Color){255,211,142,255},.5f+.45f*sinf(k*2.7f));
-    if (k == ELF_APARTMENTS) light = (Color){255,202,105,255};
+    if (k == ELF_APARTMENTS || k == TOY_FACTORY) light = (Color){255,202,105,255};
     if (k == DUTCHMAN_STATUE) light = (Color){87,255,140,255};
     if (k == JUKEBOX) light = jukebox_color(time);
     // Colored bulbs add up to a warm white. The globe's light comes off its snow.

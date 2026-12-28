@@ -828,6 +828,7 @@ static Vector2 door_offset(int kind)
     case TOMMY_HOME: return threshold(kind,311,530,238,491);
     case BILL_HOME: return threshold(kind,300,458,204,394);
     case ELF_APARTMENTS: return threshold(kind,291,504,238,478); // Beneath the holly on the right.
+    case TOY_FACTORY: return threshold(kind,548,588,421,516); // Double doors between the candy posts.
     case TOWER_HOME: return threshold(kind,308,1246,232,1220);
     case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
     case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);

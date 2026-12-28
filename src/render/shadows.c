@@ -8,7 +8,7 @@
 
 static bool solid(int kind)
 {
-    return catalog_rotatable(kind) ||
+    return catalog_rotatable(kind) || kind == TOY_FACTORY ||
            (kind >= WISHING_WELL && kind <= JUKEBOX && kind != GLOVE_BALLOON) ||
            (kind >= CANDY_ARCH && kind <= BOTTLE_SHOOTER);
 }
