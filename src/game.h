@@ -28,10 +28,15 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
                         RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
-                        WARDROBE_PANEL, SEASON_PANEL } Panel;
+                        WARDROBE_PANEL, SEASON_PANEL, SOUND_ERROR_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
-typedef struct { SlotState state; FirstDay day; } SaveSlot;
+typedef enum { NO_SOUND_NOTICE, SOUND_SAVE_PENDING, SOUND_SAVE_SUCCESS } SoundNotice;
+typedef struct {
+    SlotState state;
+    bool newer; // SLOT_INVALID only: a later build saved this town.
+    FirstDay day;
+} SaveSlot;
 
 typedef enum {
     ACT_NONE, ACT_BLOCK, ACT_PAUSE, ACT_HELP, ACT_RESET, ACT_RESET_YES,
@@ -348,6 +353,7 @@ typedef struct {
     int display_width, display_height; // Current render size in pixels.
     bool toggle_fullscreen; // Request consumed by the platform loop.
     AudioSettings sound;
+    bool sound_unsaved, retry_sound;
     AudioCue cue;
     int order_quiet; // Live ticks until another finished order may ring.
     Tool tool;
@@ -375,6 +381,7 @@ typedef struct {
     bool dirty, quit;
     char message[128];
     float message_time;
+    SoundNotice sound_notice;
 } Game;
 
 // Show active time left at the current speed. A negative assignment is

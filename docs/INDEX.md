@@ -24,8 +24,8 @@ Review examples and feedback live on the corresponding Linear tickets.
 | Game icon and Windows panels | `packaging/bikini-bottom.{png,ico}`, `packaging/windows/welcome.png`, `src/render/sprites.c` | HEX-565–566 · Adapted from `assets/moves-in/shared/interface/splash_bg.png`. Icon crop `(469,309)`–`(1009,849)`, rounded rim, ten ICO sizes 16–256. The 410×785 welcome and finish panel uses the town scene with extended sky and sand. |
 | Linux x86_64 AppImage | `packaging/linux/{build,verify}.sh`, `packaging/bikini-bottom.png` | HEX-498 · AppRun launches `usr/bikini-bottom` with the supplied libraries in `usr/lib/`. |
 | Offline package smoke mode | `src/main.c`, `src/platform/{smoke,intro}.{c,h}`, `CMakeLists.txt`, `tests/rig_data_test.c`, `packaging/{check.sh,linux/verify.sh,windows/verify.ps1}` | HEX-310, HEX-495 · `--smoke-test` needs a fresh disposable `TOWN_SAVE_PATH`. The build generates `town-media.inc` and `town-media.txt` from `town_asset()`. Check every installed file’s size and SHA-256, decode samples and frames, then save and resume production. No display or audio device needed. |
-| Save recovery and desktop progression | `src/core/{save.c,save_file.h,day_save.c,town.h}`, `src/{game.h,editor.c,editor.h}`, `src/platform/{loop.c,mixer.c}`, `src/ui/{menus.c,passport.c}`, `tests/{editor,core,save_recovery,progression,day_save}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/RELEASE.md` | HEX-10, HEX-31, HEX-310 · Story and Sandbox share the staged write and replacement routine. Exercise failed writes and replacements, interrupted saves, future versions, three independent slots, outstanding claims and the level 35 Passport. |
-| Concurrent saves and deletion | `src/core/{save.c,save_file.h,day_codec.h,day_save.c,city.h,city_internal.h,city_save.c}`, `src/platform/{loop,smoke}.c`, `src/{game.h,editor.c,ui/menus.c}`, `tests/{save_race,save_recovery,city,city_stroke,editor}_test.c`, `CMakeLists.txt` | HEX-601 · Hold a nonblocking, per-path OS lock from before reading the previous save through replacement or deletion. `city_slot_update` verifies the loaded version, including during migration. `city_slot_delete` checks the version from `city_slot_inspect`. Keep the empty `.lck` file in place between writes. |
+| Save recovery and desktop progression | `src/core/{save.c,save_file.h,day_codec.h,day_save.c,day_parts.c,city_save.c,town.h}`, `src/{game.h,editor.c,editor.h}`, `src/platform/{loop.c,mixer.c,mixer.h,storage.c}`, `src/ui/{title.c,menus.c,passport.c}`, `tests/{editor,core,save_recovery,save_fault,save_loop,settings_save,progression,day_save}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/RELEASE.md` | HEX-10, HEX-31, HEX-310 · Story, Sandbox and the volume settings (`layout.v1.audio`) share the staged write and replacement routine. `save_fault_test` traces one save and breaks it at every file system call. It needs Linux on x86-64 and is skipped elsewhere. `save_loop_test` checks offline production, failed switching, settings recovery and separate town and sound prompts in a hidden window without audio. It compares sound notices with pending fields and `MIX1` bytes after rapid edits and retries. Exercise interrupted saves, future versions, three independent slots, outstanding claims and the level 35 Passport. |
+| Concurrent saves and deletion | `src/core/{save.c,save_file.h,day_codec.h,day_save.c,city.h,city_internal.h,city_save.c}`, `src/platform/{loop,smoke}.c`, `src/{game.h,editor.c,ui/menus.c}`, `tests/{save_race,save_recovery,city,city_stroke,editor}_test.c`, `CMakeLists.txt` | HEX-601 · Hold a nonblocking, per-path OS lock from before reading the previous save through replacement or deletion. `city_slot_update` verifies the loaded version, including during migration. A recognized newer format counts as a conflict. Read and close errors remain retryable. `city_slot_delete` checks the version from `city_slot_inspect`. Keep the empty `.lck` file in place between writes. |
 
 ## Present · desktop game and sandbox
 
@@ -65,7 +65,10 @@ failed switch or quit, the town stays open. Check disk space and folder
 access, then choose **Save and switch** or **Save and quit**. **Go back**
 returns to the previous view with autosave enabled. **Quit without
 saving → Quit and discard** abandons changes since the last successful save.
-Unreadable Story slots stay locked. An unreadable Sandbox layout opens a
+Unreadable Story slots stay locked. The selector says **Saved by a newer
+version. File kept.** for a checksummed later Story or City version, including
+an unknown part in a complete BBF1 wrapper. Damage, access failures and
+unrecognized formats keep the generic warning. An unreadable Sandbox layout opens a
 temporary, unsaved session and leaves the original file alone.
 
 If another window is saving the same town, the game keeps the local edits
@@ -73,8 +76,10 @@ and can retry. If that window has saved a change or deleted the town, the
 older session cannot replace it. On a failed switch, the player can discard
 local edits after a second confirmation and return to the town selector.
 Deleting a town requires the version shown on its card. A changed slot
-refreshes the list. Each slot and Sandbox have their own lock. Sandbox
-has no check for edits committed between writes.
+refreshes the list. Each slot and Sandbox have their own lock. Before
+writing, Sandbox checks the existing layout under that lock. An unreadable
+or newer layout stays intact. Two windows can still replace each other's
+edits when both layouts are supported.
 
 **Film Collection:** press V in a Story town, or Esc → Movies. The seven cards
 use saved milestones: Intro is always unlocked, the Pineapple unlocks
@@ -112,7 +117,21 @@ and movies keep their original aspect ratios. Resizing ends a pointer drag.
 panel. The four levels control music, ambient loops, action effects and the
 intro soundtrack. M toggles mute, including during the movie; when entering
 a name it types normally. The `MIX1` settings file adds `.audio` to the
-sandbox filename, shared across slots. Losing focus suspends playback.
+sandbox filename, shared across slots. A failed settings write retries after
+five seconds of focused play, on the next change and on exit. Each window
+keeps its own playback settings. Under the `.audio.lck` lock it reads the
+latest file and replaces only the channels or mute flag it edited. For the
+same setting the last successful edit wins. An existing unreadable or invalid
+file stays intact. If the save folder was unavailable at launch, the mixer
+checks again every five seconds, on returning to a working town list, on
+manual retry and on quit. It restores untouched levels and keeps local edits.
+**Sound not saved** stays in Settings with a **Retry save** button while a
+change is pending. A new failure replaces an earlier sound success notice.
+Recovery shows a confirmation in Settings and clears the sound warning
+elsewhere. Other active messages keep their place.
+On quit, resolve the town first. The sound prompt offers
+**Retry and quit** or a separately confirmed **Quit without saving**.
+Closing the window again retries. Losing focus suspends playback.
 The application owns the audio device from startup to shutdown; the intro
 uses it exclusively while the mixer is suspended.
 Directly selecting SpongeBob alternates a greeting and a brief laugh. A completed
@@ -148,8 +167,15 @@ activities, lab work, destination jobs and cooldowns advance. School and
 beach trips first use up their fixed travel delay at 1×. Pickups wait for
 collection. Walking, visits, hunger, wish expiry and market rotation require
 live play. While focused, Pause, Help, Reset, Settings, the save error
-prompt and the film gallery
-stop both clocks; time away from the window still counts for production.
+prompt and the film gallery stop both clocks. Time away from the window
+still counts for production.
+
+**Crash during a pause:** start a tomato, pause in the foreground for
+20 seconds and close normally. The save records a new timestamp with the
+same time left on the job. Repeat, then unpause and terminate before the
+next save. On restart, production can advance through the pause because
+the last saved timestamp predates it. This also applies if the game crashes
+while still paused.
 
 **Batch production:** hold either Shift key and click a recipe to fill every
 free slot at that station, up to available ingredients, coins and jelly.
@@ -1332,7 +1358,12 @@ patty and plain Toast. Once the Chuminator opens, every other selection
 includes one Chum Chunk at 15, 20 or 25 coins (DID 9500). The other prices
 are desktop specials for ingredients used by current recipes.
 
-**Saves:** use a disposable `TOWN_SAVE_PATH` when testing. The normal Linux
+**Saves:** use a disposable `TOWN_SAVE_PATH` when testing.
+`tests/save_fault_test.c` includes a 4,097-byte Sandbox layout. A final
+one-byte write still gets failures and interruptions on either side;
+only writes of at least two bytes can be split.
+
+The normal Linux
 sandbox file is `bikini-bottom/layout.v1` under `$XDG_DATA_HOME` or
 `$HOME/.local/share`. The populated sandbox keeps its existing buildings
 and roads format. Each independent game slot adds `.town1`, `.town2` or
@@ -1545,6 +1576,12 @@ to `STORY_PARTS` in `src/core/day_parts.c`. The same rows bound each writer
 and the compile-time sum. Check room before writing; return `SIZE_MAX` on
 failure and zero only for an absent part. `tests/save_capacity_test.c`
 checks both sides of the limit through the Story, City and slot APIs.
+The five current rows reserve 8,040 bytes with framing. A larger wrapper
+can identify a later writer but can never be loaded by exceeding the limit.
+For a known inner image, `day_newer_city` restores that image with the same
+parcel, seam and grower information as loading. It checks all known parts
+and `day_valid` before reporting an unfamiliar tag. A damaged known part
+keeps the normal unreadable-file retry path; neither case frees the slot.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
@@ -1593,6 +1630,18 @@ with the shooter still unused. Goal 11 needs 60, goal 17 at least 102
 after five story jobs, and a finished track at least 1,080. Repeat jobs
 and launches can take the counter to 10,000 even while the story waits
 for Squidward. These are minimums, not spending thresholds.
+`tests/save_recovery_test.c` exercises the first four parts with test-only
+decorations and all five with winter gifts. It compares an appended unknown
+part with a damaged prize count or checkpoint in Story, BBC2, signed
+BBC3 and boardwalk BBCg, then checks retry and a single tuxedo payout
+after time away.
+`tests/save_loop.h` drives the real desktop loop with a hidden window,
+scripted clocks and audio initialization disabled for `tests/save_loop_test.c`
+and `tests/winter_recovery_test.c`. The latter crosses January 6 with town
+and sound writes blocked. Both window sizes exercise retry, deliberate
+discard, expired placement on refocus, storage notices, a full prize list
+and wearing the Santa Suit after reopening the last committed town.
+
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
 conversion on save, rounding down. This preserves existing progress and
