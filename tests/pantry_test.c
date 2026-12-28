@@ -1428,6 +1428,19 @@ static void check_sweep(const Layout *l, int steps, bool bottom, float diameter)
 
 static void sweep_edges(void)
 {
+    // Five fixed HUD reservations, two workers' wishes, all finds and
+    // every shop number, including the last sign deferred to the rim.
+    // use_margins still has to insert the worker overflow strip.
+    Layout full = {.occupied=5+2+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT-1,.edge_signs=1};
+    CHECK(full.occupied+full.edge_signs+1 <= MAX_RESERVED);
+    full.reserved[MAX_RESERVED-1] = (Rectangle){1200,115,22,18};
+    full.plate_width[MAX_RESERVED-1] = 20;
+    use_margins(&full);
+    CHECK(full.reserved[full.occupied-1].x == 1200 && full.plate_width[full.occupied-1] == 20);
+    ScanBand last;
+    CHECK(scan_bands(&full,&last,1,118,1) == 1);
+    CHECK(scan_hit(&full,&last,(Vector2){1210,118}) == &full.reserved[full.occupied-1]);
+
     // Overfill a bin with overlapping signs. Later reservations still
     // matter, and overlapping hits must select the first sign in order.
     Layout l = {.count=PICKUP_CAPACITY,.area={-73,95,297,162},.occupied=BIN_SIZE+5};
