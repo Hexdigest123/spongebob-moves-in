@@ -10,21 +10,28 @@
 static Game g;
 static SavePaths paths = {.towns={"ship-loop-test.town1","ship-loop-test.town2","ship-loop-test.town3"}};
 static const int64_t night = INT64_C(1900000)*SKY_TICKS+DAYLIGHT_TICKS;
+static const int64_t uptime = INT64_C(5300000000);
+
+static void fresh_profile(void)
+{
+    game_init(&g);
+    for (int i = 0; i < SAVE_COUNT; ++i) remove(paths.towns[i]);
+}
 
 static void reopen(int slot)
 {
     city_free(paths.city);
     paths.city = NULL;
-    game_init(&g);
+    reset_session(&g);
     g.town_slot = slot;
     g.mode = STORY;
-    g.uptime_ms = INT64_C(5300000000);
+    g.uptime_ms = uptime;
     CHECK(city_slot_load(&paths.city,paths.towns[slot],1) && city_attach(paths.city,&g.day));
     g.city = paths.city;
     g.fast = g.day.saved_fast;
     CHECK(day_town(&g.day,&g.town));
     story_neighbors(&g);
-    flyby_resume(&g);
+    resume_ships(&g,&paths);
 }
 
 static void create(int slot, bool fast)
@@ -49,6 +56,7 @@ static void create(int slot, bool fast)
 
 static void rollback(bool fast, bool visited)
 {
+    fresh_profile();
     create(0,fast);
     g.panel = TASK_PANEL;
     g.sky_ticks = DAYLIGHT_TICKS+30*SIM_HZ;
@@ -72,6 +80,7 @@ static void rollback(bool fast, bool visited)
 
 static void cooldown(bool fast)
 {
+    fresh_profile();
     create(0,fast);
     g.panel = TASK_PANEL;
     g.sky_ticks = DAYLIGHT_TICKS+2*SIM_HZ;
@@ -113,6 +122,198 @@ static void cooldown(bool fast)
     CHECK(g.flyby.ticks);
 }
 
+static void try_visit(int64_t utc, int64_t ms, bool starts)
+{
+    CHECK(!g.flyby.ticks);
+    g.day.saved_at = utc;
+    g.sky_ticks = utc%SKY_TICKS;
+    g.uptime_ms = ms;
+    flyby_tick(&g);
+    CHECK(!!g.flyby.ticks == starts);
+    if (starts)
+        CHECK(g.day.ship_start == utc && g.day.ship_ms == ms && g.dirty);
+}
+
+static uint64_t revision(int slot)
+{
+    FirstDay d;
+    uint64_t rev;
+    CHECK(city_slot_inspect(&d,paths.towns[slot],&rev) == STORY_SAVED);
+    return rev;
+}
+
+static void switch_towns(int first, int second, bool fast)
+{
+    int third = 3-first-second;
+    int64_t start = night+12*SIM_HZ;
+    fresh_profile();
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        create(i,fast);
+        g.panel = TASK_PANEL;
+        try_visit(night+2*SIM_HZ,uptime,false);
+        CHECK(save_game(&g,&paths));
+    }
+    reopen(first);
+    CityQuote q;
+    CHECK(city_quote(g.city,(Cell){-1,1},&q) && city_purchase(g.city,q));
+    try_visit(start,uptime,true);
+    for (int i = 1; i < FLYBY_BOO-1; ++i) flyby_tick(&g);
+    CHECK(flyby_holds(&g.flyby,g.flyby.who) && !drop_count(&g.day));
+    CHECK(save_game(&g,&paths)); // Leave mid-flight. Its start still counts.
+    uint64_t original = revision(first);
+
+    reopen(second);
+    try_visit(start+20*SIM_HZ,uptime+20000,false);
+    CHECK(!g.day.ship_start && !g.day.ship_ms && !g.dirty);
+    CHECK(day_start(&g.day,0,ONION) && save_game(&g,&paths));
+    uint64_t planted = revision(second);
+    game_init(&g); // Fresh process, launched into the third slot.
+    reopen(third);
+    uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
+    size_t n = day_encode(&g.day,before);
+    CHECK(n && n == day_encode_image(&g.day,after) && !memcmp(before,after,n));
+    try_visit(start+40*SIM_HZ,uptime+40000,false);
+    try_visit(start+SKY_TICKS,uptime+479999,false);
+    try_visit(start-SKY_TICKS,uptime+480000,false);
+    try_visit(start,uptime+480000,false);
+    CHECK(!g.day.ship_start && !g.day.ship_ms && !g.dirty && save_game(&g,&paths));
+    CHECK(revision(first) == original && revision(second) == planted);
+    game_init(&g);
+    reopen(third);
+    CHECK(!g.day.ship_start && !g.day.ship_ms && !drop_count(&g.day));
+    try_visit(start+SKY_TICKS,uptime+480000,true);
+    for (int i = 1; i < FLYBY_BOO; ++i) flyby_tick(&g);
+    CHECK(drop_count(&g.day) == 1 && save_game(&g,&paths));
+    int id = g.flyby.drop;
+    game_init(&g);
+    reopen(second);
+    CHECK(!g.day.ship_start && !g.day.ship_ms && !drop_count(&g.day));
+    catch_up(&g,start+80*SIM_HZ);
+    CHECK(g.day.kitchen.jobs[0].ticks == (fast ? 0 : 60*SIM_HZ));
+    try_visit(start+2*SKY_TICKS,uptime+959999,false);
+    CHECK(save_game(&g,&paths));
+    reopen(first);
+    CHECK(g.day.ship_start == start && g.day.ship_ms == uptime && !drop_count(&g.day));
+    try_visit(start+SKY_TICKS,uptime+960000,false);
+    CHECK(save_game(&g,&paths));
+    reopen(first);
+    CHECK(g.day.ship_start == start && g.day.ship_ms == uptime && !drop_count(&g.day));
+    reopen(third);
+    CHECK(g.day.ship_start == start+SKY_TICKS && g.day.ship_ms == uptime+480000);
+    CHECK(drop_claim(&g.day,g.city,id,NULL) && save_game(&g,&paths));
+    reopen(third);
+    CHECK(!drop_count(&g.day) && !drop_claim(&g.day,g.city,id,NULL));
+    try_visit(start+2*SKY_TICKS,uptime+960000,true);
+}
+
+static void unknown_uptime(bool missing)
+{
+    fresh_profile();
+    create(0,false);
+    create(1,false);
+    create(2,false);
+    try_visit(night,missing ? 0 : uptime,true);
+    CHECK(save_game(&g,&paths));
+    uint64_t original = revision(2);
+    game_init(&g);
+    reopen(0);
+    try_visit(night+SKY_TICKS,0,false);
+    try_visit(night+SKY_TICKS,3245,false);
+    CHECK(!g.day.ship_start && !g.day.ship_ms && !g.dirty && save_game(&g,&paths));
+    reopen(1);
+    try_visit(night+SKY_TICKS,3245+479999,false);
+    CHECK(save_game(&g,&paths) && revision(2) == original);
+    reopen(2);
+    try_visit(night+SKY_TICKS,3245+479999,false);
+    CHECK(g.dirty && g.day.ship_ms == 3245 && save_game(&g,&paths));
+    game_init(&g);
+    reopen(0);
+    try_visit(night+SKY_TICKS,0,false);
+    try_visit(night+SKY_TICKS,3245+480000,true);
+}
+
+static void unrelated_slot(void)
+{
+    fresh_profile();
+    create(0,true);
+    create(1,true);
+    try_visit(night,uptime,true);
+    CHECK(save_game(&g,&paths));
+    const char *path = paths.towns[2];
+    const char *bad[] = {NULL,"BBF9","bad"};
+    for (int i = 0; i < 3; ++i) {
+        if (bad[i]) {
+            FILE *f = fopen(path,"wb");
+            CHECK(f && fputs(bad[i],f) >= 0 && !fclose(f));
+        }
+        game_init(&g);
+        reopen(0);
+        try_visit(night+SKY_TICKS,uptime+479999,false);
+        CHECK(save_game(&g,&paths));
+        try_visit(night+SKY_TICKS,uptime+480000,true);
+        if (bad[i]) {
+            char bytes[16] = {0};
+            FILE *f = fopen(path,"rb");
+            CHECK(f && fread(bytes,1,sizeof bytes,f) == strlen(bad[i]) && !fclose(f));
+            CHECK(!strcmp(bytes,bad[i]));
+        } else CHECK(!FileExists(path));
+    }
+    // Discarding an unsaved flight on conflict cannot reset the live wait.
+    reopen(1);
+    try_visit(night+2*SKY_TICKS,uptime+480001,false);
+    CHECK(g.day.ship_start == night && g.day.ship_ms == uptime);
+}
+
+static void old_visits(void)
+{
+    fresh_profile();
+    // Independent slots from before the shared wait. One has a higher
+    // pre-reboot uptime; two have the same UTC start.
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        create(i,false);
+        g.day.ship_start = i ? night : night-SKY_TICKS;
+        g.day.ship_ms = i ? 10000*i : uptime;
+        g.day.saved_at = night+(3-i)*SKY_TICKS;
+        CHECK(save_game(&g,&paths));
+    }
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        game_init(&g);
+        reopen(i);
+        try_visit(night+SKY_TICKS,20000+479999,false);
+        CHECK(g.day.ship_ms == (i ? 10000*i : uptime) && !g.dirty);
+        try_visit(night+SKY_TICKS,20000+480000,true);
+    }
+}
+
+static void legacy_pickup(void)
+{
+    fresh_profile();
+    create(0,false);
+    create(1,true);
+    // Before SHIP, a waiting reward with this night's ID was the only
+    // evidence of a visit. A different night's pickup proves nothing.
+    int id = 1+(int)(night/SKY_TICKS);
+    CHECK(drop_offer(&g.day,&g.town,g.city,(Cell){17,18},id-1,0) && save_game(&g,&paths));
+    game_init(&g);
+    reopen(0);
+    CHECK(!g.last_ship);
+    reopen(1);
+    int64_t stamp = g.day.saved_at;
+    CHECK(drop_offer(&g.day,&g.town,g.city,(Cell){17,18},id,0) && save_game(&g,&paths));
+    uint64_t old = revision(1);
+    game_init(&g);
+    reopen(0);
+    try_visit(night+SKY_TICKS,uptime,false);
+    CHECK(g.last_ship == stamp && !g.day.ship_start && !g.dirty && revision(1) == old);
+    reopen(1);
+    CHECK(drop_claim(&g.day,g.city,id,NULL));
+    try_visit(night+SKY_TICKS,uptime+479999,false);
+    CHECK(g.day.ship_start == stamp && g.day.ship_ms == uptime && save_game(&g,&paths));
+    game_init(&g);
+    reopen(0);
+    try_visit(night+SKY_TICKS,uptime+480000,true);
+}
+
 static void frame(int count)
 {
     while (count) {
@@ -133,6 +334,7 @@ static void frame(int count)
 
 static void rent_boundary(bool fast, int due)
 {
+    fresh_profile();
     create(0,fast);
     g.sky_ticks = DAYLIGHT_TICKS+30*SIM_HZ;
     g.walk_seed = 4;
@@ -174,6 +376,7 @@ static void stroke(bool erase)
 
 static void close_erase(void)
 {
+    fresh_profile();
     create(0,false);
     stroke(false);
     editor_cancel_pointer(&g);
@@ -196,11 +399,12 @@ static void close_erase(void)
 
 static void switch_retry(void)
 {
+    fresh_profile();
     for (int i = 0; i < SAVE_COUNT; ++i) {
         create(i,i == 1);
         g.day.saved_at += i*SKY_TICKS;
         g.sky_ticks = DAYLIGHT_TICKS+30*SIM_HZ;
-        g.uptime_ms += i;
+        g.uptime_ms += i*480000;
         animate_steps(&g,1);
         CHECK(g.flyby.ticks && drop_offer(&g.day,&g.town,g.city,(Cell){16,18},50+i,0));
         CHECK(save_game(&g,&paths));
@@ -223,8 +427,8 @@ static void switch_retry(void)
     CHECK(g.leave && save_game(&g,&paths));
     for (int i = 0; i < SAVE_COUNT; ++i) {
         reopen(i);
-        CHECK(g.last_ship == night+30*SIM_HZ+i*SKY_TICKS && g.day.ship_ms == INT64_C(5300000000)+i);
-        CHECK(g.day.saved_at == g.last_ship-(i == 1 ? 4000*SIM_HZ : 0));
+        CHECK(g.day.ship_start == night+30*SIM_HZ+i*SKY_TICKS && g.day.ship_ms == uptime+i*480000);
+        CHECK(g.day.saved_at == g.day.ship_start-(i == 1 ? 4000*SIM_HZ : 0));
         CHECK(drop_count(&g.day) == 1 && g.day.kitchen.coins == coins+(i == 1 ? DROP_VALUE : 0));
         CHECK(drop_slot(&g.day,i == 1 ? 90 : 50+i) == 0 && !drop_claim(&g.day,g.city,51,NULL));
     }
@@ -237,9 +441,16 @@ int main(void)
         rollback(fast,false);
         rollback(fast,true);
         cooldown(fast);
+        for (int a = 0; a < SAVE_COUNT; ++a)
+            for (int b = 0; b < SAVE_COUNT; ++b)
+                if (a != b) switch_towns(a,b,fast);
+        unknown_uptime(fast);
         rent_boundary(fast,FLYBY_BOO-1);
         rent_boundary(fast,FLYBY_BOO);
     }
+    unrelated_slot();
+    old_visits();
+    legacy_pickup();
     close_erase();
     switch_retry();
     city_free(paths.city);

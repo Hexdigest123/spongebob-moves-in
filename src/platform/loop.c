@@ -80,9 +80,12 @@ static bool front_end(const Game *game) {
 static void reset_session(Game *game) {
   AudioSettings settings = game->sound;
   AudioCue cue = game->cue;
+  int64_t start = game->last_ship, ms = game->last_ship_ms;
   game_init(game);
   game->sound = settings;
   game->cue = cue;
+  game->last_ship = start;
+  game->last_ship_ms = ms;
 }
 
 static void choose_town(Game *game, SavePaths *paths) {
@@ -159,6 +162,27 @@ static bool save_game(Game *game, const SavePaths *paths) {
   return false;
 }
 
+static void resume_ships(Game *game, const SavePaths *paths) {
+  // The selector may be stale. Read verified snapshots without touching
+  // their revisions or attaching another town to the active save.
+  int64_t session = game->last_ship;
+  flyby_resume(game);
+  FirstDay other;
+  for (int i = 0; i < SAVE_COUNT; ++i) {
+    if (i == game->town_slot || !city_slot_summary(&other, paths->towns[i]))
+      continue;
+    // Keep an ongoing wait across switches, even after a reboot. For
+    // identical UTC starts in old slots, use the later uptime on disk.
+    int64_t start = flyby_saved_start(&other);
+    if (start <= session || start < game->last_ship)
+      continue;
+    if (start > game->last_ship || other.ship_ms > game->last_ship_ms) {
+      game->last_ship = start;
+      game->last_ship_ms = other.ship_ms;
+    }
+  }
+}
+
 static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   game->launch = false;
   if (game->next_mode == SANDBOX) {
@@ -224,7 +248,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   game->town_slot = number;
   game->mode = STORY;
   game->fast = game->day.saved_fast;
-  flyby_resume(game);
+  resume_ships(game, paths);
   game->films_available = available_movies();
   game->walk_seed = (unsigned)GetRandomValue(1, 0x3fffffff);
   game->lesson_seed = game->day.random ^ game->walk_seed;

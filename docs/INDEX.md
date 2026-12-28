@@ -242,15 +242,22 @@ per dark phase, with eight real minutes between starts, at either speed. The
 built-up area. The walker keeps their route and their original facing.
 Calling them away, changing the layout or reaching dawn before the scare
 sends the captain back empty-handed. A successful scare gives that resident
-three active minutes of rest from invitations. `flyby_resume` restores the
-last actual visit, including interrupted flights. For older files, a matching
-waiting pickup is evidence of a visit; saving in Tasks alone never counts.
+three active minutes of rest from invitations. All three towns share the
+wait. `resume_ships` checks the current session and reads the other valid
+slots at launch, keeping the latest visit and its own uptime together.
+Leaving mid-flight still counts. Only the visited town saves that `SHIP`
+record and any reward. For older files, `flyby_saved_start` recognizes a
+waiting pickup matching the saved night in any readable town. Only opening
+its town promotes that evidence to `SHIP`. Saving in Tasks alone never counts.
 Production always saves its own checkpoint, even after clock rollback.
 The next start requires a later night and 480 seconds on the system's
 monotonic clock (`src/platform/monotonic.c`), independent of speed or UTC
 corrections. Time closed counts when the clock continues. A missing anchor
 or a lower reading after reboot starts a conservative eight-minute wait
-at the next reliable sample. A rollback cannot replay older nights.
+at the next reliable sample. The wait carries across switches; only the
+owner of the visit can save a replacement anchor. A rollback cannot replay
+older nights. `tests/ship_loop_test.c` covers all six switch orders and a
+cold restart with plain Story, City, absent and unreadable neighbors.
 `src/platform/loop.c` splits a frame at rent deadlines. Movement and the
 scare run before rent on the deadline tick; the next tick sees the queued
 walk. `tests/ship_loop_test.c` checks both orders, saves and offline catch-up.

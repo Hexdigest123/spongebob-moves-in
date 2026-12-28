@@ -230,15 +230,25 @@ static int visit_id(int64_t now)
     return 1+(uint32_t)(now/SKY_TICKS)%0x3fffffffu;
 }
 
-void flyby_resume(Game *g)
+int64_t flyby_saved_start(const FirstDay *day)
 {
     // Pre-SHIP saves can prove a visit only through a matching waiting
-    // reward. Preserve that evidence even if it is collected immediately.
-    int64_t saved = g->day.saved_at;
-    if (!g->day.ship_start && saved > 0 && saved%SKY_TICKS >= DAYLIGHT_TICKS &&
-        drop_slot(&g->day,visit_id(saved)) >= 0)
-        g->day.ship_start = saved;
-    g->last_ship = g->day.ship_start;
+    // reward. The save time is a conservative bound on that start.
+    if (day->ship_start) return day->ship_start;
+    int64_t saved = day->saved_at;
+    if (saved > 0 && saved%SKY_TICKS >= DAYLIGHT_TICKS &&
+        drop_slot(day,visit_id(saved)) >= 0) return saved;
+    return 0;
+}
+
+void flyby_resume(Game *g)
+{
+    // Preserve this town's evidence even if the player collects immediately.
+    g->day.ship_start = flyby_saved_start(&g->day);
+    if (g->day.ship_start > g->last_ship) {
+        g->last_ship = g->day.ship_start;
+        g->last_ship_ms = g->day.ship_ms;
+    }
 }
 
 void flyby_tick(Game *g)
@@ -247,10 +257,14 @@ void flyby_tick(Game *g)
     // A restart normally keeps the same monotonic time base. After a
     // reboot or a missing sample, wait eight minutes from the first
     // reliable observation. No elapsed time is inferred from UTC.
-    if (g->last_ship && g->uptime_ms > 0 &&
-        (!g->day.ship_ms || g->uptime_ms < g->day.ship_ms)) {
-        g->day.ship_ms = g->uptime_ms;
-        g->dirty = true;
+    if (g->last_ship && g->uptime_ms > 0) {
+        if (!g->last_ship_ms || g->uptime_ms < g->last_ship_ms)
+            g->last_ship_ms = g->uptime_ms;
+        if (g->day.ship_start == g->last_ship &&
+            (!g->day.ship_ms || g->uptime_ms < g->day.ship_ms)) {
+            g->day.ship_ms = g->last_ship_ms;
+            g->dirty = true;
+        }
     }
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->startled[i]) --g->startled[i];
@@ -267,7 +281,7 @@ void flyby_tick(Game *g)
     }
     if (!night || !browsing || now <= 0 || g->sky_ticks > SKY_TICKS-FLYBY_TICKS ||
         (g->last_ship && (now/SKY_TICKS <= g->last_ship/SKY_TICKS ||
-                          g->uptime_ms-g->day.ship_ms < 480000)) ||
+                          g->uptime_ms-g->last_ship_ms < 480000)) ||
         g->drag_food >= 0 || (g->pressed && !g->panning) || drop_count(&g->day) == DROP_LIMIT) return;
     if (g->sky_retry > 0) {
         --g->sky_retry;
@@ -283,7 +297,7 @@ void flyby_tick(Game *g)
     if (!flyby_start(f,g,mix_seed(seed ^ night_id))) return;
     f->id = visit_id(now);
     g->day.ship_start = g->last_ship = now;
-    g->day.ship_ms = g->uptime_ms;
+    g->day.ship_ms = g->last_ship_ms = g->uptime_ms;
     g->dirty = true;
 }
 

@@ -245,7 +245,8 @@ typedef struct {
     bool poster_flipped;
     Encounters encounters;
     Flyby flyby;
-    int64_t last_ship, uptime_ms; // Last visited UTC tick and current monotonic sample.
+    int64_t last_ship, last_ship_ms; // Latest visit across the profile. Only day owns a saved SHIP.
+    int64_t uptime_ms;
     int sky_retry, startled[RESIDENT_COUNT];
     int police_grin, police_cooldown;
     bool police_near;
