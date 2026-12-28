@@ -19,7 +19,7 @@ static void fresh_profile(void)
     for (int i = 0; i < SAVE_COUNT; ++i) remove(paths.towns[i]);
 }
 
-static void reopen(int slot)
+static void load_slot(int slot)
 {
     city_free(paths.city);
     paths.city = NULL;
@@ -32,6 +32,11 @@ static void reopen(int slot)
     g.fast = g.day.saved_fast;
     CHECK(day_town(&g.day,&g.town));
     story_neighbors(&g);
+}
+
+static void reopen(int slot)
+{
+    load_slot(slot);
     resume_ships(&g,&paths);
 }
 
@@ -263,6 +268,11 @@ static void unrelated_slot(void)
     reopen(1);
     try_visit(night+2*SKY_TICKS,uptime+480001,false);
     CHECK(g.day.ship_start == night && g.day.ship_ms == uptime);
+    // Discard another flight, this time in a slot with an older SHIP.
+    try_visit(night+2*SKY_TICKS,uptime+960000,true);
+    reopen(0);
+    try_visit(night+3*SKY_TICKS,uptime+1439999,false);
+    try_visit(night+3*SKY_TICKS,uptime+1440000,true);
 }
 
 static void old_visits(void)
@@ -284,6 +294,108 @@ static void old_visits(void)
         CHECK(g.day.ship_ms == (i ? 10000*i : uptime) && !g.dirty);
         try_visit(night+SKY_TICKS,20000+480000,true);
     }
+}
+
+// Earlier versions scheduled each town independently. Let the scheduler
+// make both SHIP and DROP, using only this town's history for admission.
+static int independent_visit(int slot, int64_t utc, int64_t ms)
+{
+    game_init(&g);
+    load_slot(slot);
+    flyby_resume(&g);
+    try_visit(utc,ms,true);
+    for (int i = 1; i <= FLYBY_TICKS; ++i) {
+        ++g.day.saved_at;
+        ++g.sky_ticks;
+        if (ms) g.uptime_ms = ms+i*1000/SIM_HZ;
+        flyby_tick(&g);
+    }
+    CHECK(!g.flyby.ticks && drop_count(&g.day) == 1 && save_game(&g,&paths));
+    return g.day.drops[0].id;
+}
+
+static void upgrade(int a, int b, bool fast, int offset)
+{
+    int c = 3-a-b;
+    int64_t first = night+SKY_TICKS+72*SIM_HZ;
+    int64_t second = first+offset;
+    int64_t latest = first > second ? first : second;
+    int64_t recent = uptime+120000;
+    fresh_profile();
+    for (int i = 0; i < SAVE_COUNT; ++i) create(i,fast);
+    int one = independent_visit(a,first,uptime);
+    int two = independent_visit(b,second,recent);
+    uint64_t ra = revision(a), rb = revision(b);
+
+    game_init(&g);
+    reopen(c);
+    try_visit(latest+SKY_TICKS,recent+359999,false);
+    try_visit(latest+SKY_TICKS,recent+360000,false); // Eight minutes after A only.
+    CHECK(!g.day.ship_start && !g.day.ship_ms && !drop_count(&g.day) && !g.dirty);
+    CHECK(g.last_ship == latest && g.last_ship_ms == recent);
+    reopen(a);
+    try_visit(latest+SKY_TICKS,recent+479999,false);
+    CHECK(!g.dirty && g.day.ship_start == first && g.day.ship_ms == uptime);
+    reopen(b);
+    try_visit(latest-SKY_TICKS,recent+480000,false);
+    try_visit(latest,recent+480000,false);
+    CHECK(!g.dirty && g.day.ship_start == second && g.day.ship_ms == recent);
+
+    game_init(&g);
+    reopen(c);
+    try_visit(latest+SKY_TICKS,recent+479999,false);
+    try_visit(latest+SKY_TICKS,recent+480000,true);
+    for (int i = 1; i < FLYBY_BOO; ++i) flyby_tick(&g);
+    int id = g.flyby.drop;
+    CHECK(id && drop_count(&g.day) == 1 && save_game(&g,&paths));
+    game_init(&g);
+    reopen(c);
+    CHECK(drop_claim(&g.day,g.city,id,NULL) && save_game(&g,&paths));
+    reopen(c);
+    CHECK(!drop_count(&g.day) && !drop_claim(&g.day,g.city,id,NULL));
+    CHECK(revision(a) == ra && revision(b) == rb);
+    reopen(a);
+    CHECK(drop_claim(&g.day,g.city,one,NULL) && save_game(&g,&paths));
+    reopen(b);
+    CHECK(drop_claim(&g.day,g.city,two,NULL) && save_game(&g,&paths));
+    try_visit(latest+2*SKY_TICKS,recent+960001,true);
+}
+
+static void mixed_clocks(bool fast)
+{
+    fresh_profile();
+    for (int i = 0; i < SAVE_COUNT; ++i) create(i,fast);
+    independent_visit(0,night,400000); // Previous boot.
+    independent_visit(1,night+2*SKY_TICKS,10000);
+    independent_visit(2,night+SKY_TICKS,130000);
+    uint64_t original = revision(0);
+    int64_t next = night+3*SKY_TICKS;
+    game_init(&g);
+    reopen(2);
+    try_visit(next,0,false);
+    try_visit(next,170000,false);
+    CHECK(g.last_ship == night+2*SKY_TICKS && g.last_ship_ms == 130000);
+    // The clock has now passed the discarded timestamp. Switching back
+    // must neither revive it nor write another town's wait into this one.
+    reopen(0);
+    try_visit(next,609999,false);
+    CHECK(!g.dirty && g.day.ship_ms == 400000 && revision(0) == original);
+    reopen(1);
+    try_visit(next,610000,true);
+
+    // A lower sample after a confirmed wait belongs to the real-time
+    // owner, which here is different from the latest UTC owner.
+    game_init(&g);
+    reopen(1);
+    try_visit(next,170000,false);
+    try_visit(next,30000,false);
+    CHECK(!g.dirty && g.day.ship_ms == 10000 && g.last_ship_ms == 30000);
+    uint64_t other = revision(1);
+    reopen(2);
+    try_visit(next,509999,false);
+    CHECK(g.dirty && g.day.ship_ms == 30000 && save_game(&g,&paths));
+    CHECK(revision(0) == original && revision(1) == other);
+    try_visit(next,510000,true);
 }
 
 static void legacy_pickup(void)
@@ -575,8 +687,15 @@ int main(void)
         cooldown(fast);
         for (int a = 0; a < SAVE_COUNT; ++a)
             for (int b = 0; b < SAVE_COUNT; ++b)
-                if (a != b) switch_towns(a,b,fast);
+                if (a != b) {
+                    switch_towns(a,b,fast);
+                    upgrade(a,b,fast,-60*SIM_HZ);
+                    upgrade(a,b,fast,-SKY_TICKS);
+                    upgrade(a,b,fast,0);
+                    upgrade(a,b,fast,60*SIM_HZ);
+                }
         unknown_uptime(fast);
+        mixed_clocks(fast);
         rent_boundary(fast,FLYBY_BOO-1);
         rent_boundary(fast,FLYBY_BOO);
         interrupted(fast,false);

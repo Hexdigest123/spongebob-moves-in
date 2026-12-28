@@ -179,6 +179,16 @@ static inline Vector2 carried_meal(Vector2 pointer, bool left)
     return (Vector2){pointer.x + (flip ? -59 : 59), pointer.y-39};
 }
 
+// A slot's original evidence and its usable uptime in this session.
+typedef struct {
+    int64_t start, saved_ms, anchor_ms;
+} ShipVisit;
+
+typedef struct {
+    ShipVisit slots[SAVE_COUNT];
+    int64_t confirmed_ms; // Survives even a discarded, unsaved flight.
+} ShipHistory;
+
 typedef struct {
     Town town;
     FirstDay day;
@@ -245,7 +255,8 @@ typedef struct {
     bool poster_flipped;
     Encounters encounters;
     Flyby flyby;
-    int64_t last_ship, last_ship_ms; // Latest visit across the profile. Only day owns a saved SHIP.
+    int64_t last_ship, last_ship_ms; // Independent UTC and uptime limits across the profile.
+    ShipHistory ship_history;
     int64_t uptime_ms;
     int sky_retry, startled[RESIDENT_COUNT];
     int police_grin, police_cooldown;

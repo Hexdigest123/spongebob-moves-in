@@ -230,7 +230,7 @@ static int visit_id(int64_t now)
     return 1+(uint32_t)(now/SKY_TICKS)%0x3fffffffu;
 }
 
-int64_t flyby_saved_start(const FirstDay *day)
+static int64_t flyby_saved_start(const FirstDay *day)
 {
     // Pre-SHIP saves can prove a visit only through a matching waiting
     // reward. The save time is a conservative bound on that start.
@@ -241,31 +241,66 @@ int64_t flyby_saved_start(const FirstDay *day)
     return 0;
 }
 
+void flyby_remember(Game *g, int slot, const FirstDay *day)
+{
+    int64_t start = flyby_saved_start(day);
+    if (!start) return;
+    ShipVisit *v = &g->ship_history.slots[slot];
+    // Re-reading the same file must not revive a pre-reboot timestamp or
+    // restart a replacement wait observed while another town was open.
+    if (v->start != start || v->saved_ms != day->ship_ms)
+        *v = (ShipVisit){start,day->ship_ms,day->ship_ms};
+    if (start > g->last_ship) g->last_ship = start;
+    if (v->anchor_ms > g->last_ship_ms) g->last_ship_ms = v->anchor_ms;
+}
+
 void flyby_resume(Game *g)
 {
     // Preserve this town's evidence even if the player collects immediately.
     g->day.ship_start = flyby_saved_start(&g->day);
-    if (g->day.ship_start > g->last_ship) {
-        g->last_ship = g->day.ship_start;
-        g->last_ship_ms = g->day.ship_ms;
+    flyby_remember(g,g->town_slot,&g->day);
+}
+
+static void resume_wait(Game *g)
+{
+    int64_t now = g->uptime_ms;
+    if (!g->last_ship || now <= 0) return;
+    // UTC may have gone backwards between independent visits. Keep every
+    // usable start on the continuing clock, even one from an earlier night.
+    ShipHistory *history = &g->ship_history;
+    int64_t recent = history->confirmed_ms;
+    if (recent > now) recent = now;
+    bool latest_seen = false, latest_known = false;
+    for (int i = 0; i < SAVE_COUNT; ++i) {
+        ShipVisit *v = &history->slots[i];
+        if (v->anchor_ms > now)
+            v->anchor_ms = v->anchor_ms == history->confirmed_ms ? now : 0;
+        if (v->anchor_ms > recent) recent = v->anchor_ms;
+        if (v->start == g->last_ship) {
+            latest_seen = true;
+            if (v->anchor_ms) latest_known = true;
+        }
+    }
+    // With no usable sample for the latest UTC visit, measure a full
+    // interval from here. Only its owner can persist the replacement.
+    if (!recent || (latest_seen && !latest_known)) {
+        recent = now;
+        for (int i = 0; i < SAVE_COUNT; ++i)
+            if (history->slots[i].start == g->last_ship)
+                history->slots[i].anchor_ms = now;
+    }
+    history->confirmed_ms = g->last_ship_ms = recent;
+    ShipVisit *own = &history->slots[g->town_slot];
+    if (own->start == g->day.ship_start && own->anchor_ms && own->anchor_ms != g->day.ship_ms) {
+        g->day.ship_ms = own->anchor_ms;
+        g->dirty = true;
     }
 }
 
 void flyby_tick(Game *g)
 {
     if (g->mode != STORY) return;
-    // A restart normally keeps the same monotonic time base. After a
-    // reboot or a missing sample, wait eight minutes from the first
-    // reliable observation. No elapsed time is inferred from UTC.
-    if (g->last_ship && g->uptime_ms > 0) {
-        if (!g->last_ship_ms || g->uptime_ms < g->last_ship_ms)
-            g->last_ship_ms = g->uptime_ms;
-        if (g->day.ship_start == g->last_ship &&
-            (!g->day.ship_ms || g->uptime_ms < g->day.ship_ms)) {
-            g->day.ship_ms = g->last_ship_ms;
-            g->dirty = true;
-        }
-    }
+    resume_wait(g);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->startled[i]) --g->startled[i];
     Flyby *f = &g->flyby;
@@ -298,6 +333,8 @@ void flyby_tick(Game *g)
     f->id = visit_id(now);
     g->day.ship_start = g->last_ship = now;
     g->day.ship_ms = g->last_ship_ms = g->uptime_ms;
+    g->ship_history.confirmed_ms = g->uptime_ms;
+    g->ship_history.slots[g->town_slot] = (ShipVisit){now,g->uptime_ms,g->uptime_ms};
     g->dirty = true;
 }
 

@@ -46,7 +46,7 @@ typedef struct {
 
 // Shared by events that borrow an idle walker. No changes to the route.
 bool street_stroller(const Game *g, int who);
-int64_t flyby_saved_start(const FirstDay *day);
+void flyby_remember(Game *g, int slot, const FirstDay *day);
 void flyby_resume(Game *g);
 void flyby_tick(Game *g);
 void flyby_cancel(Flyby *f);
