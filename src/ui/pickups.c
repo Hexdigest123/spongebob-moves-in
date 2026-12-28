@@ -44,7 +44,7 @@ typedef struct {
 // Toast, tray, Build, discovery, activity menu and the worker overflow strip.
 // Each stationary meal also needs one slot, including on the compact grid.
 static const int posts[] = {KEVIN,REG};
-enum { MAX_RESERVED = 6+sizeof posts/sizeof *posts+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+enum { MAX_RESERVED = 6+sizeof posts/sizeof *posts+POST_ROOFS+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
@@ -791,12 +791,13 @@ static void gather_markers(Layout *layout, const Ui *ui)
         Rectangle b = g->activity_box; // Include the popup's three-pixel hit margin.
         layout->reserved[layout->occupied++] = (Rectangle){b.x-3,b.y-3,b.width+6,b.height+6};
     }
+    layout->occupied += post_roofs(g,layout->reserved+layout->occupied);
     // Reserve both posts for the shift, including while full: feeding
     // either worker must not move a coin between taps. Passing pedestrians
     // still yield to pickups until the player drags a meal.
     for (size_t i = 0; i < sizeof posts/sizeof *posts; ++i) {
         int who = posts[i];
-        if (g->day.work[who].phase != WORK_OUTSIDE || !resident_available(g,who)) continue;
+        if (!at_post(g,who) || !resident_available(g,who)) continue;
         Rectangle b = meal_clearance(meal_cloud_box(g,who));
         // Placement tests a circle (at most r=38). Also clear the corners
         // of the square returned to the activity HUD (half-width r+1).

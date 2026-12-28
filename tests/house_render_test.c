@@ -70,6 +70,11 @@ static void silhouettes(CityHome *h, int kind)
         for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
             game.camera.zoom = z;
             Rectangle b = box(h);
+            Rectangle roof = roof_rent_box(&game,h);
+            float r = fminf(28,27*zoom_scale(z));
+            CHECK(fabsf(roof.x+roof.width/2-(b.x+b.width/2)) < .001f);
+            CHECK(fabsf(roof.y+roof.height/2-(b.y-r-8)) < .001f);
+            CHECK(roof.width == 2*(r+6) && roof.height == roof.width);
             CHECK(fabsf(b.width-catalog[kind].width*zoom_scale(z)) < .001f);
             CHECK(fabsf(b.x+b.width*.5f-VIEW_W*.5f) < .001f);
             CHECK(fabsf(b.y+b.height*catalog[kind].anchor-VIEW_H*.5f) < .001f);

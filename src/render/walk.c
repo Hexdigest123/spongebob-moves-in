@@ -3,6 +3,7 @@
 #include "core/city_route.h"
 #include "core/level.h"
 #include "core/streets.h"
+#include "render/homes.h"
 
 #include <limits.h>
 #include <math.h>
@@ -865,6 +866,10 @@ static Vector2 threshold(int kind, int width, int height, int x, int y)
 
 static Vector2 door_offset(int kind)
 {
+    if (civilian_house_kind(kind)) {
+        HouseFrame f = house_frame(kind);
+        return threshold(kind,f.width,f.height,f.door_x,f.door_y);
+    }
     // Doors face the front of the projected sprite, not its back corner.
     switch (kind) {
     case KRUSTY_KRAB: return threshold(kind,682,546,451,434);
@@ -894,11 +899,6 @@ static Vector2 door_offset(int kind)
     case SOPHIE_HOME: return threshold(kind,300,458,204,394);
     case LENNY_HOME: return threshold(kind,243,399,171,363);
     case BOB_HOME: return threshold(kind,309,528,237,490);
-    case CIVILIAN_HOME: return threshold(kind,245,401,172,365);
-    case CIVILIAN_TOWER: return threshold(kind,202,462,119,404);
-    case CIVILIAN_BEND: return threshold(kind,231,496,122,474);
-    case CIVILIAN_TERRACE: return threshold(kind,309,530,237,491);
-    case CIVILIAN_PIER: return threshold(kind,300,458,204,394);
     case ANCHOR_HOME: return threshold(kind,566,640,315,560);
     case PINEAPPLE: return (Vector2){1.47f,.69f};
     // The blue house has a shallow 2x1 footprint. Aim at the top stair.

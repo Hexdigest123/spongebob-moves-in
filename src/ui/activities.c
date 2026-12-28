@@ -16,7 +16,7 @@ typedef struct { Action act; int ticks, total; bool timed; } Activity;
 typedef struct {
     Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
     // Bodies and wishes, two gift targets, rock, Gary, popup and both banners.
-    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 7];
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + POST_ROOFS + 7];
     Activity overflow[MAX_ACTIVITIES];
     int count, used, pickups, finds, pending;
 } Layout;
@@ -844,6 +844,26 @@ void activity_hud(Ui *ui)
     activity_hud_avoiding(ui,NULL,0);
 }
 
+// Like rent, these timers stay put when a pedestrian passes behind them.
+// Reserve both orders before placing either timer, even during a meal.
+static void post_timers(Ui *ui, Layout *layout)
+{
+    const Game *g = ui->game;
+    Rectangle anchors[REG-KEVIN+1] = {0};
+    layout->used += post_roofs(g,layout->placed+layout->used);
+    for (int i = KEVIN; i <= REG; ++i) {
+        if (!at_post(g,i) || !resident_available(g,i)) continue;
+        Rectangle body = performance_box(g,i), meal = meal_cloud_box(g,i);
+        layout->placed[layout->used++] = body;
+        layout->placed[layout->used++] = meal_clearance(meal);
+        anchors[i-KEVIN] = CheckCollisionRecs(meal,view_bounds()) ? meal : body;
+    }
+    for (int i = KEVIN; i <= REG; ++i) {
+        if (anchors[i-KEVIN].width)
+            timer(ui,layout,anchors[i-KEVIN],(Action){ACT_WORK_PANEL,i},g->day.work[i].ticks,work_duration(i));
+    }
+}
+
 void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
 {
     const Game *g = ui->game;
@@ -873,26 +893,24 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     layout.placed[layout.used++] = g->level_ticks ? level_notice_box(second) :
         (Rectangle){262,view_bounds().y+110,TOAST_TEXT+2*TOAST_PAD,52};
     reserve_stations(&layout,g);
+    if (d->work[PATRICK].phase == WORK_OUTSIDE)
+        layout.placed[layout.used++] = building(g,PATRICK_LOT);
+    post_timers(ui,&layout);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {
             if (lagoon_gate(g,i) > 0) layout.placed[layout.used++] = resident_shape(g,i,resident_box(g,i));
             continue;
         }
+        if (at_post(g,i)) continue;
         layout.placed[layout.used++] = performance_box(g,i);
-        if (day_hungry(d,i)) {
-            Rectangle meal = meal_cloud_box(g,i);
-            if ((i == KEVIN || i == REG) && d->work[i].phase == WORK_OUTSIDE)
-                meal = meal_clearance(meal);
-            layout.placed[layout.used++] = meal;
-        }
+        if (day_hungry(d,i)) layout.placed[layout.used++] = meal_cloud_box(g,i);
         if (showing_gifts(g) && (gift_target(g,i,BOUQUET) || gift_target(g,i,CAPSIZE)))
             layout.placed[layout.used++] = wish_box(g,i);
     }
-    if (d->work[PATRICK].phase == WORK_OUTSIDE)
-        layout.placed[layout.used++] = building(g,PATRICK_LOT);
     if (g->gary.visible) layout.placed[layout.used++] = gary_box(g);
     bool fishing = day_present(d,PATRICK) && day_present(d,SQUIDWARD);
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
+        if (at_post(g,who) && resident_available(g,who)) continue;
         IndoorJob job = day_job(d,who);
         if (job.phase == WORK_IDLE) continue;
         int row = day_outfit_job(d,who);
