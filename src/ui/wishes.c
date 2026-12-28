@@ -277,16 +277,29 @@ static Rectangle initial_wish_box(const Game *g, int who)
     return (Rectangle){b.x+b.width/2-43,resident_shape(g,who,b).y-65,86,60};
 }
 
-Rectangle wish_box(const Game *g, int who)
+// Check the Stand's block, including houses in front whose roofs project
+// back over the yard. Each 2x2 house covers exactly one even step in this
+// 18x18 area. Look up those cells in the signed parcel index.
+int post_roofs(const Game *g, Rectangle roofs[POST_ROOFS])
 {
-    Rectangle box = initial_wish_box(g,who);
-    if (who != KEVIN || g->day.work[KEVIN].phase != WORK_OUTSIDE ||
-        g->day.work[REG].phase != WORK_OUTSIDE || !resident_available(g,REG) ||
-        lagoon_tray(g)) return box;
+    if (!at_post(g,KEVIN) || !city_home_count(g->city) || !resident_available(g,KEVIN)) return 0;
+    Cell stand = g->day.lots[KEVIN_LOT];
+    int count = 0;
+    for (int j = 0; j < POST_SIDE; ++j)
+        for (int i = 0; i < POST_SIDE; ++i) {
+            int64_t x = (int64_t)stand.x+2*i-4, y = (int64_t)stand.y+2*j-4;
+            if (x < INT_MIN || x > INT_MAX || y < INT_MIN || y > INT_MAX) continue;
+            CityId id = city_at(g->city,(Cell){(int)x,(int)y});
+            const CityHome *home = city_address(g->city,id);
+            if (home && !home->construction) roofs[count++] = roof_rent_box(g,home);
+        }
+    return count;
+}
 
+static Rectangle stand_order(const Game *g, Rectangle box, Rectangle guard)
+{
     // Both workers have fixed posts. Prefer the other side of the Stand
     // when the doorman's order would hide Kevin's.
-    Rectangle guard = meal_clearance(initial_wish_box(g,REG));
     Rectangle wish = meal_clearance(box);
     if (!CheckCollisionRecs(wish,guard)) return box;
     Rectangle body = resident_box(g,KEVIN);
@@ -303,6 +316,57 @@ Rectangle wish_box(const Game *g, int who)
     bool above = wish.y+up >= view.y+110;
     box.y += above && (-up <= down || wish.y+wish.height+down > 566-view.y) ? up : down;
     return box;
+}
+
+static bool clear_order(Rectangle space, Rectangle guard, const Rectangle *roofs, int count)
+{
+    if (guard.width && CheckCollisionRecs(space,guard)) return false;
+    for (int i = 0; i < count; ++i)
+        if (CheckCollisionRecs(space,roofs[i])) return false;
+    return true;
+}
+
+static Rectangle beside_roofs(const Game *g, int who, Rectangle box, Rectangle guard,
+                               const Rectangle *roofs, int count)
+{
+    if (clear_order(meal_clearance(box),guard,roofs,count)) return box;
+    Rectangle view = view_bounds(), tray = tray_box(), body = resident_box(g,who);
+    Rectangle other = {0};
+    int neighbor = who == KEVIN ? REG : KEVIN;
+    if (at_post(g,neighbor) && resident_available(g,neighbor)) other = resident_box(g,neighbor);
+    float side = box.x+box.width/2 < body.x+body.width/2 ? -1 : 1;
+    // Keep the meal in its usual column if possible. In a row of tall
+    // houses the clear space may be beside the doorman or past the Stand.
+    for (int column = 0; column <= 8; ++column) {
+        for (int step = 0; step <= 32; ++step) {
+            Rectangle candidate = box;
+            candidate.y += (step & 1 ? -1 : 1)*((step+1)/2)*8;
+            candidate.x += side*column*24;
+            for (int flip = 0; flip < 2; ++flip) {
+                if (flip) candidate.x = 2*body.x+body.width-candidate.x-box.width;
+                Rectangle space = meal_clearance(candidate);
+                if (space.y < view.y+164 || space.y+space.height > 548-view.y ||
+                    space.x < tray.x+tray.width || space.x+space.width > view.x+view.width ||
+                    CheckCollisionRecs(space,body) || CheckCollisionRecs(space,other)) continue;
+                if (clear_order(space,guard,roofs,count)) return candidate;
+            }
+        }
+    }
+    return box;
+}
+
+Rectangle wish_box(const Game *g, int who)
+{
+    Rectangle box = initial_wish_box(g,who);
+    if (!at_post(g,who) || lagoon_tray(g)) return box;
+    Rectangle roofs[POST_ROOFS], guard = {0};
+    int count = post_roofs(g,roofs);
+    if (who == KEVIN && at_post(g,REG) && resident_available(g,REG)) {
+        Rectangle order = initial_wish_box(g,REG);
+        guard = meal_clearance(beside_roofs(g,REG,order,guard,roofs,count));
+        box = stand_order(g,box,guard);
+    }
+    return beside_roofs(g,who,box,guard,roofs,count);
 }
 
 static bool visible_body(const Ui *ui, Rectangle b)

@@ -16,7 +16,7 @@ typedef struct { Action act; int ticks, total; bool timed; } Activity;
 typedef struct {
     Rectangle busy[2*STATION_COUNT + PLOT_COUNT + CITY_PLOTS + POT_LIMIT + 5];
     // Bodies and wishes, two gift targets, rock, Gary, popup and both banners.
-    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + 7];
+    Rectangle placed[PICKUP_CAPACITY + FIND_COUNT + 2*RESIDENT_COUNT + MAX_ACTIVITIES + POST_ROOFS + 7];
     Activity overflow[MAX_ACTIVITIES];
     int count, used, pickups, finds, pending;
 } Layout;
@@ -822,6 +822,7 @@ static void post_timers(Ui *ui, Layout *layout)
 {
     const Game *g = ui->game;
     Rectangle anchors[REG-KEVIN+1] = {0};
+    layout->used += post_roofs(g,layout->placed+layout->used);
     for (int i = KEVIN; i <= REG; ++i) {
         if (!at_post(g,i) || !resident_available(g,i)) continue;
         Rectangle body = performance_box(g,i), meal = meal_cloud_box(g,i);

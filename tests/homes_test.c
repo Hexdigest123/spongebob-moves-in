@@ -1746,6 +1746,90 @@ static void neighboring_workers(Cell stand_at, Cell door_at)
     }
 }
 
+static void open_block(Viewport view, int zoom)
+{
+    game_init(&game);
+    game.mode = STORY;
+    game.display_width = view.width;
+    game.display_height = view.height;
+    CHECK(city_slot_load(&game.city,path,15) && city_attach(game.city,&game.day));
+    CHECK(day_town(&game.day,&game.town) && city_validate_layout(game.city,&game.town));
+    game.camera = (TownCamera){project(-4.5f,-4.5f),zoom};
+    story_neighbors(&game);
+}
+
+// Signed parcels, no restaurant branches. Reserve the blue house's roof
+// even on the last tick before its rent and both Story rents come due.
+static void post_neighbors(int count)
+{
+    FirstDay d = settled(full_town());
+    CHECK(passport_claim(&d,PASSPORT_LAST,NULL));
+    settle(d);
+    for (int y = -8; y <= 5; ++y)
+        for (int x = -8; x <= 5; ++x) {
+            Cell at = {x,y};
+            if ((x >= 0 && y >= 0) || !city_obstacle(city,at)) continue;
+            CHECK(city_clear(city,at,0));
+            day.outer_cleared = true;
+        }
+    turn(KEVIN_LOT,(Cell){-6,-6},0);
+    turn(REG_LOT,(Cell){-1,-6},0);
+    Cell sites[] = {{-3,0},{-6,0},{-1,-2},{-7,3},{2,-3}};
+    for (int i = 0; i < count; ++i) {
+        CityId id = city_house_buy(city,&town,sites[i],0);
+        CHECK(id);
+        city_houses_away(city,HOUSE_BUILD,false);
+        int kind = city_house_kind(id);
+        HouseFrame f = house_frame(kind);
+        art.objects[kind] = (Texture2D){.id=1,.width=f.width,.height=f.height};
+    }
+    city_wishes_init(city);
+    CHECK(!city_branch_count(city) && city_occupied_homes(city) == (size_t)count);
+    for (int i = 0; i < count; ++i) city->homes[i].rent = 1;
+    for (int i = KEVIN; i <= REG; ++i) {
+        CHECK(day_work_start(&day,i) && day_work_enter(&day,i));
+        day.household_rent[i-FRANK] = 1;
+    }
+    day.kitchen.stock[SALAD] = day.kitchen.stock[BURGER] = 1;
+    CHECK(city_slot_save(city,path));
+    file_size = read_file(saved);
+    for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
+        Viewport view = viewport_fit(640,360);
+        write_file(saved,file_size);
+        open_block(view,z);
+        Rectangle orders[] = {meal_cloud_box(&game,KEVIN),meal_cloud_box(&game,REG)};
+        post_targets(view,orders,0);
+        city_street_step(game.city,1,false);
+        CHECK(day_advance(&game.day,1,false));
+        post_targets(view,orders,3);
+        CHECK(city_slot_save(game.city,path));
+        city_free(game.city);
+        open_block(view,z);
+        post_targets(view,orders,3);
+        int balance = game.day.kitchen.coins;
+        for (int i = 0; i < count; ++i) {
+            const CityHome *home = city_home(game.city,i);
+            Rectangle b = object_box(&game,&art,home_object(home),home->facing);
+            float r = fminf(28,27*zoom_scale(z));
+            Vector2 p = {b.x+b.width/2,b.y-r-8};
+            CHECK(!home->rent);
+            for (int j = 0; j < 2; ++j)
+                CHECK(!CheckCollisionCircleRec(p,r+6,meal_clearance(orders[j])));
+            pointer_at(view,p,DOWN);
+            pointer_at(view,p,UP);
+            CHECK(home->rent == HOUSE_RENT && !city_house_collect(game.city,home->id,NULL));
+            CHECK(game.day.kitchen.coins == balance+HOUSE_COINS*(i+1));
+        }
+        post_targets(view,orders,3);
+        collect_post_rent(view,0);
+        collect_post_rent(view,1);
+        city_free(game.city);
+        game.city = NULL;
+    }
+    for (int i = CIVILIAN_HOME; i <= CIVILIAN_LAST; ++i) art.objects[i] = (Texture2D){0};
+    leave();
+}
+
 // Pan until the other side would land under the tray or off the right
 // edge. Check a second street on the opposite side of the Stand, too.
 static void posts_at_edges(void)
@@ -2187,6 +2271,8 @@ int main(void)
     stand_markers(d);
     neighboring_workers((Cell){10,8},(Cell){16,11});
     neighboring_workers((Cell){8,8},(Cell){13,8});
+    post_neighbors(1);
+    post_neighbors(5);
     posts_at_edges();
     lists();
     street();

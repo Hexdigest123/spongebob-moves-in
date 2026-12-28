@@ -174,6 +174,8 @@ static inline bool at_post(const Game *g, int who)
 {
     return (who == KEVIN || who == REG) && g->day.work[who].phase == WORK_OUTSIDE;
 }
+enum { POST_SIDE = 9, POST_ROOFS = POST_SIDE*POST_SIDE };
+int post_roofs(const Game *g, Rectangle roofs[POST_ROOFS]);
 Rectangle wish_box(const Game *g, int who);
 Rectangle meal_cloud_box(const Game *g, int who);
 Rectangle meal_clearance(Rectangle cloud);

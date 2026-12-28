@@ -1428,10 +1428,10 @@ static void check_sweep(const Layout *l, int steps, bool bottom, float diameter)
 
 static void sweep_edges(void)
 {
-    // Five fixed HUD reservations, two workers' wishes, all finds and
+    // Five fixed HUD reservations, two workers' wishes, roofs, all finds and
     // every shop number, including the last sign deferred to the rim.
     // use_margins still has to insert the worker overflow strip.
-    Layout full = {.occupied=5+2+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT-1,.edge_signs=1};
+    Layout full = {.occupied=5+2+POST_ROOFS+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT-1,.edge_signs=1};
     CHECK(full.occupied+full.edge_signs+1 <= MAX_RESERVED);
     full.reserved[MAX_RESERVED-1] = (Rectangle){1200,115,22,18};
     full.plate_width[MAX_RESERVED-1] = 20;

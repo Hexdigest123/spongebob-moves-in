@@ -57,6 +57,10 @@ static inline bool grill_marquee(const CityBranch *b)
 }
 
 enum { RENT_RISE = 60 }; // Extra reach above the roof when avoiding a shop number.
+// The street can reserve a roof before the coin is due or a texture is loaded.
+typedef struct { int width, height, door_x, door_y; } HouseFrame;
+HouseFrame house_frame(int kind);
+Rectangle roof_rent_box(const Game *g, const CityHome *home);
 
 // A frame borrows one City record per sprite. Only homes have walkers,
 // with independent bounds and depth keys; either can be far off camera.
