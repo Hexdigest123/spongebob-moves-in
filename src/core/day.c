@@ -2290,13 +2290,20 @@ bool day_use_cake(FirstDay *day, const Town *town, const CakeArea *area)
     return city_use_cake(NULL,day,town,area);
 }
 
-int day_spare_servings(const FirstDay *day, int food)
+int day_story_servings(const FirstDay *day, int food)
 {
     if (!day || (unsigned)food >= FOOD_COUNT) return 0;
-    int left = day->kitchen.stock[food];
-    for (int i = 0; i < RESIDENT_COUNT && left > 0; ++i)
-        if ((day->wishes[i].food == food || day->usual_wish[i] == food+1) && day_present(day,i)) --left;
-    return left;
+    int count = 0;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if ((day->wishes[i].food == food || day->usual_wish[i] == food+1) && day_present(day,i)) ++count;
+    return count;
+}
+
+int day_spare_servings(const FirstDay *day, int food)
+{
+    if (!day || (unsigned)food >= FOOD_COUNT || day->kitchen.stock[food] <= 0) return 0;
+    int left = day->kitchen.stock[food]-day_story_servings(day,food);
+    return left > 0 ? left : 0;
 }
 
 static int next_meal(const FirstDay *day, int who, unsigned *seed, bool expired)

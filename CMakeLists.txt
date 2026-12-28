@@ -211,5 +211,6 @@ if(BUILD_TESTING)
     # These three use the same disposable Story slot.
     set_tests_properties(homes homes_wardrobe_640 homes_wardrobe_1280 PROPERTIES RESOURCE_LOCK homes_slot)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    add_test(NAME city_menu_render COMMAND "./city_menu_test${CMAKE_EXECUTABLE_SUFFIX}" --draw)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render city_menu_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

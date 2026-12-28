@@ -13,8 +13,12 @@ static size_t shortfall(size_t need, size_t have)
 
 void demand_totals(DishDemand *dish)
 {
+    dish->spare = dish->stock > dish->reserved ? dish->stock-dish->reserved : 0;
     dish->wanted = shortfall(dish->story+dish->civilians,dish->assigned);
-    dish->missing = shortfall(dish->wanted,(size_t)dish->stock);
+    // A civilian needs one beyond all Story orders, including any off this list.
+    // Listed Story diners already count in wanted. Counter diners have their own serving.
+    size_t extra = dish->civilians > dish->assigned ? shortfall(dish->reserved,dish->story) : 0;
+    dish->missing = shortfall(dish->wanted+extra,(size_t)dish->stock);
     dish->make = shortfall(dish->missing,(size_t)dish->ready+(size_t)dish->cooking);
 }
 
@@ -168,6 +172,7 @@ void city_demand(const City *city, const FirstDay *day, DemandFilter filter, Cit
     for (int i = 0; i < FOOD_COUNT; ++i) {
         DishDemand *dish = &out->dish[i];
         dish->stock = day->kitchen.stock[i];
+        if (civilian_scarce(i)) dish->reserved = day_story_servings(day,i);
         dish->held = counter_held(city,i);
         dish->slots = slots[recipes[i].station];
         dish->active = active[recipes[i].station];

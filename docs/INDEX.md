@@ -907,9 +907,10 @@ patties. Each eligible new wish has a one-in-four chance while dressed.
 A special never follows another special, replaces a lesson, drink, jelly
 meal or Sea Sir Salad, or enters Lunch for Two. New orders count both a
 special and the usual meal it defers against available portions, even
-while queued. `day_spare_servings` in `src/core/day.c` also protects them
-when stocking counters and allocating scarce dishes to civilians. This
-doesn't take food out of the Pantry or prevent a sale.
+while queued. `day_story_servings` in `src/core/day.c` counts these orders
+even after a sale. `day_spare_servings` protects them when stocking counters
+and allocating scarce dishes to civilians. The food stays in the Pantry
+and can still be sold.
 The announcement waits for open menus and recipe discoveries. Click it to
 find the resident. Changing clothes before serving restores the ordinary
 order with five minutes left. After the drop, payment and stock are final.
@@ -918,8 +919,12 @@ order with five minutes left. After the drop, payment and stock are final.
 it take pointer hits within their rounded outlines. Activity rewards and
 timers make room for the second line while it is showing. The production
 grid stays fixed. A reward can move under a stationary click; if a banner
-covers the release, the reward stays unclaimed. `tests/wardrobe_test.c`
-checks both ordinary work and task 225 at 640×360 and 1280×720.
+covers the release, the reward stays unclaimed. During a level-up,
+`fitted_toast` in `src/ui/menus.c` fits a colliding meal hint beside the
+pinned resident menu within `level_notice_box`. `tests/wardrobe_test.c`
+checks ordinary work, task 225 and both ends of SpongeBob's ten-row menu
+after task 12 at 640×360 and 1280×720. Try the wish cloud and the Special
+Wish announcement, including a press held as each message fades.
 
 **Karate:** after Sandy moves in, click Sandy → Karate practice → Solo or
 With SpongeBob. SpongeBob → Karate with Sandy opens the duo preview. Sandy
@@ -1648,6 +1653,18 @@ The Expansion title includes the Story population above the two civilian goals.
 Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_test.c`,
 `CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
 and navigation. The Assigned filter lists civilians walking to stocked counters.
+`city_menu_render` runs `city_menu_test --draw` in a hidden window to check
+the Live wishes column headers and dish detail under sanitizers.
+
+**Live wishes (HEX-302, HEX-592):** Pantry shows physical stock. Free shows
+how many servings can go to civilians. `civilian_scarce` in
+`src/core/{housing.h,civilian_wishes.c}` identifies dishes with Story priority.
+When a civilian still needs one, To make includes Story orders outside the
+filter, including ordinary meals deferred by an outfit. Count each listed
+Story diner once. Subtract pantry stock, pickups and cooking. A counter
+assignment covers its own diner. With one loaf reserved and Lou waiting,
+the list shows Pantry 1, Free 0 and To make 1. Collect a second loaf to
+see Lou under Ready to serve.
 
 **Krusty Krab 2 (HEX-576, HEX-577, HEX-579, HEX-586, HEX-590, HEX-592):**
 
@@ -1928,8 +1945,8 @@ to check the straw against all 53 mouths in both directions.
 enable four optional spaces at each open Krusty Krab, Bakery, Juice Bar
 and Ice Cream Shop. KelpShake counters also require Dave's first
 transformation. The player chooses prepared meals and quantities.
-Stocking moves each serving out of `Kitchen.stock`,
-which always means free stock. Counter meals still occupy storage. A
+Stocking moves each serving out of `Kitchen.stock`, the physical pantry
+count. Counter meals still occupy storage. A
 withdrawal returns the serving, taking unclaimed food first. Named Story
 orders have priority when stocking. A manual delivery can use a separate
 serving and release the customer's claim.
@@ -2568,7 +2585,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. Grant an outfit with `outfit_earn()`; `story_outfits()` announces it. `Costumes.csv` 4 and 9 show while locked, the other nine once they're owned. Names from `!!COSTUME_*` in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
 | Wardrobe panel, outfit portraits and the board for a new outfit | `src/ui/{wardrobe.c,widgets.h,activities.c,menus.c}`, `src/{game.h,editor.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{art.h,sprites.c}`, `tests/{wardrobe,outfits,camera_sim}_test.c`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`, `CMakeLists.txt`. Portraits come from `outfit_picture()` in `src/render/outfit_art.h`, read the first time something shows them. | HEX-279, HEX-300 · Abrasive needs level 8 and Squidward's house. The supplied quest "Strut, Briefly" is left out because it needs the underpants costume. "Outfits" is the last row of the action menu. It fills SpongeBob's menu at ten rows. |
 | Squidward's tuxedo search and `TUXE` | `src/core/{day.h,work.c,day_parts.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,encounters,bubble_ride}.c`, `src/ui/{work,activities,wardrobe,school,tiki}.c`, `tests/{outfits,wardrobe,commute}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 222, "Look for Old Tuxedo": 65 coins, 14 XP. | HEX-300 · Four supplied hours take one hour, like Gene's job. The search has its own record; `day_job()` returns it like any other job. |
-| Outfit wishes, jobs, walks and `OJOB` | `src/core/{outfits.h,outfits.c,day.h,day.c,day_parts.c,civilian_wishes.c,counter.c,quests.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk.c,actors.c,outfit_art.c,outfit_art.h}`, `src/ui/{activities,cinema,construction,dialogue,fields,fishing,leash,level,menus,museum,outings,tiki,wardrobe,widgets,work}.c`, `src/ui/widgets.h`, `tests/{demand,outfits,wardrobe,outfit_walk,outfit_render}_test.c`, `CMakeLists.txt`, `tools/rigs/export.py`, `docs/progression.html`, `packaging/controls.txt` | HEX-302 · `wishes` uses `!!QUEST_ID2420_TEXT1` and `!!QUEST_ID2424_TEXT1` with desktop dish names. `outfit_job_defs` uses `Tasks.csv` 12–14 and 224–227. Use `day_job()` for a resident’s assigned job and `day_outfit_job()` for its outfit row. The two street walks use clip 1 in the outfit rigs below. |
+| Outfit wishes, jobs, walks and `OJOB` | `src/core/{outfits.h,outfits.c,day.h,day.c,day_parts.c,civilian_wishes.c,housing.h,demand.c,demand.h,counter.c,quests.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk.c,actors.c,outfit_art.c,outfit_art.h}`, `src/ui/{activities,cinema,city,construction,dialogue,fields,fishing,leash,level,menus,museum,outings,tiki,wardrobe,widgets,work}.c`, `src/ui/widgets.h`, `tests/{city_menu,demand,outfits,wardrobe,outfit_walk,outfit_render}_test.c`, `CMakeLists.txt`, `tools/rigs/export.py`, `docs/progression.html`, `packaging/controls.txt` | HEX-302 · `wishes` uses `!!QUEST_ID2420_TEXT1` and `!!QUEST_ID2424_TEXT1` with desktop dish names. `outfit_job_defs` uses `Tasks.csv` 12–14 and 224–227. Use `day_job()` for a resident’s assigned job and `day_outfit_job()` for its outfit row. The two street walks use clip 1 in the outfit rigs below. |
 | Outfits on the residents: skins, hats and other parts, moods, portraits and shapes | `src/render/{outfit_art.h,outfit_art.c,actors.c,art.h,sprites.c,town.c,encounters.c,meal.c,hunt.h,hunt.c,net.h,net.c,routines.c,school.c,lighting.c,jellies.c,bubble_ride.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,destination.c,dialogue.c,fields.c,fishing.c,lagoon.c,level.c,outings.c,passport.c,production.c,school.c,tasks.c,tiki_cast.c,title.c,wishes.c,work.c}`, `src/{game.h,platform/loop.c}`, `assets/desktop/rigs/{krabs,spongebob,patrick,squidward}-outfits.rig`, `tools/rigs/{export,model}.py`, `tests/outfit_render_test.c`, `docs/runtime-assets.tsv`, `CMakeLists.txt`. Sources: `Costumes.csv`, the prefabs `SpongeBob_S_{XmasSuit,Cupid,Anchor}`, `Patrick_XmassTree_S` and `Squidward_S_Santa` in `catalog/unity-objects.tsv`, and the true portrait sizes in `data/atlas-data/portraits.json`. | HEX-279, HEX-300 · Each outfit is a row of `looks[]` in `outfit_art.c`. `outfit_art_sync()` reads its files while somebody wears it, and a town without outfits reads none. `resident_dress()` tells what to draw. `resident_box()` stays the body, `resident_shape()` is the box around hat and wings too, and `resident_hit()` tests a point. Show a resident's portrait with `ui_person()`, `ui_figure()` or `resident_picture()`, and an outfit in the wardrobe with `outfit_picture()`. Pajamas, the karate head guard and mitts, the builder's hard hat, Squidward's canoe clothes and film posters go before an outfit. Review with `outfit_render_test --sheets`, `--panels`, `--pictures`, `--film` or `--measure`. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | The critic's inspection of the Krusty Krab, saved part `CRIT` | `src/core/{day.h,day.c,day_parts.c,elapsed.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,actors,rig_mood,routines,mood,encounters,bubble_ride}.c`, `src/ui/{work,activities,cinema}.c`, `tests/{critic,critic_walk}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 48, a quick meal at building 1018. Its hour takes 30 minutes on desktop. The verdicts are his lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`: `!!AUTOQUEST_{HEARTATTACK_GENE_INTRO,7ADAY_GENE_INTRO,FASTFOOD_GENE_OUTRO,7ADAY_GENE_OUTRO}`. `CRIT` holds four LE32 in the order of `CriticVisit`: phase, ticks, done and cooldown. It's written from the first inspection on. This job has its own record, so read `day_job(day,who)` instead of `day->work[who]` wherever any job counts. His spot isn't saved. `spot_cost` in `walk.c` finds it again. | HEX-600 |
