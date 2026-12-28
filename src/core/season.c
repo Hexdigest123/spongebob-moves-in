@@ -356,6 +356,11 @@ static void date_goals(FirstDay *day, int today, bool ending)
     }
 }
 
+void season_resume_date(FirstDay *day, int today)
+{
+    if (season_days_left(day,today) && day->season.placed) date_goals(day,today,false);
+}
+
 // Only during the final rules call. The event may credit its last award,
 // but production, gifts and new assignments must stay closed.
 enum { FINAL_RULES = 2 };

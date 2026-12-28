@@ -744,6 +744,13 @@ static void confirm_lot(Game *g)
             g->restore_lot = restore_lot;
             return;
         }
+        // A date already visited on the board stopped at the unbuilt site.
+        // Resume it only after the layout commits. A different date still
+        // needs a full visit, even if the clock changes back before opening.
+        if (g->season_prop) {
+            if (g->season_panel_date == g->local_date) season_resume_date(&g->day,g->local_date);
+            else g->season_panel_date = 0;
+        }
         g->dirty = true;
     }
     g->tool = BROWSE;

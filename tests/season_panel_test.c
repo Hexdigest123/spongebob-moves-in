@@ -379,6 +379,57 @@ static void first_placement_test(void)
     }
 }
 
+static void placement_retry_test(void)
+{
+    const Vector2 badge = {1226,148}, choice = {640,360}, confirm = {966,630};
+    for (int city = 0; city < 2; ++city) {
+        town(20270618,city);
+        season_live(&game,1,false);
+        press(KEY_ESCAPE);
+        round_calls = visits = option = 0;
+        game.local_date = 20270619;
+        input(goal_button,0,KEY_ENTER,0); // Retire the June 18 control.
+        CHECK(game.panel == SEASON_PANEL && season_can_place(d) && round_calls == 1);
+        click(goal_button);
+        CHECK(game.season_prop);
+        game.pinned = true;
+        game.preview = (Object){BUBBLE_STAND,11,21}; // Occupied by the Pineapple.
+        press(KEY_F);
+        CHECK(game.preview_flipped && preview_result(&game) != PLACE_OK);
+        press(KEY_ENTER);
+        CHECK(game.tool == PLACE && !d->season.placed && !d->season.goal);
+        press(KEY_ESCAPE);
+        CHECK(game.panel == SEASON_PANEL && !game.season_prop && season_can_place(d));
+        click(goal_button);
+        CHECK(game.season_prop && !game.preview_flipped);
+        click(cell_screen(game.camera,19,21.5f));
+        CHECK(game.pinned && hit(confirm).type == ACT_CONFIRM);
+        input(confirm,1,0,0);
+        editor_cancel_pointer(&game);
+        input(confirm,2,0,0);
+        CHECK(!d->season.placed && round_calls == 1 && !visits);
+        click(confirm);
+        CHECK(d->season.placed && game.tool == BROWSE && !game.pressed);
+        click(badge);
+        CHECK(d->season.goal == 2 && season_untold(d) && round_calls == 1);
+        click(menu_button);
+        click(choice);
+        CHECK(option == 42 && !visits && round_calls == 1);
+        press(KEY_ESCAPE);
+        press(KEY_ESCAPE);
+
+        // Moving the same building is not another initial placement.
+        int site = season_index(d,&game.town);
+        story_action(&game,(Action){ACT_MOVE,site});
+        CHECK(game.moving == site && !game.season_prop);
+        click(cell_screen(game.camera,20,21.5f));
+        press(KEY_KP_ENTER);
+        CHECK(d->season.x == 20 && game.tool == BROWSE && day_valid(d));
+        click(badge);
+        CHECK(game.panel == SEASON_PANEL && round_calls == 1 && !visits && season_untold(d));
+    }
+}
+
 static void rewards_test(void)
 {
     february(true,true);
@@ -512,7 +563,7 @@ static void conversation_test(void)
 static void games_test(void)
 {
     town(20270618,false);
-    visits = 0;
+    visits = option = 0;
     game.winter = (Winter){.due=1,.visitor=true,.snow=true,.flight=1};
     season_live(&game,3,true);
     CHECK(!game.winter.visitor && !game.winter.snow && !game.winter.flight && !game.winter.due && visits == 3);
@@ -975,6 +1026,7 @@ int main(int argc, char **argv)
     roster_test();
     stale_test();
     first_placement_test();
+    placement_retry_test();
     rewards_test();
     ordered_test();
     conversation_test();
