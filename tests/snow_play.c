@@ -528,6 +528,81 @@ static void competition(const FirstDay *stages)
     CHECK(day->kitchen.coins == coins+65+50 && !snow_hand(day,SQUIDWARD));
 }
 
+// Find the bottom of the red door in the actual front elevation. A comparison
+// with building_door alone would also pass for a missing door at the lot origin.
+static Vector2 bakery_sill(void)
+{
+    Image front = art.masks[BAKERY];
+    CHECK(front.width == 450 && front.height == 480);
+    int left = front.width, right = 0;
+    for (int x = 270; x < 330; ++x) {
+        Color c = GetImageColor(front,x,416);
+        if (c.a > 200 && c.r > 160 && c.g < 80 && c.b < 80) {
+            if (x < left) left = x;
+            right = x;
+        }
+    }
+    CHECK(right-left > 25);
+    int x = (left+right)/2;
+    for (int y = 416; y < front.height; ++y) {
+        Color c = GetImageColor(front,x,y);
+        if (c.r < 160) return (Vector2){x,y};
+    }
+    CHECK(false);
+    return (Vector2){0};
+}
+
+static void check_bakery_feet(int facing, Vector2 sill, int progress)
+{
+    const Walker *w = &game.walkers[PATRICK];
+    int index = day_lot_index(day,BAKERY_LOT);
+    Rectangle box = object_box(&game,&art,game.town.objects[index],facing);
+    Vector2 mark = cell_screen(game.camera,w->cell.x,w->cell.y);
+    Vector2 feet = cell_screen(game.camera,w->position.x,w->position.y);
+    float x = box.x+box.width*(facing ? 450-sill.x : sill.x)/450;
+    float y = box.y+box.height*sill.y/480;
+    float t = (float)progress/DOOR_TICKS;
+    CHECK(fabsf(feet.x-(mark.x+t*(x-mark.x))) < 1);
+    CHECK(fabsf(feet.y-(mark.y+t*(y-mark.y))) < 1);
+}
+
+static void bakery_visit(FirstDay initial)
+{
+    season_told(&initial);
+    Vector2 sill = bakery_sill();
+    for (int facing = 0; facing < 2; ++facing) {
+        start_town(initial);
+        int index = day_lot_index(day,BAKERY_LOT);
+        Cell c = day->lots[BAKERY_LOT];
+        CHECK(day_move_facing(day,&game.town,index,c,facing) && story_layout_changed(&game,BAKERY));
+        game.camera = (TownCamera){project(c.x+1,c.y+1),ZOOM_MAX};
+        CHECK(snow_goal(day)->quest == 3826);
+        send(0);
+        const Walker *w = &game.walkers[PATRICK];
+        live(SNOW_TRAVEL-DOOR_TICKS);
+        for (int i = 1; i <= DOOR_TICKS; ++i) {
+            live(1);
+            CHECK(w->phase == ENTER_HOUSE && w->doorway == i);
+            check_bakery_feet(facing,sill,i);
+        }
+        CHECK(w->snow.inside && !resident_available(&game,PATRICK));
+        CHECK(snow_hand(day,PATRICK)->ticks == 360*SIM_HZ);
+        save_and_reload();
+        check_bakery_feet(facing,sill,DOOR_TICKS);
+        season_run(day,360*SIM_HZ);
+        CHECK(snow_hand(day,PATRICK)->travel == SNOW_TRAVEL);
+        for (int i = 1; i < DOOR_TICKS; ++i) {
+            live(1);
+            CHECK(w->phase == EXIT_HOUSE && w->doorway == i);
+            check_bakery_feet(facing,sill,DOOR_TICKS-i);
+        }
+        live(SNOW_TRAVEL-DOOR_TICKS);
+        CHECK(snow_hand(day,PATRICK)->travel == 1 && !snow_claim(day,PATRICK,NULL));
+        live(1);
+        CHECK(snow_claim(day,PATRICK,NULL) && !snow_claim(day,PATRICK,NULL));
+    }
+}
+
 static void stored_visits(const FirstDay *stages)
 {
     FirstDay initial = stages[16];
@@ -653,6 +728,7 @@ int snow_play(const FirstDay *stages, const char *folder, bool clip)
     through_story(stages);
     if (!film) {
         airborne_clicks(stages[10]);
+        bakery_visit(stages[12]);
         competition(stages);
         stored_visits(stages);
         introductions(stages);

@@ -824,6 +824,7 @@ static Vector2 door_offset(int kind)
     // Doors face the front of the projected sprite, not its back corner.
     switch (kind) {
     case KRUSTY_KRAB: return threshold(kind,682,546,451,434);
+    case BAKERY: return threshold(kind,450,480,299,428); // Sill of the red door.
     case GYM: return threshold(kind,566,462,392,396);
     case PUFF_HOME: return threshold(kind,450,416,214,295); // Under the striped awning.
     case CINEMA: return threshold(kind,450,484,310,394);
