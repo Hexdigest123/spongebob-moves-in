@@ -6,6 +6,7 @@
 #include <string.h>
 
 typedef struct { int left, top, right, bottom, facing; bool front; } Bounds;
+static const Cell steps[] = {{-1,0},{0,1},{1,0},{0,-1}};
 
 static bool live_streets(const City *city)
 {
@@ -259,7 +260,6 @@ static inline void enqueue(Search *s, size_t pos, size_t index, Cell c,
 static bool search(Search *s, const City *city, Cell start, Bounds house,
                    SearchMode mode, size_t *goal)
 {
-    static const Cell steps[] = {{-1,0},{0,1},{1,0},{0,-1}};
     Bounds edge = house;
     if (house.facing == 2) edge.right = edge.left;
     if (house.facing == 3) edge.bottom = edge.top;
@@ -465,4 +465,104 @@ void city_route_free(CityRoute *route)
     if (!route) return;
     free(route->hops);
     *route = (CityRoute){0};
+}
+
+// Flood from all landings at once. The sparse stop index doubles as a FIFO;
+// each stop's parent names the landing that discovered it. When fronts meet,
+// the earliest choice represents the combined area, including its whole queue.
+typedef struct {
+    size_t first, size, pending;
+    bool door;
+} Area;
+
+static size_t representative(Area *areas, size_t i)
+{
+    while (areas[i].first != i) {
+        areas[i].first = areas[areas[i].first].first;
+        i = areas[i].first;
+    }
+    return i;
+}
+
+static size_t join_areas(Area *areas, size_t a, size_t b)
+{
+    size_t first = a < b ? a : b, other = a < b ? b : a;
+    areas[other].first = first;
+    areas[first].size += areas[other].size;
+    areas[first].pending += areas[other].pending;
+    areas[first].door |= areas[other].door;
+    return first;
+}
+
+static bool better_area(Area a, Area b)
+{
+    if (a.size != b.size) return a.size > b.size;
+    if (a.door != b.door) return a.door;
+    return a.first < b.first;
+}
+
+static bool discover(Search *s, Cell c, size_t pos, size_t from)
+{
+    if (s->count == s->capacity) {
+        if (!grow(s)) return false;
+        pos = bucket(s,c);
+    }
+    s->stops[s->count] = (Stop){.cell=c,.parent=from};
+    s->lookup[pos] = ++s->count;
+    return true;
+}
+
+static size_t landing_search(Search *s, Area *areas, const City *city, CityId home,
+                             const Cell *choices, size_t count)
+{
+    Bounds house;
+    bool has_home = destination(city,home,&house);
+    if (!grow(s)) return 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!discover(s,choices[i],bucket(s,choices[i]),i)) return 0;
+        areas[i] = (Area){.first=i,.size=1,.pending=1};
+    }
+    size_t active = count, best = count;
+    for (size_t i = 0; i < s->count; ++i) {
+        size_t a = representative(areas,s->stops[i].parent);
+        // Only one front left, already larger than every finished pocket.
+        // This also ends an ordinary departure as soon as all choices meet.
+        if (active == 1 && (best == count || areas[a].size > areas[best].size)) return a;
+        Cell c = s->stops[i].cell;
+        if (has_home && adjacent(c,house) && entrance_side(c,house)) areas[a].door = true;
+        for (int k = 0; k < 4; ++k) {
+            int64_t x = (int64_t)c.x+steps[k].x, y = (int64_t)c.y+steps[k].y;
+            if (x < INT_MIN || x > INT_MAX || y < INT_MIN || y > INT_MAX) continue;
+            Cell n = {(int)x,(int)y};
+            size_t pos = bucket(s,n), index = s->lookup[pos];
+            if (!index) {
+                if (!city_route_step(city,n,&s->steps)) continue;
+                if (!discover(s,n,pos,a)) return 0;
+                ++areas[a].size;
+                ++areas[a].pending;
+                continue;
+            }
+            size_t b = representative(areas,s->stops[index-1].parent);
+            if (a == b) continue;
+            a = join_areas(areas,a,b);
+            --active;
+        }
+        if (--areas[a].pending) continue;
+        --active;
+        if (best == count || better_area(areas[a],areas[best])) best = a;
+    }
+    return best;
+}
+
+size_t city_route_landing(const City *city, CityId home, const Cell *choices, size_t count)
+{
+    if (!city || !choices || count < 2) return 0;
+    Area *areas = calloc(count,sizeof *areas);
+    if (!areas) return 0;
+    Search s = {0};
+    size_t best = landing_search(&s,areas,city,home,choices,count);
+    free(s.lookup);
+    free(s.stops);
+    free(areas);
+    return best;
 }

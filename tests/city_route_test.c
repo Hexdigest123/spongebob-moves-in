@@ -554,6 +554,38 @@ static void counter_streets(void)
     city_free(city);
 }
 
+// Two equally long streets reach separate parts of the same restaurant edge.
+// Only the distant end differs, well beyond a walker's local window.
+static void landing_areas(void)
+{
+    City *city = new_city(11);
+    enum { BLOCKS = 23, WEST = -BLOCKS*DAY_EDGE };
+    for (int x = 0; x >= -BLOCKS; --x) buy(city,x,1,NULL);
+    for (int y = 9; y <= 17; ++y) place(city,BENCH,0,y,0);
+    CityId home = place(city,KRUSTY_KRAB,-7,11,2);
+    for (int x = WEST; x < 0; ++x)
+        if (!city_at(city,(Cell){x,13})) place(city,BENCH,x,13,0);
+    // Both sides have two entrances. Several choices share the south side.
+    Cell choices[] = {{-2,12},{-2,14},{-9,15},{-3,14}};
+    CHECK(city_route_landing(city,home,choices,4) == 0);
+    CityId far = place(city,BENCH,WEST,9,0);
+    CHECK(city_route_landing(city,home,choices,4) == 1);
+    CHECK(city_remove(city,far));
+
+    // Only the south still has an entrance. Give the north one more cell,
+    // then equalize the two areas and check the door and local tie breakers.
+    for (int y = 11; y <= 12; ++y) place(city,BENCH,-8,y,0);
+    for (int x = WEST; x < WEST+3; ++x) place(city,BENCH,x,17,0);
+    CHECK(city_route_landing(city,home,choices,4) == 0);
+    CHECK(city_remove(city,city_at(city,(Cell){WEST,17})));
+    CHECK(city_route_landing(city,home,choices,4) == 1);
+    CHECK(city_route_landing(city,0,choices,4) == 0);
+    // Rejoin the two sides at the far end. The first choice wins again.
+    CHECK(city_remove(city,city_at(city,(Cell){WEST,13})));
+    CHECK(city_route_landing(city,home,choices,4) == 0);
+    city_free(city);
+}
+
 static void long_route(void)
 {
     City *city = new_city(11);
@@ -628,6 +660,7 @@ int main(void)
     obstacles();
     parcel_collisions();
     counter_streets();
+    landing_areas();
     long_route();
     return 0;
 }

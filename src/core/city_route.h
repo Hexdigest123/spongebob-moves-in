@@ -45,4 +45,9 @@ CityRoute city_route_candidate(const City *city, Cell start, CityId building,
 CityRoute city_route_cell(const City *city, Cell start, Cell goal);
 void city_route_free(CityRoute *route);
 
+// Index of the landing with the most reachable cells, then access to home,
+// then the earliest in the caller's preference order. Supply distinct,
+// walkable choices. On allocation failure keep the first choice.
+size_t city_route_landing(const City *city, CityId home, const Cell *choices, size_t count);
+
 #endif
