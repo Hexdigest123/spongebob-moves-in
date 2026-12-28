@@ -1033,7 +1033,15 @@ static bool home_format(uint8_t version)
            (version >= 'a' && version <= LAST_CITY_VERSION);
 }
 
-static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
+// A rejected embedded Story may still need the exact City layout for a
+// newer-version diagnosis. Keep it until the outer checksum is verified.
+enum { DIAGNOSTIC_LIMIT = 1 << 24 };
+typedef struct {
+    DayLayout layout;
+    bool ready, use_layout, cleared;
+} StoryContext;
+
+static City *read_city(FILE *file, uint64_t legacy_seed, bool live, StoryContext *context)
 {
     Stream s = {file, fnv_basis};
     uint8_t header[HEADER_SIZE], data[DAY_SAVE_BYTES];
@@ -1057,8 +1065,12 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (!read_bytes(&s, header + 4, sizeof header - 4)) return NULL;
     uint32_t size = get32(header + STORY_SIZE);
     uint64_t extra = live ? get64(header+PARCELS) : 0;
-    if (extra > INT_MAX-12 || (bbc3 && !extra) || size > sizeof data ||
-        !read_bytes(&s, data, size)) return NULL;
+    if (extra > INT_MAX-12 || (bbc3 && !extra)) return NULL;
+    if (size > sizeof data) {
+        // Never load oversized images. A future wrapper can exceed our
+        // budget; its layout still follows the embedded bytes.
+        if (!context || size > DIAGNOSTIC_LIMIT || fseek(file, size, SEEK_CUR)) return NULL;
+    } else if (!read_bytes(&s, data, size)) return NULL;
     DayLayout layout = {0};
     int column = 0;
     bool signed_save = bbc3 || (has_homes && extra);
@@ -1103,10 +1115,13 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     if (live && !read_bytes(&s,fields,4)) return NULL;
     uint32_t mask = get32(fields);
     bool use_layout = signed_save || layout.city_plots || layout.orchard_count || layout.city_pots;
-    if ((!extra && mask) || mask >> (CLEAR_JOB_COUNT+1) ||
-        !day_decode_city(&story,data,size,(int)extra,(mask&1) != 0,
-                         use_layout ? &layout : NULL) ||
-        (homes && day_housing_status(&story) != HOUSING_READY)) return NULL;
+    if ((!extra && mask) || mask >> (CLEAR_JOB_COUNT+1)) return NULL;
+    if (size > sizeof data || !day_decode_city(&story,data,size,(int)extra,(mask&1) != 0,
+                                                use_layout ? &layout : NULL)) {
+        if (context) *context = (StoryContext){layout, true, use_layout, (mask&1) != 0};
+        return NULL;
+    }
+    if (homes && day_housing_status(&story) != HOUSING_READY) return NULL;
     for (int i = 0; i < CLEAR_JOB_COUNT; ++i) {
         if (!(mask & (2u << i))) continue;
         if (story.clearing[i].kind || !read_bytes(&s,fields,sizeof fields)) return NULL;
@@ -1128,37 +1143,40 @@ static City *read_city(FILE *file, uint64_t legacy_seed, bool live)
     return city;
 }
 
-static bool newer_city(const uint8_t *data, size_t size)
+static bool newer_city(const uint8_t *data, size_t size, const StoryContext *context)
 {
     if (size < HEADER_SIZE + 4 || !day_intact(data,size)) return false;
     if (data[3] > LAST_CITY_VERSION) return data[3] <= 'z';
-    if (data[3] != '2' && data[3] != '3' && !home_format(data[3])) return false;
+    if (!context->ready || (data[3] != '2' && data[3] != '3' && !home_format(data[3]))) return false;
     // The Story inside can be newer than the City format around it.
     size_t image = get32(data+STORY_SIZE);
-    return image <= size-HEADER_SIZE-4 && day_newer(data+HEADER_SIZE,image);
+    return image <= size-HEADER_SIZE-4 &&
+           day_newer_city(data+HEADER_SIZE,image,(int)get64(data+PARCELS),context->cleared,
+                          context->use_layout ? &context->layout : NULL);
 }
 
 // Inspect the same open file only after decoding fails. Larger future files
 // may exceed this build's fixed buffers; bound the extra work on bad input.
-static bool newer_slot(FILE *file)
+static bool newer_slot(FILE *file, const StoryContext *context)
 {
-    enum { LARGEST = 1 << 24 };
     if (ferror(file) || fseek(file,0,SEEK_END)) return false;
     long length = ftell(file);
-    if (length < 4 || length > LARGEST || fseek(file,0,SEEK_SET)) return false;
+    if (length < 4 || length > DIAGNOSTIC_LIMIT || fseek(file,0,SEEK_SET)) return false;
     size_t size = (size_t)length;
     uint8_t *data = malloc(size);
     bool newer = data && fread(data,1,size,file) == size && fgetc(file) == EOF && !ferror(file) &&
-                 (!memcmp(data,"BBC",3) ? newer_city(data,size) : day_newer(data,size));
+                 (!memcmp(data,"BBC",3) ? newer_city(data,size,context) : day_newer(data,size));
     free(data);
     return newer;
 }
 
 static City *read_and_close(FILE *file, uint64_t legacy_seed, bool live, bool *newer)
 {
-    City *city = read_city(file, legacy_seed, live);
+    StoryContext context;
+    context.ready = false;
+    City *city = read_city(file, legacy_seed, live, newer ? &context : NULL);
     bool ok = city && fgetc(file) == EOF && !ferror(file);
-    bool later = newer && !city && newer_slot(file);
+    bool later = newer && !city && newer_slot(file,&context);
     int closed = fclose(file);
     if (newer) *newer = later && !closed;
     if (closed || !ok) {

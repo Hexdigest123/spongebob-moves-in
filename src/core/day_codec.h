@@ -54,6 +54,8 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
 // Whether a later build wrote these bytes: a later format letter or a part we
 // don't know, under a valid checksum. Ask only when day_decode has refused them.
 bool day_newer(const uint8_t *data, size_t size);
+bool day_newer_city(const uint8_t *data, size_t size, int outer_parcels,
+                    bool outer_cleared, const DayLayout *layout);
 bool day_intact(const uint8_t *data, size_t size); // The checksum at the end holds.
 
 // Only an open failure for a missing file permits a new slot. Unsupported

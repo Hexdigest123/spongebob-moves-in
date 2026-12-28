@@ -399,6 +399,12 @@ static bool later_image(const uint8_t *data)
 
 bool day_newer(const uint8_t *data, size_t size)
 {
+    return day_newer_city(data, size, 0, false, NULL);
+}
+
+bool day_newer_city(const uint8_t *data, size_t size, int outer_parcels,
+                    bool outer_cleared, const DayLayout *layout)
+{
     // Only extrapolate the two established version sequences. An arbitrary
     // magic that sorts after BBEF isn't evidence of a newer save.
     if (size < IMAGE_AT + 4 + 4 || !day_intact(data, size)) return false;
@@ -410,8 +416,12 @@ bool day_newer(const uint8_t *data, size_t size)
     if (image < 4 || image > end - IMAGE_AT - 4) return false;
     const uint8_t *base = data + IMAGE_AT;
     bool later = later_image(base);
-    if (later ? !day_intact(base, image) : !day_image_version(base, image)) return false;
+    // Known parts can depend on the restored town (e.g. the winter checkpoint
+    // must lead saved_at). Only a genuinely later image lacks that context.
     FirstDay scratch = {0};
+    if (later ? !day_intact(base, image) :
+        !day_decode_image(&scratch, base, image, outer_parcels, outer_cleared, layout)) return false;
     bool unknown = false;
-    return read_parts(&scratch, data, IMAGE_AT + image + 4, end, &unknown) && (later || unknown);
+    if (!read_parts(&scratch, data, IMAGE_AT + image + 4, end, &unknown)) return false;
+    return later || (unknown && day_valid(&scratch));
 }

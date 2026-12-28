@@ -1576,6 +1576,12 @@ to `STORY_PARTS` in `src/core/day_parts.c`. The same rows bound each writer
 and the compile-time sum. Check room before writing; return `SIZE_MAX` on
 failure and zero only for an absent part. `tests/save_capacity_test.c`
 checks both sides of the limit through the Story, City and slot APIs.
+The five current rows reserve 8,040 bytes with framing. A larger wrapper
+can identify a later writer but can never be loaded by exceeding the limit.
+For a known inner image, `day_newer_city` restores that image with the same
+parcel, seam and grower information as loading. It checks all known parts
+and `day_valid` before reporting an unfamiliar tag. A damaged known part
+keeps the normal unreadable-file retry path; neither case frees the slot.
 `OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
 the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
 his work slot, because the fixed image refuses him indoors.
@@ -1624,10 +1630,10 @@ with the shooter still unused. Goal 11 needs 60, goal 17 at least 102
 after five story jobs, and a finished track at least 1,080. Repeat jobs
 and launches can take the counter to 10,000 even while the story waits
 for Squidward. These are minimums, not spending thresholds.
-`tests/save_recovery_test.c` uses test-only prize kinds to exercise
-the first four parts in Story and City: an appended unknown part, a damaged prize
-count, retry after restoring the file, and a single tuxedo payout after
-time away.
+`tests/save_recovery_test.c` exercises the first four parts with test-only
+decorations and all five with winter gifts. It compares an appended unknown
+part with a damaged prize count or checkpoint in Story, BBC2 and signed
+BBC3, then checks retry and a single tuxedo payout after time away.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the

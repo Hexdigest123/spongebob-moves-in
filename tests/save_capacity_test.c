@@ -22,7 +22,9 @@ static size_t write_padding(const FirstDay *day, uint8_t *p, size_t room)
 
 static bool read_padding(FirstDay *day, const uint8_t *p, size_t n)
 {
-    CHECK(day && n);
+    // Both loading and diagnosing a later wrapper must start from the real
+    // BBEF image. An empty scratch town would lose this conversation.
+    CHECK(day && day->newcomer_line[0] == LINES_DONE && n);
     for (size_t i = 0; i < n; ++i) if (p[i]) return false;
     return true;
 }
@@ -38,6 +40,8 @@ static const char file[] = "save-capacity-test.town";
 static void check_writers(void)
 {
     static const DayPart real[] = { STORY_PARTS(PART_ROW) };
+    CHECK(DAY_PART_BYTES == 16384 && DAY_SAVE_BYTES == 23299);
+    CHECK(16 STORY_PARTS(PART_BYTES) == 8040);
     FirstDay d = {0};
     d.outfits = 1;
     d.tuxedo.phase = WORK_READY;
@@ -95,6 +99,22 @@ static void too_big(size_t n, size_t at)
     CHECK(!city_load(&city,file,7) && !city_slot_load(&city,file,7) && !city);
     CHECK(city_slot_inspect(&back,file,&revision) == STORY_UNREADABLE && !revision);
     CHECK(!memcmp(&keep,&back,sizeof back) && !day_save_slot(&day,file,false));
+    CHECK(fetch() == n+1 && !memcmp(data,copy,n+1));
+
+    // Same oversized envelope, now a full *valid* TEST followed by a
+    // genuinely later record. Neither version is loadable or replaceable.
+    put32(story+DAY_IMAGE_BYTES+8,2);
+    put32(story+DAY_IMAGE_BYTES+16,PAD-8);
+    memcpy(story+size-13,"NEXT\1\0\0\0x",9);
+    put32(story+size-4,checksum(story,size-4));
+    if (at) put32(data+n-3,checksum(data,n-3));
+    f = fopen(file,"wb");
+    CHECK(f && fwrite(data,1,n+1,f) == n+1 && !fclose(f));
+    memcpy(copy,data,n+1);
+    bool newer = false;
+    CHECK(city_slot_preview(&back,file,&revision,&newer) == STORY_UNREADABLE && !revision);
+    CHECK(newer == (!at || !memcmp(data,"BBC2",4))); // BBC1 isn't a live slot.
+    CHECK(!city_slot_load(&city,file,7) && !city && !day_save_slot(&day,file,false));
     CHECK(fetch() == n+1 && !memcmp(data,copy,n+1));
 }
 
