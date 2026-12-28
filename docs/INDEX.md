@@ -1556,6 +1556,9 @@ in this order, with a full prize list, and checks both job clocks at 20×.
 `CARN` follows `SEAS` only when at least one of its three LE32 words is nonzero:
 the last event held in each alternating pair, the rides won and still to build
 (both bitsets), and the real ticks before gifts pay event currency again.
+Every ride bit needs a reward on an enabled track. A ride won in another
+event survives winter. Winter alone offers no rides, so `tests/season_test.c`
+checks that masks 1, 2 and 3 cannot load or be overwritten.
 For an alternating event its own bit must match the placement goal even
 after removal. An event without a building records its turn when it starts.
 
@@ -1582,6 +1585,14 @@ progress for saving even if neither the wallet nor storage changes.
 Use `season_earn(day,count)` for positive earnings up to `SEASON_TOP`. With
 `load_limit = 0` a building can host `AT_EVENT` jobs without loading currency
 or paying rent.
+
+`tests/season_definition_test.c` checks the single-ride case and the rules
+for writing a table. A saved job identifies its task, so use distinct task
+indexes on opposite sides of `GOAL_DATE` or a placement where a date jump
+can stop. Reuse within an undated sequence is fine (winter's two cheers).
+An overtaken assignment 96 still pays task index 95 at debt key 159, with
+no payment for the later scene. Put launch pay in `load_reward` only:
+`GOAL_LAUNCH` has no saved state for a blocked second payout.
 
 `tests/season_walk_test.c` checks the three indoor job destinations: home,
 another lot and the event site. `src/render/walk.{h,c}` keeps the alternate

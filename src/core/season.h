@@ -36,7 +36,7 @@ typedef enum {
     GOAL_TREATS,    // Pick up that many treats
     GOAL_WOOD,      // Pick up that much driftwood
     GOAL_PLACE,     // The building stands
-    GOAL_LAUNCH,    // Its first launch
+    GOAL_LAUNCH,    // Its first launch. Pay through load_reward only.
     GOAL_TOTAL,     // That much currency
     GOAL_PRIZE,     // A decoration from the track stands in town. If it was reached, the goal hands it over.
     GOAL_DATE       // On this date skip unfinished goals through this one, stopping for GOAL_PLACE.
@@ -48,7 +48,7 @@ typedef struct {
     const char *name;
     SeasonGoalType type;
     int amount;
-    int tasks[GOAL_JOBS]; // Task + 1
+    int tasks[GOAL_JOBS]; // Task + 1. Use distinct indexes across a date jump.
     int outfit;           // Outfit + 1, earned when the goal is done
     Payout reward;
     int prize;            // For GOAL_PRIZE: the decoration's place on the track + 1
