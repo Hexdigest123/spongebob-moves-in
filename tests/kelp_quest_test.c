@@ -1,7 +1,9 @@
 #include "editor.h"
+#include "ui/widgets.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
@@ -99,6 +101,32 @@ static void serve(bool shake)
     CHECK(day_deliver(d,DAVE,w.served,NULL));
 }
 
+static void timing_hint(void)
+{
+    FirstDay before = game.day;
+    FirstDay *d = &game.day;
+    d->wishes[DAVE].food = SALAD;
+    d->wishes[DAVE].wait = 0;
+    d->shake_window[DAVE] = 318*SIM_HZ+1;
+    CHECK(strstr(ui_tasting_hint(&game),"Serve his Salad"));
+    --d->shake_window[DAVE];
+    CHECK(strstr(ui_tasting_hint(&game),"5:18") && strstr(ui_tasting_hint(&game),"20x"));
+    d->shake_window[DAVE] = 212*SIM_HZ;
+    CHECK(strstr(ui_tasting_hint(&game),"retry"));
+    game.fast = true;
+    CHECK(strstr(ui_tasting_hint(&game),"Serve his Salad"));
+    d->shake_window[DAVE] = 477;
+    CHECK(strstr(ui_tasting_hint(&game),"0:16") && strstr(ui_tasting_hint(&game),"retry"));
+    game.fast = false;
+    CHECK(!strstr(ui_tasting_hint(&game),"20x"));
+    d->wishes[DAVE].food = KELP_SHAKE;
+    d->wishes[DAVE].wait = d->shake_window[DAVE] = 7290;
+    CHECK(strstr(ui_tasting_hint(&game),"4:03") && strstr(ui_tasting_hint(&game),"retry"));
+    day_advance(d,7290,false);
+    CHECK(strstr(ui_tasting_hint(&game),"new pair") && !d->kelp_furry);
+    game.day = before;
+}
+
 int main(void)
 {
     setup();
@@ -153,6 +181,7 @@ int main(void)
     serve(true);
     reload();
     CHECK(d->shake_window[DAVE] == SHAKE_WINDOW);
+    timing_hint();
     serve(false);
     serve(true);
     CHECK(d->kelp_furry && d->fur_ticks[DAVE] == FUR_TICKS);

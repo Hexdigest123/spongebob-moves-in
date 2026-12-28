@@ -988,6 +988,39 @@ static void kelp_shop(Ui *ui)
         hint,d->shakes_made >= 2,label,target);
 }
 
+const char *ui_tasting_hint(const Game *g)
+{
+    const FirstDay *d = &g->day;
+    if (d->kelp_furry) {
+        int served = d->shakes_served;
+        for (size_t i = 0; i < city_home_count(g->city); ++i)
+            served += city_home(g->city,i)->wish.shakes;
+        return TextFormat("Town shakes served: %d. Fur lasts 90 active seconds.",served);
+    }
+
+    Wish wish = d->wishes[DAVE];
+    int window = d->shake_window[DAVE];
+    int wait = ui_job_eta(g,wish.wait);
+    if (!window && d->shakes_served)
+        return wait ? TextFormat("Full for %s. Next shake starts a new pair.",ui_countdown(wait)) :
+                      "Time's up. Dave's next shake starts a new pair.";
+
+    // A missed offer can leave only a fallback meal. Count its longest
+    // possible wait separately from any fullness Dave already has.
+    int meal = wish.food == KELP_SHAKE ? 0 : meal_fullness(wish.food)+3*SIM_HZ;
+    int next = ui_job_eta(g,meal);
+    if (window && wait+next >= window) {
+        const char *tip = !g->fast && (wish.wait+19)/20+(meal+19)/20 < window ?
+                          "Switch to 20x or retry." : "You may need to retry.";
+        if (wait) return TextFormat("Dave is full for %s. %s",ui_countdown(wait),tip);
+        return TextFormat("%s fills Dave for up to %s. %s",recipes[wish.food].name,ui_countdown(next),tip);
+    }
+    if (wait) return TextFormat("Dave is full for %s. Next: %s.",ui_countdown(wait),recipes[wish.food].name);
+    if (wish.food == KELP_SHAKE) return "Drag a Kelp Shake from the Wishes tray onto Dave.";
+    if (window) return TextFormat("Serve his %s between shakes. Keep a shake in stock!",recipes[wish.food].name);
+    return "Keep shakes in stock. Serve one normal meal between them.";
+}
+
 static void kelp_panel(Ui *ui)
 {
     const FirstDay *d = &ui->game->day;
@@ -1010,22 +1043,12 @@ static void kelp_panel(Ui *ui)
         d->kelp_harvests > 0,"Find Seed Shop",(Action){ACT_FIND,SEED_SHOP});
     kelp_shop(ui);
     int window = d->shake_window[DAVE];
-    Wish wish = d->wishes[DAVE];
     const char *title = d->kelp_recovered ? "Dave recovered!" :
                         d->kelp_furry ? TextFormat("Green fur! Recovery in %s",ui_countdown(d->fur_ticks[DAVE])) :
                         window ? TextFormat("Dave: 1/2 shakes   %s left",ui_countdown(window)) :
                         "Dave: 2 shakes within 20 active minutes";
-    int served = d->shakes_served;
-    if (d->kelp_furry)
-        for (size_t i = 0; i < city_home_count(ui->game->city); ++i)
-            served += city_home(ui->game->city,i)->wish.shakes;
-    const char *hint = d->kelp_furry ? TextFormat("Town shakes served: %d. Fur lasts 90 active seconds.",served) :
-                       wish.wait ? TextFormat("Dave is full for %s. Next: %s.",
-                           ui_countdown(ui_job_eta(ui->game,wish.wait)),recipes[wish.food].name) :
-                       wish.food == KELP_SHAKE ? "Drag a Kelp Shake from the Wishes tray onto Dave." :
-                       window ? TextFormat("Serve his %s between shakes. Keep a shake in stock!",recipes[wish.food].name) :
-                       "Keep shakes in stock. Serve one normal meal between them.";
-    row(ui,3,ui->art->people[DAVE],title,hint,d->kelp_recovered,"Find Dave",(Action){ACT_RESIDENT,DAVE});
+    row(ui,3,ui->art->people[DAVE],title,ui_tasting_hint(ui->game),d->kelp_recovered,
+        "Find Dave",(Action){ACT_RESIDENT,DAVE});
     if (day_kelp_ready(d)) {
         bool room = day_can_credit(d,kelp_gift);
         ui_bar_button(ui,UI_GREEN,(Rectangle){883,612,232,44},room ? "Claim gift" : "Balance full",
