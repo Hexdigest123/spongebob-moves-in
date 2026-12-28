@@ -99,6 +99,7 @@ static void check(int ticks)
     }
     CHECK(line <= JENKINS_QUEUE);
     if (line > seen.most) seen.most = line;
+    if (jenkins->phase && game.winter.visitor) outside(game.winter.position); // Including the fade.
     if (driving()) {
         CHECK(!game.encounters.left && jenkins->at < jenkins->length-1.5f);
         for (int i = 0; i < RESIDENT_COUNT; ++i)
@@ -448,6 +449,40 @@ static void empty_street(void)
     }
 }
 
+// Stan can cross the street even when Build holds the walkers. He must
+// reach the same post on the same tick, with a full fade for the boat.
+static void stan_crossing(void)
+{
+    for (int held = 0; held <= 1; ++held) {
+        pave(0,16);
+        game.jenkins = (Jenkins){.phase=JENKINS_DRIVING,.from=tile(0,0),.dir=dir,.length=16,.at=5};
+        if (held) game.panel = BUILD_PANEL;
+        stan_send(&game.winter,(Vector2){5,15},(Vector2){5,19},false);
+        Winter alone = game.winter;
+        int fade = 0;
+        for (int t = 0; t < 180; ++t) {
+            winter_step(&alone);
+            winter_step(&game.winter);
+            jenkins_step(&game);
+            CHECK(!memcmp(&alone,&game.winter,sizeof alone));
+            if (jenkins->phase) outside(game.winter.position);
+            if (jenkins->phase == JENKINS_LEAVING) ++fade;
+            if (held) CHECK(jenkins->at == 5);
+        }
+        CHECK(stan_ready(&game.winter) && fade == 15 && !jenkins->phase);
+    }
+
+    // A layout edit can start a new walk inside an existing fade.
+    pave(0,16);
+    game.jenkins = (Jenkins){.phase=JENKINS_DRIVING,.from=tile(0,0),.dir=dir,.length=16,.at=5};
+    jenkins_layout_changed(&game);
+    CHECK(jenkins->phase == JENKINS_LEAVING);
+    stan_send(&game.winter,(Vector2){5,17},(Vector2){8,17},false);
+    winter_step(&game.winter);
+    jenkins_step(&game);
+    CHECK(!jenkins->phase && jenkins->next >= 5*MINUTE && game.winter.position.x > 5);
+}
+
 /* ---- the real thing -------------------------------------------------------- */
 
 static void place(int kind)
@@ -623,6 +658,66 @@ static void winter_cheer(void)
     CHECK(season_task_claim(&game.day,SPONGEBOB,NULL));
     jenkins_step(&game);
     CHECK(jenkins_figure(&game,SPONGEBOB));
+}
+
+// The lantern forces the alternate post on the westbound road. On the
+// eastbound road Stan stands at the crank. The third post is well clear.
+static void winter_traffic(void)
+{
+    static const struct { Cell site; Vector2 post; int first, direction; } cases[] = {
+        {{16,20},{16.6f,18.9f},9406,-1},
+        {{20,18},{18.9f,18.6f},7935,1},
+        {{19,21},{17.9f,21.6f},11324,-1}
+    };
+    for (int fast = 0; fast <= 1; ++fast) {
+        for (int i = 0; i < 3; ++i) {
+            town(false);
+            FirstDay *d = &game.day;
+            d->kitchen.stock[SALAD] = 1;
+            game.walk_seed = 86;
+            game.fast = d->saved_fast = fast;
+            story_neighbors(&game);
+            if (!i) CHECK(day_build(d,&game.town,(Object){LANTERN,15,20}));
+            game.local_date = 20261220;
+            day_checkpoint(d,1797768000LL*SIM_HZ);
+            season_opened(&game);
+            d->season.goal = 7;
+            season_told(d);
+            Cell c = cases[i].site;
+            CHECK(season_place(d,&game.town,(Object){BOTTLE_SHOOTER,c.x,c.y}));
+            CHECK(story_layout_changed(&game,BOTTLE_SHOOTER));
+            season_told(d);
+            CHECK(season_launch(d,NULL));
+            season_told(d);
+            outfits_step(d);
+            game.outfits_seen = d->outfits;
+            game.message_time = 0;
+            begin();
+            int first = 0, fade = 0;
+            float closest = 100;
+            for (int t = 1; t <= 18000; ++t) {
+                frame(1);
+                check(1);
+                CHECK(game.winter.visitor);
+                if (!jenkins->phase) {
+                    if (first && at_home()) break;
+                    continue;
+                }
+                CHECK(stan_ready(&game.winter) && game.winter.position.x == cases[i].post.x &&
+                      game.winter.position.y == cases[i].post.y);
+                if (!first) {
+                    first = t;
+                    if (!fast) CHECK(t == cases[i].first && jenkins->dir.x == cases[i].direction);
+                }
+                if (jenkins->phase == JENKINS_LEAVING) ++fade;
+                closest = fminf(closest,fabsf(beside(game.winter.position).x));
+            }
+            CHECK(first && fade == 15 && !jenkins->phase && at_home() && day_valid(d));
+            if (i == 2) CHECK(closest < .1f); // Pass a distant post.
+            else if (!fast) CHECK(closest > 1.2f && closest < 2.5f);
+            if (i == 1 && fast) CHECK(first > 11077); // Previously arrived on top of Stan.
+        }
+    }
 }
 
 // The search is due on the first tick of this frame. Reusing the final
@@ -1160,6 +1255,8 @@ int main(void)
     slow_frame();
     winter_clocks();
     winter_cheer();
+    winter_traffic();
+    stan_crossing();
     house_card();
     wish_overlap();
     pick_order();

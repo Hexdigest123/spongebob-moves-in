@@ -928,13 +928,29 @@ static bool crowded(const Game *g)
     return false;
 }
 
-static void drive(Game *g)
+static void drive(Game *g, bool parked)
 {
     Jenkins *j = &g->jenkins;
+    bool yielding = false;
+    if (g->winter.visitor) {
+        // Stan walks even behind Build. In the 15 ticks it takes to fade
+        // he can cover .34 cells and the boat .15. Leave room for both.
+        Vector2 b = beside(j,g->winter.position);
+        yielding = fabsf(b.x) < PAST && fabsf(b.y) < 1;
+        // Moving the shooter can put the start of his new walk right on
+        // a fading hull. Keep a step of margin around the 1.2 by .6 limits.
+        if (fabsf(b.x) < 1.25f && fabsf(b.y) < .65f) {
+            leave(j);
+            finish(j);
+            return;
+        }
+    }
+    if (parked && !yielding) return;
     ++j->ticks;
-    if (j->phase == JENKINS_LEAVING) {
+    if (j->phase == JENKINS_LEAVING || yielding) {
         j->at += j->step;
-        if (j->ticks >= FADE) finish(j);
+        if (on_street(j)) leave(j);
+        else if (j->ticks >= FADE) finish(j);
         return;
     }
     if (j->phase == JENKINS_ARRIVING && j->ticks >= FADE) j->phase = JENKINS_DRIVING;
@@ -977,17 +993,21 @@ static int traffic(const Game *g)
     return count;
 }
 
+static bool near_start(const Jenkins *j, Vector2 position)
+{
+    Vector2 b = beside(j,position);
+    return b.x > -2.5f && b.x < 3.5f && fabsf(b.y) < 1.2f;
+}
+
 static bool vacant(const Game *g)
 {
     const Jenkins *j = &g->jenkins;
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        Vector2 b = beside(j,g->walkers[i].position);
-        if (resident_available(g,i) && b.x > -2.5f && b.x < 3.5f && fabsf(b.y) < 1.2f) return false;
-    }
+    if (g->winter.visitor && near_start(j,g->winter.position)) return false;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (resident_available(g,i) && near_start(j,g->walkers[i].position)) return false;
     for (size_t i = 0; i < city_home_count(g->city); ++i) {
         const CityHome *h = city_home(g->city,i);
-        Vector2 b = beside(j,civilian_position(h));
-        if (outdoors(h) && b.x > -2.5f && b.x < 3.5f && fabsf(b.y) < 1.2f) return false;
+        if (outdoors(h) && near_start(j,civilian_position(h))) return false;
     }
     Vector2 b = beside(j,g->gary.position);
     return !g->gary.visible || b.x < -2.5f || b.x > 4.5f || fabsf(b.y) > 1.2f;
@@ -1106,6 +1126,7 @@ void jenkins_step(Game *g)
     }
     if (held && g->tool == BROWSE) {
         j->step = 0;
+        if (j->phase && g->winter.visitor) drive(g,true);
         for (int i = 0; i < j->count; ++i) swing(&j->figures[i],(Vector2){0});
         return;
     }
@@ -1113,7 +1134,7 @@ void jenkins_step(Game *g)
         if (j->puffs[i].left) --j->puffs[i].left;
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->gait[i].weight <= 0) j->stride[i] = 0;
-    if (j->phase) drive(g);
+    if (j->phase) drive(g,false);
     else if (!j->count) wait_for_him(g);
     else if (++j->ticks > LATE) while (j->count) drop(g,j->count-1);
     for (int i = j->count; i-- > 0;) {
