@@ -1247,7 +1247,11 @@ wait, the meal’s fullness and up to three seconds of delay at 1×. A
 replacement uses the time left at that offer’s expiry, even partway
 through a frame. The second shake must arrive before zero. Only
 `day_advance_meal` spends the active ticks (`src/core/day.c`,
-`tests/tasting_clock_test.c`). The journal shows when Dave will be hungry.
+`tests/tasting_clock_test.c`). The journal compares Dave’s wait and
+the longest possible fullness from his requested meal at the current
+speed with the active time left. If they reach the deadline, it warns
+about a retry and suggests 20x only when that could help. After timeout
+the next shake starts a new pair (`src/ui/tasks.c`, `tests/kelp_quest_test.c`).
 Each shake pays 55 coins and 1 XP plus the usual bonus and
 gives 240 seconds of fullness. Dave grows green fur on the second shake.
 After he recovers, claim the partners’ gift once: 100 coins, 25 XP and 1 jelly.
