@@ -21,10 +21,7 @@
 #include <string.h>
 #include <time.h>
 
-static int64_t utc_ticks(void) {
-  struct timespec now;
-  if (!wall_time(&now))
-    now = (struct timespec){.tv_sec = time(NULL)};
+static int64_t utc_ticks(struct timespec now) {
   if (now.tv_sec <= 0 || now.tv_sec > (INT64_MAX - SIM_HZ) / SIM_HZ)
     return 0;
   return (int64_t)now.tv_sec * SIM_HZ +
@@ -47,22 +44,24 @@ static void catch_up(Game *game, int64_t now) {
 }
 
 // Each local quarter-hour starts with ten minutes of daylight. Read wall
-// time even on the first frame after a load, movie or focus change.
-static void local_clock(Game *g) {
+// time even on the first frame after a load, movie or focus change. The
+// date and checkpoint must come from the same side of local midnight.
+static struct timespec local_clock(Game *g) {
   struct timespec now;
   g->local_date = 0;
   g->sky_ticks = DAYLIGHT_TICKS / 2;
   if (!wall_time(&now))
-    return;
+    now = (struct timespec){.tv_sec = time(NULL)};
   const struct tm *local = localtime(&now.tv_sec);
   if (!local)
-    return;
+    return now;
   g->sky_ticks = sky_phase(local->tm_min, local->tm_sec, now.tv_nsec);
   // Calendar boundaries follow local midnight, including short and long
   // daylight-saving days. Only the sky wraps every fifteen minutes.
   if (local->tm_year >= 70 && local->tm_year <= 8099)
     g->local_date = (local->tm_year + 1900) * 10000 +
                     (local->tm_mon + 1) * 100 + local->tm_mday;
+  return now;
 }
 
 typedef struct {
@@ -181,7 +180,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
       return false;
     }
     // Never replace a save that appeared while choosing a name or watching.
-    day.saved_at = utc_ticks();
+    day.saved_at = utc_ticks(local_clock(game));
     if (FileExists(path) || !day_save_slot(&day, path, true)) {
       choose_town(game, paths);
       editor_message(game, game->saves[number].state == SLOT_SAVED
@@ -226,6 +225,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
   day_town(&game->day, &game->town);
   story_neighbors(game);
   story_camera(&game->camera);
+  int64_t now = utc_ticks(local_clock(game));
   if (created)
     story_talk(game, TALK_INTRO);
   else {
@@ -233,7 +233,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     // Bucket starts its conversation after the queued movie.
     if (game->day.karen_line)
       story_talk(game, TALK_KAREN);
-    catch_up(game, utc_ticks());
+    catch_up(game, now);
     city_wishes_init(game->city);
   }
   game->lesson_start = game->clock.ticks + game->day.school.travel;
@@ -303,6 +303,214 @@ static void draw_frame(const Game *game, const Art *art, Viewport view,
   EndDrawing();
 }
 
+static void live_ticks(Game *g, int ticks, bool waiting, bool *timer_changed) {
+  jelly_step(g, ticks);
+  if (g->mode == STORY && ticks && g->panel == NO_PANEL &&
+      g->tool == BROWSE) {
+    if (g->focus_left > 0 && !g->activity_open)
+      g->focus_left -= (float)ticks / SIM_HZ;
+    if (g->find_left > 0)
+      g->find_left -= (float)ticks / SIM_HZ;
+    if (g->house_highlight > 0)
+      g->house_highlight -= (float)ticks / SIM_HZ;
+  }
+  if (g->mode == STORY && ticks) {
+    g->level_ticks =
+        g->level_ticks > ticks ? g->level_ticks - ticks : 0;
+    if (g->panel == NO_PANEL && g->tool == BROWSE)
+      g->discovery_ticks =
+          g->discovery_ticks > ticks ? g->discovery_ticks - ticks : 0;
+    FirstDay before = g->day;
+    // Walking and visits use active time, independent of production speed.
+    int shore_pause = shore_reaction(g);
+    mood_step(g, ticks);
+    season_live(g, ticks, waiting);
+    animate_steps(g, ticks);
+    if (before.builder && !g->day.builder)
+      editor_message(g, "Patrick needs an open spot beside the site. "
+                        "Construction continues.");
+    if (before.beach.travel == BEACH_APPROACH && !g->day.beach.kind)
+      editor_message(
+          g,
+          "Can't reach Goo Lagoon. Clear a path to the sign and try again.");
+    if (before.outing.ticks && !g->day.outing.kind)
+      editor_message(g, before.outing.kind == MOVIE_NIGHT
+                            ? "Clear a path to the Reef Cinema and try again."
+                            : "Clear a path to Sandy's rocket and try again.");
+    if (before.work[SANDY].phase == WORK_SPAR_GOING &&
+        g->day.work[SANDY].phase == WORK_IDLE)
+      editor_message(
+          g,
+          "No room to spar. Clear a spot by the Treedome and try again.");
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+      if (day_job(&before, i).phase != WORK_GOING ||
+          day_job(&g->day, i).phase != WORK_IDLE)
+        continue;
+      editor_message(
+          g,
+          allowance_member(&before, i) ? "Allowance talk stopped. Clear a path to the Krusty Krab." :
+          contest_member(&before, i) ? "Grill contest stopped. Clear a path to the Krusty Krab." :
+          critic_busy(&before, i) ? "Inspection stopped. Clear a path to the Krusty Krab." :
+          TextFormat("%s couldn't get through. Clear a path and try again.", resident_names[i]));
+      break; // A canceled pair can release both walkers on the same tick.
+    }
+    // The offer has five real minutes, even when hunger and production
+    // run at 20x. A newly hungry resident gets the full interval.
+    unsigned refreshed = day_wish_step(&g->day, ticks);
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+      if (!(refreshed & (1u << i)))
+        continue;
+      g->moods[i].hungry_ticks = 0;
+      if ((g->focus_who == i && g->focus_left > 0 && !showing_gifts(g)) ||
+          (lagoon_tray(g) && meal_target(g, i))) {
+        int food = g->day.wishes[i].food;
+        if (g->drag_food < 0)
+          tray_reveal(g, food);
+        editor_message(g,
+                       TextFormat("Wish expired. %s now wants %s.",
+                                  resident_names[i], recipes[food].name));
+      }
+    }
+    g->dirty |= refreshed != 0;
+    // Use unscaled live time. Never put a new pickup under a placement
+    // preview or a stroke in progress, or count time away from the game.
+    story_finds_step(g, ticks);
+    int production = production_ticks(ticks, g->fast);
+    // Process branches and homes before the clearing and Story clocks
+    // change, so the shared queue sees the same starting deadlines.
+    int restaurant_ready = restaurant_ready_count(g->city);
+    int portions = counter_held(g->city,-1);
+    const Festival *festival = portions ? festival_active(g->city) : NULL;
+    int credited = festival ? festival->count : 0;
+    Payout wallet = {g->day.kitchen.coins,g->day.kitchen.xp,g->day.jelly};
+    bool street_ready = city_street_step(g->city,ticks,g->fast);
+    if (portions && street_ready) {
+      int served = portions-counter_held(g->city,-1);
+      if (served > 0) {
+        g->counter_meals += served;
+        if (festival && festival->count > credited) g->counter_festival = true;
+        g->counter_rewards.coins += g->day.kitchen.coins-wallet.coins;
+        g->counter_rewards.xp += g->day.kitchen.xp-wallet.xp;
+        g->counter_rewards.jelly += g->day.jelly-wallet.jelly;
+      }
+    }
+    if (street_ready)
+      restaurant_queue_openings(g,before.branch_sites);
+    bool ready = day_advance_meal(&g->day, ticks, g->fast, shore_pause);
+    if (g->panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
+        g->day.work[PEARL].phase == WORK_READY) {
+      g->allowance_line = ALLOWANCE_LINES-1;
+      g->allowance_start = g->clock.ticks;
+    }
+    if (ready)
+      fields_end(g, &before);
+    int guest = g->day.lagoon.visitor;
+    if (lagoon_tray(g) && g->drag_food < 0 &&
+        meal_target(g, guest) && day_hungry(&g->day, guest) &&
+        !day_hungry(&before, guest))
+      tray_reveal(g, g->day.wishes[guest].food);
+    if (lagoon_tray(g) && before.lagoon.phase == LAGOON_STROLL &&
+        g->day.lagoon.phase != LAGOON_STROLL && g->drag_food >= 0) {
+      editor_cancel_pointer(g);
+      editor_message(g, "Heading home! Your meal is back in the tray.");
+    }
+    companion_step(g, ticks);
+    ready |= street_ready;
+    if (city_home_count(g->city)) *timer_changed = true;
+    story_build_step(g, production);
+    g->party_ticks = party_active(g) ? g->party_ticks + ticks : 0;
+    if (g->day.work[SANDY].phase != WORK_SPAR)
+      g->spar_ticks = 0;
+    else if (!enjoying_meal(g, SANDY) && !enjoying_meal(g, SPONGEBOB))
+      g->spar_ticks += ticks;
+    // Phrases and repetitions follow active seconds even at 20x.
+    bool parade = parading(g, SQUIDWARD) &&
+                  !g->meals[SQUIDWARD].left && !g->clarinet_left;
+    g->parade_ticks =
+        parade ? (g->parade_ticks + ticks) % PARADE_PHRASE : 0;
+    if (g->day.work[PLANKTON].phase != WORK_OUTSIDE)
+      g->drum_ticks = 0;
+    else if (!enjoying_meal(g, PLANKTON))
+      g->drum_ticks = (g->drum_ticks + ticks) % DRUM_PHRASE;
+    g->lift_ticks = g->day.work[PATRICK].phase == WORK_OUTSIDE
+                        ? g->lift_ticks + ticks
+                        : 0;
+    encounter_step(g, ticks);
+    g->dirty |= ready;
+    bool opened = g->cue == CUE_READY;
+    if (ready && g->cue == CUE_NONE) {
+      if (before.beach.ticks && !g->day.beach.ticks)
+        g->cue = CUE_READY;
+      if (before.tiki.phase == TIKI_SING && g->day.tiki.phase == TIKI_READY)
+        g->cue = CUE_READY;
+      if (before.leash.ticks && !g->day.leash.ticks)
+        g->cue = CUE_READY;
+      if (before.outing.ticks && !g->day.outing.ticks && g->day.outing.kind)
+        g->cue = CUE_READY;
+      if (before.school.ticks && !g->day.school.ticks)
+        g->cue = CUE_READY;
+      if (before.lab_ticks > 0 && g->day.lab_ticks < 0)
+        g->cue = CUE_READY;
+      if (season_became_ready(&before, &g->day))
+        g->cue = CUE_READY;
+      for (int i = 0; i < JOB_COUNT; ++i)
+        if (before.kitchen.jobs[i].ticks && !g->day.kitchen.jobs[i].ticks)
+          g->cue = CUE_READY;
+      for (int i = 0; i < CLEAR_JOB_COUNT; ++i)
+        if (before.clearing[i].ticks && !g->day.clearing[i].ticks)
+          g->cue = CUE_READY;
+      for (int i = 0; i < TRIP_COUNT; ++i)
+        if (before.trips[i].ticks && !g->day.trips[i].ticks)
+          g->cue = CUE_READY;
+      for (int map = 0; map < DESTINATION_COUNT; ++map)
+        for (int i = 0; i < DEST_LIMIT; ++i)
+          if (before.sites[map][i].ticks > 0 &&
+              g->day.sites[map][i].ticks < 0)
+            g->cue = CUE_READY;
+      for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        int phase = day_job(&g->day, i).phase;
+        if (day_job(&before, i).phase != phase &&
+            (phase == WORK_READY || phase == WORK_SPAR_READY))
+          g->cue = CUE_READY;
+      }
+      if (street_ready)
+        restaurant_ready_cue(g, restaurant_ready);
+    }
+    restaurant_order_call(g, ticks, opened);
+    story_outfits(g);
+    if (g->panel == ALLOWANCE_PANEL && g->allowance_line == ALLOWANCE_LINES-1 &&
+        g->cue == CUE_NONE) {
+      unsigned long long frame = g->clock.ticks - g->allowance_start;
+      if (frame >= ALLOWANCE_TILL_OPEN && frame < ALLOWANCE_TILL_OPEN + (unsigned)ticks)
+        g->cue = CUE_COINS;
+    }
+    if (memcmp(&before, &g->day, sizeof before))
+      *timer_changed = true;
+  }
+}
+
+// Match day_elapsed: a home that opens on the midnight tick is already
+// too late. Only the first scored finish uses the open roster.
+static int before_roster(const FirstDay *day, struct timespec sample,
+                         double remainder, int ticks) {
+  const SeasonDef *def = season_def(day);
+  if (!def || !def->roster_date || day->season.closed || day->season.over ||
+      day->saved_at <= 0)
+    return 0;
+  int64_t at = season_midnight(def->roster_date(day));
+  int64_t last = utc_ticks(sample);
+  if (at > last || at <= day->saved_at)
+    return 0;
+  // Count back from the last completed live step. The checkpoint alone
+  // can't tell us where that step fell: even a zero-step frame updates it.
+  // Compare just the fractions to retain precision at large UTC dates.
+  double fraction = (int64_t)sample.tv_nsec * SIM_HZ % 1000000000 / 1e9;
+  if (remainder > fraction + 1e-9)
+    --last;
+  int64_t since = last - at + 1; // includes a step exactly at midnight
+  return since < ticks ? ticks - (int)since : 0;
+}
+
 int run_game(void) {
   SetTraceLogLevel(LOG_WARNING);
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
@@ -342,7 +550,10 @@ int run_game(void) {
       editor_save_failed(&game, false);
       retry_after = GetTime() + 5;
     }
-    local_clock(&game);
+    int previous_date = game.local_date;
+    struct timespec sample = local_clock(&game);
+    double frame = GetTime();
+    int64_t stamp = utc_ticks(sample);
     bool focused = IsWindowFocused() && !IsWindowMinimized();
     bool toggle = focused && IsKeyPressed(KEY_F11);
     if (toggle)
@@ -356,39 +567,60 @@ int run_game(void) {
         pin_activity_popup(&game);
     }
     bool was_paused = paused(&game);
-    double frame = GetTime();
     // GetFrameTime can report a blocked event poll one frame late.
-    float dt = focused && was_focused ? (float)(frame - previous_frame) : 0;
+    double dt = focused && was_focused ? frame - previous_frame : 0;
     previous_frame = frame;
     game.cue = CUE_NONE;
     game.speech = SPEECH_NONE;
+    // Budget the frame once. Input may pause the remaining ticks, change
+    // production speed or start another session.
+    SimClock next = game.clock;
+    int ticks = sim_advance(&next, dt, !focused || was_paused);
+    bool arriving = false, landed = false;
     if (writable && game.mode == STORY) {
       // Freeze the checkpoint at the last simulated frame while away.
       // Even a close without another focus event then resumes from it.
       if (!focused && was_focused)
         game.dirty = true;
       if (focused) {
-        int64_t now = utc_ticks();
         if (!was_focused) {
           editor_cancel_pointer(&game);
-          catch_up(&game, now);
-        } else if (now) {
+          catch_up(&game, stamp);
+        } else if (stamp) {
           // A long event poll or system suspend can hide a focus
           // change. Catch up only the part the live clock drops.
           // Keep the live ticks for motion, wishes and held gestures.
-          int64_t gap = now - game.day.saved_at;
-          if (!was_paused && gap >= SIM_HZ && game.day.saved_at > 0) {
-            int live = (int)fmin(5, dt * SIM_HZ + game.clock.remainder);
-            catch_up(&game, now - live);
+          int64_t gap = stamp - game.day.saved_at;
+          if (!was_paused && gap >= SIM_HZ && game.day.saved_at > 0)
+            catch_up(&game, stamp - ticks);
+        }
+        // Arrivals from a load take priority. A live completion must still
+        // allow this frame's Build key or the release of a captured press.
+        arriving = game.arrivals != 0;
+        if (ticks && previous_date != game.local_date) {
+          int before = before_roster(&game.day, sample, next.remainder, ticks);
+          if (before) {
+            int today = game.local_date;
+            bool flying = cake_airborne(&game);
+            game.local_date = previous_date;
+            // Use the ordinary live path, including the shared worker queue.
+            // Defer new conversations until input on the new date.
+            for (int i = 0; i < before; ++i) {
+              ++game.clock.ticks;
+              live_ticks(&game, 1, true, &timer_changed);
+            }
+            landed = flying && !cake_airborne(&game);
+            ticks -= before;
+            game.local_date = today;
           }
         }
         // A refocus can accept input before the first simulation tick.
-        game.dirty |= season_close(&game.day,game.local_date,was_paused ? 0 : now);
+        game.dirty |= season_close(&game.day,game.local_date,was_paused ? 0 : stamp);
         season_round(&game);
-        if (was_focused && now) day_checkpoint(&game.day,now);
+        if (was_focused && stamp) day_checkpoint(&game.day,stamp);
       }
     }
-    bool welcoming = (game.arrivals || (pending_movies && !game.dirty)) &&
+    bool welcoming = (arriving || (pending_movies && !game.dirty)) &&
                      game.panel == NO_PANEL && game.tool == BROWSE &&
                      !game.pressed && game.drag_food < 0;
     if (focused && view.scale > 0 && !welcoming && !toggle) {
@@ -439,9 +671,10 @@ int run_game(void) {
       writable = launch(&game, &paths, &mixer, &art);
       if (game.quit)
         break;
-      local_clock(&game);
       if (writable && game.mode == STORY)
         season_opened(&game);
+      else
+        local_clock(&game);
       focused = IsWindowFocused() && !IsWindowMinimized();
       view = window_view(&game);
       timer_changed = diagnostics = false;
@@ -451,194 +684,16 @@ int run_game(void) {
       dt = 0;
     }
     bool flying = cake_airborne(&game);
-    int ticks =
-        sim_advance(&game.clock, dt, !focused || paused(&game) || was_paused);
+    if (launching || paused(&game) || was_paused || !focused) {
+      game.clock.remainder = 0;
+      ticks = 0;
+    } else {
+      game.clock = next;
+    }
     // Keep the landing separate from the action cue: a tap or finished
     // order on this frame must not swallow the boom.
-    game.cake.impact = flying && !cake_airborne(&game);
-    jelly_step(&game, ticks);
-    if (game.mode == STORY && ticks && game.panel == NO_PANEL &&
-        game.tool == BROWSE) {
-      if (game.focus_left > 0 && !game.activity_open)
-        game.focus_left -= (float)ticks / SIM_HZ;
-      if (game.find_left > 0)
-        game.find_left -= (float)ticks / SIM_HZ;
-      if (game.house_highlight > 0)
-        game.house_highlight -= (float)ticks / SIM_HZ;
-    }
-    if (game.mode == STORY && ticks) {
-      game.level_ticks =
-          game.level_ticks > ticks ? game.level_ticks - ticks : 0;
-      if (game.panel == NO_PANEL && game.tool == BROWSE)
-        game.discovery_ticks =
-            game.discovery_ticks > ticks ? game.discovery_ticks - ticks : 0;
-      FirstDay before = game.day;
-      // Walking and visits use active time, independent of production speed.
-      int shore_pause = shore_reaction(&game);
-      mood_step(&game, ticks);
-      season_live(&game, ticks, pending_movies != 0);
-      animate_steps(&game, ticks);
-      if (before.builder && !game.day.builder)
-        editor_message(&game, "Patrick needs an open spot beside the site. "
-                              "Construction continues.");
-      if (before.beach.travel == BEACH_APPROACH && !game.day.beach.kind)
-        editor_message(
-            &game,
-            "Can't reach Goo Lagoon. Clear a path to the sign and try again.");
-      if (before.outing.ticks && !game.day.outing.kind)
-        editor_message(&game, before.outing.kind == MOVIE_NIGHT
-                                  ? "Clear a path to the Reef Cinema and try again."
-                                  : "Clear a path to Sandy's rocket and try again.");
-      if (before.work[SANDY].phase == WORK_SPAR_GOING &&
-          game.day.work[SANDY].phase == WORK_IDLE)
-        editor_message(
-            &game,
-            "No room to spar. Clear a spot by the Treedome and try again.");
-      for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (day_job(&before, i).phase != WORK_GOING ||
-            day_job(&game.day, i).phase != WORK_IDLE)
-          continue;
-        editor_message(
-            &game,
-            allowance_member(&before, i) ? "Allowance talk stopped. Clear a path to the Krusty Krab." :
-            contest_member(&before, i) ? "Grill contest stopped. Clear a path to the Krusty Krab." :
-            critic_busy(&before, i) ? "Inspection stopped. Clear a path to the Krusty Krab." :
-            TextFormat("%s couldn't get through. Clear a path and try again.", resident_names[i]));
-        break; // A canceled pair can release both walkers on the same tick.
-      }
-      // The offer has five real minutes, even when hunger and production
-      // run at 20x. A newly hungry resident gets the full interval.
-      unsigned refreshed = day_wish_step(&game.day, ticks);
-      for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        if (!(refreshed & (1u << i)))
-          continue;
-        game.moods[i].hungry_ticks = 0;
-        if ((game.focus_who == i && game.focus_left > 0 && !showing_gifts(&game)) ||
-            (lagoon_tray(&game) && meal_target(&game, i))) {
-          int food = game.day.wishes[i].food;
-          if (game.drag_food < 0)
-            tray_reveal(&game, food);
-          editor_message(&game,
-                         TextFormat("Wish expired. %s now wants %s.",
-                                    resident_names[i], recipes[food].name));
-        }
-      }
-      game.dirty |= refreshed != 0;
-      // Use unscaled live time. Never put a new pickup under a placement
-      // preview or a stroke in progress, or count time away from the game.
-      story_finds_step(&game, ticks);
-      int production = production_ticks(ticks, game.fast);
-      // Process branches and homes before the clearing and Story clocks
-      // change, so the shared queue sees the same starting deadlines.
-      int restaurant_ready = restaurant_ready_count(game.city);
-      int portions = counter_held(game.city,-1);
-      const Festival *festival = portions ? festival_active(game.city) : NULL;
-      int credited = festival ? festival->count : 0;
-      Payout wallet = {game.day.kitchen.coins,game.day.kitchen.xp,game.day.jelly};
-      bool street_ready = city_street_step(game.city,ticks,game.fast);
-      if (portions && street_ready) {
-        int served = portions-counter_held(game.city,-1);
-        if (served > 0) {
-          game.counter_meals += served;
-          if (festival && festival->count > credited) game.counter_festival = true;
-          game.counter_rewards.coins += game.day.kitchen.coins-wallet.coins;
-          game.counter_rewards.xp += game.day.kitchen.xp-wallet.xp;
-          game.counter_rewards.jelly += game.day.jelly-wallet.jelly;
-        }
-      }
-      if (street_ready)
-        restaurant_queue_openings(&game,before.branch_sites);
-      bool ready = day_advance_meal(&game.day, ticks, game.fast, shore_pause);
-      if (game.panel == ALLOWANCE_PANEL && before.work[PEARL].phase != WORK_READY &&
-          game.day.work[PEARL].phase == WORK_READY) {
-        game.allowance_line = ALLOWANCE_LINES-1;
-        game.allowance_start = game.clock.ticks;
-      }
-      if (ready)
-        fields_end(&game, &before);
-      int guest = game.day.lagoon.visitor;
-      if (lagoon_tray(&game) && game.drag_food < 0 &&
-          meal_target(&game, guest) && day_hungry(&game.day, guest) &&
-          !day_hungry(&before, guest))
-        tray_reveal(&game, game.day.wishes[guest].food);
-      if (lagoon_tray(&game) && before.lagoon.phase == LAGOON_STROLL &&
-          game.day.lagoon.phase != LAGOON_STROLL && game.drag_food >= 0) {
-        editor_cancel_pointer(&game);
-        editor_message(&game, "Heading home! Your meal is back in the tray.");
-      }
-      companion_step(&game, ticks);
-      ready |= street_ready;
-      if (city_home_count(game.city)) timer_changed = true;
-      story_build_step(&game, production);
-      game.party_ticks = party_active(&game) ? game.party_ticks + ticks : 0;
-      if (game.day.work[SANDY].phase != WORK_SPAR)
-        game.spar_ticks = 0;
-      else if (!enjoying_meal(&game, SANDY) && !enjoying_meal(&game, SPONGEBOB))
-        game.spar_ticks += ticks;
-      // Phrases and repetitions follow active seconds even at 20x.
-      bool parade = parading(&game, SQUIDWARD) &&
-                    !game.meals[SQUIDWARD].left && !game.clarinet_left;
-      game.parade_ticks =
-          parade ? (game.parade_ticks + ticks) % PARADE_PHRASE : 0;
-      if (game.day.work[PLANKTON].phase != WORK_OUTSIDE)
-        game.drum_ticks = 0;
-      else if (!enjoying_meal(&game, PLANKTON))
-        game.drum_ticks = (game.drum_ticks + ticks) % DRUM_PHRASE;
-      game.lift_ticks = game.day.work[PATRICK].phase == WORK_OUTSIDE
-                            ? game.lift_ticks + ticks
-                            : 0;
-      encounter_step(&game, ticks);
-      game.dirty |= ready;
-      bool opened = game.cue == CUE_READY;
-      if (ready && game.cue == CUE_NONE) {
-        if (before.beach.ticks && !game.day.beach.ticks)
-          game.cue = CUE_READY;
-        if (before.tiki.phase == TIKI_SING && game.day.tiki.phase == TIKI_READY)
-          game.cue = CUE_READY;
-        if (before.leash.ticks && !game.day.leash.ticks)
-          game.cue = CUE_READY;
-        if (before.outing.ticks && !game.day.outing.ticks && game.day.outing.kind)
-          game.cue = CUE_READY;
-        if (before.school.ticks && !game.day.school.ticks)
-          game.cue = CUE_READY;
-        if (before.lab_ticks > 0 && game.day.lab_ticks < 0)
-          game.cue = CUE_READY;
-        if (season_became_ready(&before, &game.day))
-          game.cue = CUE_READY;
-        for (int i = 0; i < JOB_COUNT; ++i)
-          if (before.kitchen.jobs[i].ticks && !game.day.kitchen.jobs[i].ticks)
-            game.cue = CUE_READY;
-        for (int i = 0; i < CLEAR_JOB_COUNT; ++i)
-          if (before.clearing[i].ticks && !game.day.clearing[i].ticks)
-            game.cue = CUE_READY;
-        for (int i = 0; i < TRIP_COUNT; ++i)
-          if (before.trips[i].ticks && !game.day.trips[i].ticks)
-            game.cue = CUE_READY;
-        for (int map = 0; map < DESTINATION_COUNT; ++map)
-          for (int i = 0; i < DEST_LIMIT; ++i)
-            if (before.sites[map][i].ticks > 0 &&
-                game.day.sites[map][i].ticks < 0)
-              game.cue = CUE_READY;
-        for (int i = 0; i < RESIDENT_COUNT; ++i) {
-          int phase = day_job(&game.day, i).phase;
-          if (day_job(&before, i).phase != phase &&
-              (phase == WORK_READY || phase == WORK_SPAR_READY))
-            game.cue = CUE_READY;
-        }
-        if (street_ready)
-          restaurant_ready_cue(&game, restaurant_ready);
-      }
-      restaurant_order_call(&game, ticks, opened);
-      story_outfits(&game);
-      if (game.panel == ALLOWANCE_PANEL && game.allowance_line == ALLOWANCE_LINES-1 &&
-          game.cue == CUE_NONE) {
-        unsigned long long frame = game.clock.ticks - game.allowance_start;
-        if (frame >= ALLOWANCE_TILL_OPEN && frame < ALLOWANCE_TILL_OPEN + (unsigned)ticks)
-          game.cue = CUE_COINS;
-      }
-      if (memcmp(&before, &game.day, sizeof before))
-        timer_changed = true;
-    }
+    game.cake.impact = landed || (flying && !cake_airborne(&game));
+    live_ticks(&game, ticks, pending_movies != 0, &timer_changed);
     was_focused = focused;
     if (game.following || game.house_follow) story_follow_camera(&game);
 
