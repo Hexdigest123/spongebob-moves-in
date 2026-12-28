@@ -1639,6 +1639,70 @@ on buildings. Default layouts still use version 1. BBD1 and BBD2 upgrade on the 
 BBD1 starts with the original six positions and four parcels. Unreadable
 slots are not offered as empty.
 
+### Toy Factory kitchen · isolated model (HEX-791)
+
+`src/core/toy_kitchen.h` is the story interface. Nothing starts on the
+calendar, and the model has no field in `FirstDay` or the save. Run
+`ctest -R '^toy_kitchen$'` in the build. `tests/toy_kitchen_test.c` keeps a
+separate kitchen snapshot while the town round-trips through its normal codec.
+
+Initialize `ToyKitchen` to zero once. Supply a fresh `ToyAccess` with the
+authorized stations, additional reserved stock and coins, attached City if
+any, and real ticks left in the admitted winter interval. Zero closes all
+actions. `toy_step` consumes that interval once, including time away; the
+caller owns the clock checkpoint. Pause the kitchen when the adventure
+closes and keep it for re-entry. Like winter story jobs, hour-long and
+longer recipes take one real minute per source hour at both speeds. Shorter
+times stay in seconds. Each station has one separate holiday slot. A stack
+holds 255. Toast (92) and Apple (10001) stay in the town pantry; check
+`day_recipe`, current and queued orders, and room for the entire refund on
+cancellation. Other currencies, station jobs and ordinary meal offers stay
+independent.
+
+Capture a `ToyAction` with the current `serial` at press. Only `toy_act`
+returning `TOY_DONE` supplies evidence to the current objective. Confirm
+placement before starting a plant; publish the placement with that success.
+Use original DIDs. Restrict `open[]` to the stations eligible at this point,
+and set `unit` and `wish` only for an available holiday order. Clear that
+offer after delivery. A blocked payment returns `TOY_OWED`: keep the changed
+kitchen and present the same order again. The pending fields preserve a miss,
+a specific recipe and the bonus as applicable. Retry before advancing that
+objective. Only a paid order consumes the serving and changes mood or progress.
+
+| Story row | Evidence from the kitchen |
+|---|---|
+| 2070, 2072 | Collect Cinnamon 9108 at Milk & Cookie Café 9044, then start and collect Snickerdoodles 9101 at the Bakery. The café covers 9045 and, after the lesson, 9046. |
+| 2074, 2078 | Serve 9101 to an elf, then on the later order to Mr. Krabs 3005. His base pay is 25 coins and 1 XP plus the table 1 bonus (row 106). |
+| 2080, 2080999/2081999 | Start 10010 on placement and collect Chestnuts. Start 9102 at the Krusty Krab, collect and serve to an elf. |
+| 2082 | Count five new servings of 9101. Earlier servings, ordinary jobs, street finds and Snow Wars have no callback here. |
+| 2084, 2086 | Set `cheer_quest` and issue `TOY_HANDOFF` once for a named elf, then in 2086 once with unit zero for the five. Serve 9100 from Elf Apartments to each irritable visitor. The wave and mood mask survive re-entry. |
+| 2088, 2090 | Collect two individual batches of 9115 from Seed Shop 1102. The story keeps `lesson` true thereafter. Start, collect and serve Peanut Brittle 9103 from level 8 (source minimum 13). |
+| 2092 | `learned == TOY_ALL`. The desktop count is eleven; the English objective says “all”. Serving 9103 alone suffices. Cooking learned dishes keeps source levels and stations, including Juice Bar 1054. |
+| 2092111/2093111 | Start 10011 on placement. Collection is separate so the story can distinguish planting from a harvest. Both plants cost 900 once, grant 1 XP on placement and 1 per 1,800-second harvest, and regrow on collection. |
+
+Sources in `assets/moves-in/catalog/files.tsv`: under
+`source/obb/assets/Spreadsheets/export/`, `Recipes.csv` IDs 21–22, 49–53,
+71–73, 136 and 150–167, `Resources.csv` by product DID, `Trees.csv` 1–2,
+`ItemIdentities.csv` 92–93 and `Dialogs.csv` 634–691. Read names from
+`data/localization-data/EN_Sheet1.xml`: 9008 Salt of the Sea, 9109 Cocoa
+Brick, 9119 Xmas Cookie, 9121 Gingerbread Man. `Units.csv` 42–47 assign
+Stan, Fran and the four workers tables 103 and 104. `Wishtables.csv` 41–46
+omit Snickerdoodles and Peanut Brittle: supply explicit story orders.
+`BonusPaytables.csv` 518–529 give each missing eligible recipe 3% in one
+draw. After two misses the desktop awards a uniformly selected missing
+recipe on the third qualifying delivery. Rows 530–544 give the separate
+XP/jelly bonus, including on Cheer. The desktop uses one bonus table per
+recipient where tables 1 and 104 overlap. Cheer overrides a wish and pays zero
+base coins and XP. Only Fran and the four workers receive Cheer.
+
+Size for later planning: `random` and `serial` 4 bytes each; eight
+`{did,ticks}` pairs of 2+2; `learned` 2; three pending DIDs 2 each;
+`owed_bonus` 1; stock 31; next yields 2; `misses`, `wave`, `irritable`
+1 each. Total **85 field bytes**, 88 in memory. Reserve **96 payload
+bytes** for the kitchen, or 104 with a separate 8-byte part header, leaving
+745 of the projected 849 bytes for other Toy Factory records. Encode fields
+individually if integrated. No part or tag has been allocated.
+
 ### Infinity City · Story land and engineering checks
 
 **City after Full house (HEX-586, HEX-592):** `src/core/expansion.{c,h}`
@@ -2561,6 +2625,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
+| Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
