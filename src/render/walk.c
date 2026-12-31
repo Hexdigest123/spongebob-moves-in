@@ -1088,6 +1088,7 @@ static bool begin_inspection(Game *g, int who)
 static void commute(Game *g, int who)
 {
     Walker *w = &g->walkers[who];
+    w->landing_ticks = 0;
     Destination target = destination(g,who);
     Object house = target.house;
     bool inspecting = who == GENE && g->day.critic.phase == CRITIC_GOING;
@@ -1186,7 +1187,7 @@ static void interrupt(Walker *w, WalkPhase phase)
     if (w->elapsed) w->route[0] = w->route[w->remaining-1];
     w->remaining = w->elapsed ? 1 : 0;
     w->phase = phase;
-    w->rest = w->passing = 0;
+    w->rest = w->passing = w->landing_ticks = 0;
     w->more_hops = w->sign_route = false;
     w->teleport = false;
 }
@@ -1413,6 +1414,36 @@ static void stage_builder(Game *g)
 static void start_exit(Game *g, int who);
 static Cell ride_exit(const Game *g, int who, Cell step);
 
+static bool ride_layout_changed(Game *g, int who)
+{
+    Walker *w = &g->walkers[who];
+    if (w->ride && w->phase != STROLL) {
+        if (city_rider(g->city,who)) return true;
+        // An edit ends the fade. Before its first tick the visitor is
+        // still on the step; later, cell already holds a provisional landing.
+        if (w->phase == ENTER_HOUSE) {
+            w->ride_step = w->cell;
+            w->doorway = 0;
+        }
+        w->landing_ticks = DOOR_TICKS+1-w->doorway;
+        w->ride = w->doorway = 0;
+        w->phase = STROLL;
+    } else {
+        if (!w->landing_ticks) return false;
+        // Rent can come due aboard. Keep the step until commute actually
+        // starts, but leave a newly assigned ride, job or meal alone.
+        if (w->phase != STROLL || w->elapsed || day_working(&g->day,who) ||
+            day_trip(&g->day,who) >= 0 || reacting(g,who)) {
+            w->landing_ticks = 0;
+            return false;
+        }
+    }
+    w->cell = ride_exit(g,who,w->ride_step);
+    w->position = (Vector2){w->cell.x,w->cell.y};
+    w->rest = w->landing_ticks-1;
+    return walkable(g,w->cell);
+}
+
 static void cancel_retreat(Game *g)
 {
     Walker *w = &g->walkers[SQUIDWARD];
@@ -1448,28 +1479,7 @@ void walk_layout_changed(Game *g, int changed_kind)
         g->gait[i].step = (Vector2){0};
         if (!day_present(&g->day,i)) continue;
         Walker *w = &g->walkers[i];
-        if (w->lagoon_guest) continue;
-        if (w->ride && w->phase != STROLL) {
-            if (city_rider(g->city,i)) continue;
-            // An edit ends the fade. Before its first tick the visitor is
-            // still on the step; later, cell already holds a provisional landing.
-            if (w->phase == ENTER_HOUSE) {
-                w->ride_step = w->cell;
-                w->doorway = 0;
-            }
-            w->landing_ticks = DOOR_TICKS+1-w->doorway;
-            w->ride = w->doorway = 0;
-            w->phase = STROLL;
-        } else if (w->landing_ticks && (w->elapsed || !stroll_free(g,i) || day_trip(&g->day,i) >= 0))
-            w->landing_ticks = 0;
-        if (w->landing_ticks) {
-            // Keep the remaining exit time for further edits. A new job
-            // can still interrupt the pause immediately.
-            w->cell = ride_exit(g,i,w->ride_step);
-            w->position = (Vector2){w->cell.x,w->cell.y};
-            w->rest = w->landing_ticks-1;
-            if (walkable(g,w->cell)) continue;
-        }
+        if (w->lagoon_guest || ride_layout_changed(g,i)) continue;
         if (w->sign_wait) {
             if (changed_kind != GOO_SIGN) continue;
             w->sign_wait = 0;
@@ -2491,13 +2501,13 @@ void walk_step(Game *g, int ticks)
               (g->focus_left > 0 && g->focus_who == SQUIDWARD))) cancel_retreat(g);
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i)) continue;
+            Walker *w = &g->walkers[i];
+            if (w->landing_ticks) --w->landing_ticks;
             if (i == PATRICK && mishap) continue;
             if (i == SQUIDWARD && g->encounters.retreat) {
                 if (!held) retreat_step(g);
                 continue;
             }
-            Walker *w = &g->walkers[i];
-            if (w->landing_ticks) --w->landing_ticks;
             if (w->build_site && w->build_site != g->day.builder) release_builder(w);
             if (!spar && partner(i)) {
                 w->spar_mark = (Cell){0};

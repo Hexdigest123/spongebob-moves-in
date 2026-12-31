@@ -1017,12 +1017,14 @@ static void lamp_at(int x, int y)
     CHECK(day_build(day,town,lamp) && story_layout_changed(&game,STREET_LIGHT));
 }
 
-static void take_ride(CityId id)
+static void ride_with(CityId id, int who)
 {
-    CHECK(city_ride_start(city,id,KRABS));
+    CHECK(city_ride_start(city,id,who));
     for (int i = 0; i < 5000 && state(id).phase == RIDE_COMING; ++i) street_ticks(1);
-    CHECK(state(id).phase == RIDE_ABOARD && state(id).visitor == KRABS && day_away(day,KRABS));
+    CHECK(state(id).phase == RIDE_ABOARD && state(id).visitor == who && day_away(day,who));
 }
+
+static void take_ride(CityId id) { ride_with(id,KRABS); }
 
 static bool linked(Cell from, CityId to)
 {
@@ -1125,13 +1127,12 @@ static void beside_restaurant(bool open_gate, int facing, bool fast, bool reload
 
 // The first landing is north of the wheel. The edit cuts it off from the
 // coaster. The way out to the south is in range of the step only.
-static void edit_at_exit(bool restaurant, int when, bool reload)
+static CityId ride_to_exit(bool restaurant, int dy, bool reload, int who, CityId *coaster)
 {
     neighborhood();
     finish_pier();
-    int dy = reload ? (restaurant ? -10 : -11) : 0;
     CityId wheel = stand(FERRIS_WHEEL,19+dy,6,0);
-    CityId coaster = stand(ROLLERCOASTER,(restaurant ? 11 : 12)+dy,3,0);
+    *coaster = stand(ROLLERCOASTER,(restaurant ? 11 : 12)+dy,3,0);
     game.fast = day->saved_fast = true;
     day->saved_at = 1000000;
     game.walk_seed = 381;
@@ -1146,16 +1147,25 @@ static void edit_at_exit(bool restaurant, int when, bool reload)
         lamp_at(44,13+dy);
         lamp_at(44,5+dy);
     } else lamp_at(44,10+dy);
-    take_ride(wheel);
+    ride_with(wheel,who);
     lamp_at(44,(restaurant ? 10 : 13)+dy);
     if (reload) {
         roundtrip('h');
         restart();
         story_neighbors(&game);
     }
-    street_ticks(RIDE_TICKS/20-1+when);
+    street_ticks(RIDE_TICKS/20-1);
+    CHECK(state(wheel).phase == RIDE_PAYS && !ride_busy(day,who));
+    return wheel;
+}
+
+static void edit_at_exit(bool restaurant, int when, bool reload)
+{
+    int dy = reload ? (restaurant ? -10 : -11) : 0;
+    CityId coaster, wheel = ride_to_exit(restaurant,dy,reload,KRABS,&coaster);
+    Cell step = gate(wheel);
+    street_ticks(when);
     Walker *w = game.walkers+KRABS;
-    CHECK(state(wheel).phase == RIDE_PAYS && !ride_busy(day,KRABS));
     CHECK(resident_available(&game,KRABS) == (when == DOOR_TICKS));
     if (when) CHECK(w->cell.y == 9+dy && linked(w->cell,coaster));
     if (restaurant) {
@@ -1163,6 +1173,7 @@ static void edit_at_exit(bool restaurant, int when, bool reload)
         CHECK(day_move_facing(day,town,0,(Cell){39,7+dy},2) && story_layout_changed(&game,KRUSTY_KRAB));
     } else lamp_at(44,6+dy);
     CHECK(!linked((Cell){44,9+dy},coaster) && linked(w->cell,coaster));
+    CHECK(abs(w->cell.x-step.x) <= 3 && abs(w->cell.y-step.y) <= 3);
     CHECK(w->cell.y >= 13+dy && w->cell.y <= 14+dy);
     int coins = day->kitchen.coins, xp = day->kitchen.xp;
     CHECK(city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,wheel,NULL));
@@ -1179,7 +1190,6 @@ static void edit_at_exit(bool restaurant, int when, bool reload)
         when = 14;
     }
     if (restaurant && reload) {
-        Cell step = gate(wheel);
         CHECK(city_ride_move(city,town,wheel,deck(40,2),1) && story_layout_changed(&game,-1));
         CHECK(abs(w->cell.x-step.x) <= 3 && abs(w->cell.y-step.y) <= 3);
     }
@@ -1198,12 +1208,78 @@ static void edit_at_exit(bool restaurant, int when, bool reload)
     CHECK(day->kitchen.coins == coins+11 && day->kitchen.xp == xp+5);
 }
 
+// Rent came due on the way or aboard. Hold the visit in the queue until
+// the walk home starts, even with the ride pay collected.
+static void rent_at_exit(bool repeat)
+{
+    CityId coaster, wheel = ride_to_exit(false,0,repeat,SPONGEBOB,&coaster);
+    Walker *w = game.walkers+SPONGEBOB;
+    CHECK(day->visits[SPONGEBOB] == -1 && !day_rent_left(day,SPONGEBOB));
+    if (repeat) {
+        street_ticks(1);
+        lamp_at(36,20);
+        game.tool = PLACE; // Hold the home walk while pinning a second light.
+        street_ticks(DOOR_TICKS-2);
+        game.tool = BROWSE;
+    } else street_ticks(DOOR_TICKS);
+    CHECK(w->phase == STROLL && w->cell.y == 9 && linked(w->cell,coaster));
+    CHECK(city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,wheel,NULL));
+    lamp_at(44,6);
+    CHECK(!linked((Cell){44,9},coaster) && linked(w->cell,coaster));
+    CHECK(day->visits[SPONGEBOB] == -1 && !ride_guest(day,SPONGEBOB));
+    if (repeat) {
+        // Reopening the north lane at tick 15 must leave the commute alone.
+        Cell landing = w->cell;
+        street_ticks(1);
+        CHECK(w->phase == RETURN_HOME && !w->landing_ticks);
+        int lamp = town_at(town,footprints,(Cell){44,6});
+        CHECK(day_remove_light(day,town,lamp) && story_layout_changed(&game,-1));
+        CHECK(same_cell(w->cell,landing));
+    }
+    int door = 0;
+    for (int i = 0; i < 5000 && day->visits[SPONGEBOB] < 0; ++i) {
+        street_ticks(1);
+        CHECK(!w->teleport);
+        if (w->phase == ENTER_HOUSE) ++door;
+    }
+    CHECK(door == DOOR_TICKS && day->visits[SPONGEBOB] == VISIT_TICKS);
+    CHECK(day_take_rent(day,SPONGEBOB) && !day_take_rent(day,SPONGEBOB));
+    street_ticks(VISIT_TICKS);
+    CHECK(!day->visits[SPONGEBOB] && w->phase == EXIT_HOUSE && !w->ride);
+    street_ticks(DOOR_TICKS);
+    CHECK(resident_available(&game,SPONGEBOB) && ride_guest(day,SPONGEBOB));
+    CHECK(abs(w->cell.x-day->lots[PINEAPPLE_LOT].x) <= 3 && abs(w->cell.y-day->lots[PINEAPPLE_LOT].y) <= 3);
+}
+
+// One more row north seals the coaster against the rim of the pier.
+// Stay on the main street and count only blocked approach ticks.
+static void sealed_rim(void)
+{
+    CityId coaster, wheel = ride_to_exit(true,-11,false,KRABS,&coaster);
+    street_ticks(5);
+    CHECK(day_move_facing(day,town,0,(Cell){39,-4},2) && story_layout_changed(&game,KRUSTY_KRAB));
+    street_ticks(DOOR_TICKS-5);
+    Walker *w = game.walkers+KRABS;
+    CHECK(w->cell.y >= 2 && w->cell.y <= 3 && !linked(w->cell,coaster));
+    CHECK(same_cell(gate(coaster),(Cell){44,-7}) && city_ride_start(city,coaster,KRABS));
+    street_ticks(TRIP_LIMIT-1);
+    CHECK(state(coaster).phase == RIDE_COMING && w->outing_wait == 899);
+    street_ticks(1);
+    CHECK(state(coaster).phase == RIDE_OPEN && !w->outing_wait && !w->outing_delay && !w->ride);
+    CHECK(!city_ride_claim(city,coaster,NULL) && ride_guest(day,KRABS));
+    CHECK(city_ride_claim(city,wheel,NULL) && !city_ride_claim(city,wheel,NULL));
+}
+
 static void sealed_exit(void)
 {
+    rent_at_exit(false);
+    rent_at_exit(true);
+    sealed_rim();
     for (int reload = 0; reload < 2; ++reload) {
-        edit_at_exit(true,5,reload);
-        edit_at_exit(false,DOOR_TICKS-1,reload);
-        edit_at_exit(false,reload ? DOOR_TICKS : 0,reload);
+        for (int when = 0; when <= DOOR_TICKS; ++when) {
+            edit_at_exit(true,when,reload);
+            edit_at_exit(false,when,reload);
+        }
         enclosure(SINGLE,true,reload);
         enclosure(TWO_POCKETS,true,reload);
         enclosure(DURING_EXIT,true,reload);

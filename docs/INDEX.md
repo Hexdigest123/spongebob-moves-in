@@ -2274,10 +2274,11 @@ Boarding clears both approach counters before another outing. On departure
 or a layout edit during the exit, `ride_exit` considers clear cells within
 three tiles of the original step on each axis. `Walker.ride_step` keeps
 that center even when the ride moves or the player collects its pay.
-An edit ends the fade and frees the visitor for work. Until the last
-exit tick (15), an idle visitor waits on the landing so another edit can
-recheck the same window. `landing_ticks` expires on the next walking tick.
-Both fields live only in memory. `city_route_landing` in
+An edit ends the fade and frees the visitor for work. Through exit tick 15,
+`ride_layout_changed` rechecks the same window on each edit while the
+visitor waits. Rent due during the ride stays queued. Starting the walk
+home or another assignment ends the wait; otherwise `landing_ticks`
+expires at tick 16. Both fields live only in memory. `city_route_landing` in
 `src/core/city_route.{c,h}` prefers the largest connected area, then
 access to a home entrance. Break ties by normal spacing before shoulder
 clearance, then squared distance, row and column. Keep the protected step
@@ -2286,9 +2287,11 @@ choices and stops when the only unfinished area is already largest.
 `landing_areas` in `tests/city_route_test.c` checks split entrances and
 distant ties. `sealed_exit` in `tests/rides_test.c` covers an isolated
 restaurant entrance, a trapped gate and the next ride live and after
-reload, as well as a wheel alone. `edit_at_exit` moves the restaurant,
-adds and returns lights, and moves the wheel after collection, including
-on the northern section. Ordinary home and job doorways use `exit_cell`.
+reload, as well as a wheel alone. `edit_at_exit` moves the restaurant
+and adds a light at every exit tick, including on the northern section.
+It also returns lights and moves the wheel after collection. `sealed_rim`
+checks a disconnected coaster; `rent_at_exit` follows the visitor home
+through both door animations. Ordinary home and job doorways use `exit_cell`.
 The visitor can change outfits on the way or aboard. `pose_rider` paints
 the current skin and its attached parts in `WHEEL_RIDER` after Pearl's
 second cell. The ride panel and timers use the current portrait. The same
