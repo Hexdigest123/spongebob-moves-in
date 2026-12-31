@@ -185,14 +185,15 @@ static bool request_valid(const FirstDay *d)
         // A served neighbor can already have a different wish or be away.
         Wish w = d->wishes[line.who];
         if (w.served < line.target &&
-            (w.served != line.target-1 || w.food != line.food || w.wait)) return false;
+            (w.served != line.target-1 || w.food != line.food || w.wait || d->usual_wish[line.who])) return false;
     }
     return true;
 }
 
 static bool can_request(const FirstDay *d, unsigned outside, int who)
 {
-    if (!guest(who) || !(outside & (1u<<who)) ||
+    // An outfit's special wish ends when he changes, so lunch can't be planned around it.
+    if (!guest(who) || !(outside & (1u<<who)) || d->usual_wish[who] ||
         !day_hungry(d,who) || day_away(d,who) || d->visits[who] > 0) return false;
     Wish w = d->wishes[who];
     return w.served < INT_MAX && d->kitchen.stock[w.food] > 0;

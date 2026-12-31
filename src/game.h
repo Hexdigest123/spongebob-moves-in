@@ -95,7 +95,8 @@ typedef enum {
     ACT_SEASON_SHEET,
     ACT_SEASON, ACT_SEASON_START, ACT_SEASON_CLAIM, ACT_SEASON_REWARD, ACT_SEASON_PLACE,
     ACT_SEASON_FIND, ACT_SEASON_LAUNCH, ACT_SEASON_STORAGE, ACT_STAN,
-    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
+    ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM,
+    ACT_OUTFIT_JOB, ACT_OUTFIT_JOB_START, ACT_OUTFIT_JOB_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -249,6 +250,7 @@ typedef struct {
     unsigned lesson_seed;
     bool spar_preview;
     bool movie_preview, stash_preview, critic_preview, tuxedo_preview;
+    int outfit_job; // Row of outfit_job_defs + 1 in the job panel, or zero.
     Panel work_return, outing_return, museum_return, event_return;
     int allowance_line;
     unsigned long long allowance_start; // Live tick of this line, including a replay.
@@ -316,6 +318,8 @@ typedef struct {
     int level_ticks;
     int discovery, discovery_ticks;
     int new_outfit; // Outfit + 1 on the discovery board, or zero for a recipe.
+    int special_wish; // Resident + 1 whose outfit's wish is on that board, or zero.
+    uint32_t wishes_seen; // Same outfit owner bits as OUTF.
     uint32_t outfits_seen; // Announced, or owned already when the town was opened.
     int wardrobe; // Resident whose outfits are shown.
     int book_product, sale_food, sale_quantity, sale_stock;
@@ -382,6 +386,8 @@ typedef struct {
     char message[128];
     float message_time;
     SoundNotice sound_notice;
+    int storage_gifts; // Automatic deliveries counted by the current message.
+    bool pending_season_greeting;
 } Game;
 
 // Show active time left at the current speed. A negative assignment is
@@ -712,10 +718,11 @@ static inline bool resident_outside(const Game *g, int who)
     return resident_available(g,who) || (heading_home(g,who) &&
            g->walkers[who].phase != ENTER_HOUSE && g->walkers[who].phase != EXIT_HOUSE);
 }
-// Squidward plays through the streets in his daily parade, and once more for the holidays.
+// The daily and holiday parades use the clarinet. Swagger keeps its walk even after a change of clothes.
 static inline bool parading(const Game *g, int who)
 {
-    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE;
+    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE &&
+           day_outfit_job(&g->day,who) < 0;
 }
 static inline bool judy_returned(const Game *g)
 {

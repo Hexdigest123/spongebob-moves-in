@@ -49,7 +49,7 @@ static void leader_card(Ui *ui, int who, float x)
     else if (outing_busy(&g->day,who)) status = outing_defs[g->day.outing.kind].name;
     else if (contest_member(&g->day,who)) status = "Grill contest";
     else if (season_task(&g->day,who)) status = season_busy(g,who);
-    else if (day_working(&g->day,who)) status = work_name(who);
+    else if (day_working(&g->day,who)) status = errand_name(&g->day,who);
     else if (g->meals[who].left) status = "Eating";
     else if (g->receiving[who].left) status = "Enjoying a gift";
     else if (g->celebration_left[who]) status = "Celebrating";

@@ -41,9 +41,21 @@ static void check_writers(void)
 {
     static const DayPart real[] = { STORY_PARTS(PART_ROW) };
     CHECK(DAY_PART_BYTES == 16384 && DAY_SAVE_BYTES == 23299);
-    CHECK(16 STORY_PARTS(PART_BYTES) == 8040);
+    CHECK(16 STORY_PARTS(PART_BYTES) == 8136);
     FirstDay d = {0};
+    CHECK(!write_outfits(&d,data,0) && !write_outfit_jobs(&d,data,0));
     d.outfits = 1;
+    CHECK(write_outfits(&d,data,7) == SIZE_MAX && write_outfits(&d,data,8) == 8);
+    d.usual_wish[SPONGEBOB] = SALAD+1;
+    // A one-byte shortage must leave even the first job untouched.
+    for (int n = 1; n <= OUTFIT_JOB_COUNT; ++n) {
+        d.outfit_jobs[OUTFIT_JOB_COUNT-n] = (IndoorJob){WORK_IDLE,1};
+        size_t bytes = n * OUTFIT_JOB_BYTES;
+        memset(data,0xab,sizeof data);
+        memcpy(copy,data,sizeof data);
+        CHECK(write_outfit_jobs(&d,data,bytes-1) == SIZE_MAX && !memcmp(data,copy,sizeof data));
+        CHECK(write_outfit_jobs(&d,data,bytes) == bytes && data[bytes] == 0xab);
+    }
     d.tuxedo.phase = WORK_READY;
     d.critic.done = 1;
     for (int i = 0; i < PRIZE_LIMIT; ++i) d.prizes[i].kind = WINTER_PLANT_2;

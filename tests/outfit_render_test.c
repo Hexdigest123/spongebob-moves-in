@@ -693,6 +693,8 @@ static void check_rigs(void)
         CHECK(extra.bones && extra.bones <= own.bones);
         for (int j = 0; j < extra.bones; ++j) CHECK(!strcmp(extra.names[j],own.names[j]));
         CHECK(wearers[i].who == SPONGEBOB || extra.clips[0].count == MEAL_TICKS);
+        if (wearers[i].who == SPONGEBOB) CHECK(extra.clips[1].count == 45);
+        if (wearers[i].who == SQUIDWARD) CHECK(extra.clips[1].count == 60);
         rig_free(&own);
         rig_free(&extra);
     }
@@ -804,6 +806,54 @@ static Reach fitting(int slot)
     Reach r = reach_of(slot,NULL,10,0);
     CHECK(r.left > -CELL/2 && r.right < CELL/2 && r.top > -BASE && r.bottom < CELL-BASE);
     return r;
+}
+
+static void check_job_walks(void)
+{
+    stage();
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+        const OutfitJobDef *job = &outfit_job_defs[i];
+        if (job->place != JOB_WANDER) continue;
+        int who = outfit_defs[job->outfit].who;
+        alone(who,job->outfit);
+        game.gait[who] = (Gait){.distance=11,.weight=1};
+        Image stroll = cell_of(who);
+        Image parade = {0};
+        if (who == SQUIDWARD) {
+            game.day.work[who] = (IndoorJob){WORK_OUTSIDE,work_duration(who)};
+            CHECK(parading(&game,who));
+            parade = cell_of(who);
+            game.day.work[who] = (IndoorJob){0};
+        }
+        game.day.outfit_jobs[i] = (IndoorJob){WORK_OUTSIDE,job->ticks};
+        Image walk = cell_of(who);
+        CHECK(!same(stroll,walk));
+        if (who == SQUIDWARD) {
+            CHECK(!same(walk,parade));
+            UnloadImage(parade);
+        }
+        CHECK(!parading(&game,who));
+        UnloadImage(stroll);
+        UnloadImage(walk);
+        for (int t = 0; t < 60; t += 5) {
+            game.gait[who].distance = t;
+            Reach bounds = fitting(who);
+            CHECK(bounds.bottom-bounds.top > 50 && bounds.right-bounds.left > 15);
+        }
+        change(who,-1);
+        CHECK(!parading(&game,who));
+        Image changed = cell_of(who);
+        outfit_art_sync(&art,NULL); // Reopen in the usual clothes, still on the same job.
+        Image resumed = cell_of(who);
+        CHECK(same(changed,resumed) && !skins());
+        game.day.outfit_jobs[i] = (IndoorJob){WORK_READY,0};
+        Image finished = cell_of(who);
+        CHECK(!same(resumed,finished));
+        UnloadImage(changed);
+        UnloadImage(resumed);
+        UnloadImage(finished);
+        game.day.outfit_jobs[i] = (IndoorJob){0};
+    }
 }
 
 static void check_poses(void)
@@ -1191,6 +1241,7 @@ int main(int argc, char **argv)
     if (argc == 1) {
         CHECK(nothing_read());
         check_loading();
+        check_job_walks();
         check_pictures();
         check_poses();
         check_shapes();

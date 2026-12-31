@@ -162,7 +162,8 @@ static void live(int ticks)
         ++game.clock.ticks;
         if (game.message_time > 0) game.message_time -= 1.f/SIM_HZ;
         if (game.level_ticks) --game.level_ticks;
-        if (game.panel == NO_PANEL && game.tool == BROWSE && game.discovery_ticks) --game.discovery_ticks;
+        if (game.panel == NO_PANEL && game.tool == BROWSE && game.discovery_ticks &&
+            !(game.activity_open && (game.new_outfit || game.special_wish))) --game.discovery_ticks;
         FirstDay before = *day;
         mood_step(&game,1);
         season_live(&game,1,false);
@@ -961,6 +962,99 @@ static void opening_gift(const char *folder)
     CHECK(!game.discovery_ticks && !game.message_time && !season_task_claim(day,SQUIDWARD,NULL));
 }
 
+// A winter award, a recipe and a special wish share one discovery board.
+static void wardrobe_news(bool automatic)
+{
+    found(true,true);
+    skip_to(G_SUIT);
+    listen(TALK_WINTER+G_SUIT);
+    day->season.count = 112;
+    start(SQUIDWARD,true);
+    press(KEY_ESCAPE);
+    game.local_date = 20270107;
+    live(1);
+    CHECK(day->season.over && day->season.count == 113 && prize_count(day,-1) == 1);
+    if (!automatic) {
+        listen(TALK_WINTER_SHORT);
+        waiting_who = SQUIDWARD;
+        CHECK(live_until(collectable,12*SIM_HZ));
+    }
+    CHECK(outfit_earn(day,OUTFIT_ABRASIVE) && outfit_wear(day,SPONGEBOB,OUTFIT_ABRASIVE));
+    game.outfits_seen = day->outfits;
+    day->wishes[KRABS].served = day->wishes[SPONGEBOB].served = 1;
+    day->croutons_made = 1;
+    day->learned[0] = recipes[CROUTONS].did;
+    day->learned[1] = recipes[SEA_SIR_SALAD].did;
+    day->wishes[SPONGEBOB].food = SALAD;
+    CHECK(day_special_wish(day,SPONGEBOB) && day_valid(day));
+    if (automatic) {
+        save_town(2);
+        open_town(2,20271201);
+    } else collect(SQUIDWARD);
+    CHECK(prize_count(day,-1) == 2 && !season_task_claim(day,SQUIDWARD,NULL));
+    CHECK(game.message_time > 0 && strstr(game.message,"Build > Decor > Storage"));
+    game.discovery = SEA_SIR_SALAD;
+    game.discovery_ticks = 2;
+    live(1);
+    CHECK(game.discovery_ticks == 1 && !game.new_outfit && !game.special_wish);
+    live(1);
+    CHECK(game.new_outfit == OUTFIT_SQUIDWARD_SANTA+1 && !game.special_wish);
+    try_on(OUTFIT_SQUIDWARD_SANTA,NULL,NULL);
+    live(1);
+    CHECK(game.special_wish == SPONGEBOB+1 && game.discovery_ticks == 8*SIM_HZ && !game.new_outfit);
+    CHECK(outfit_wear(day,SPONGEBOB,-1));
+    live(1);
+    CHECK(!game.special_wish && !game.discovery_ticks && day->wishes[SPONGEBOB].food == SALAD);
+}
+
+// On a direct return the load retires the shooter. The next tick pays the suit job.
+static void direct_return(int bottles, bool claimed, bool expired)
+{
+    found(true,true);
+    skip_to(G_SUIT);
+    listen(TALK_WINTER+G_SUIT);
+    day->season.count = bottles;
+    if (claimed) CHECK(season_claim(day,0));
+    start(SQUIDWARD,true);
+    CHECK(day->season.loaded == 1);
+    int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    save_town(2);
+    open_town(2,20271201);
+    CHECK(day->season.over && day->season.count == bottles+1);
+    CHECK(prize_count(day,-1) == (bottles == 119 ? 2 : 1));
+    CHECK(!strcmp(game.message,bottles == 112 && claimed ? "The event is over!" :
+                  bottles == 119 && !claimed ? "The event is over! 2 gifts are in Build > Decor > Storage." :
+                                               "The event is over! 1 gift is in Build > Decor > Storage."));
+    if (expired) game.message_time = 0;
+    float left = game.message_time;
+    live(1);
+    CHECK(day->season.opened == 20271201 && !day->season.count && !season_task(day,SQUIDWARD));
+    CHECK(game.new_outfit == OUTFIT_SQUIDWARD_SANTA+1 && game.discovery_ticks == 5*SIM_HZ);
+    if (bottles == 119 && expired) CHECK(!strcmp(game.message,winter->opening));
+    else {
+        const char *total = claimed || expired ? "1 gift is in Build > Decor > Storage." :
+                                                "2 gifts are in Build > Decor > Storage.";
+        CHECK(game.message_time > 0 && strstr(game.message,total));
+        if (bottles == 119) CHECK(game.message_time < left); // No repeat or timer restart.
+        live(2*SIM_HZ);
+        CHECK(game.message_time > 0 && strstr(game.message,total));
+        if (claimed) {
+            editor_message(&game,"Another pickup");
+            live(SIM_HZ);
+            CHECK(!strcmp(game.message,"Another pickup"));
+        }
+        live(SIM_HZ*2);
+        CHECK(game.message_time > 0 && !strcmp(game.message,winter->opening));
+    }
+    live(3*SIM_HZ);
+    CHECK(game.message_time <= 0 && !season_task_claim(day,SQUIDWARD,NULL));
+    CHECK(prizes_stored(day,WINTER_PLANT_2) == 1 && prizes_stored(day,WINTER_PLANT_5) == 1);
+    CHECK(day->kitchen.coins == coins+76 && day->kitchen.xp == xp+19);
+    reopen(20271201);
+    CHECK(!game.message_time && prize_count(day,-1) == 2 && outfit_owned(day,OUTFIT_SQUIDWARD_SANTA));
+    CHECK(day->kitchen.coins == coins+76 && day->kitchen.xp == xp+19);
+}
+
 static void full_storage(void)
 {
     found(true,true);
@@ -1614,6 +1708,13 @@ int main(int argc, char **argv)
         summer();
         ended_treats();
         opening_gift(NULL);
+        wardrobe_news(false);
+        wardrobe_news(true);
+        for (int count = 112; count <= 119; count += 7) {
+            direct_return(count,true,false);
+            direct_return(count,false,false);
+            direct_return(count,false,true);
+        }
         full_storage();
         neighbors();
         busy();

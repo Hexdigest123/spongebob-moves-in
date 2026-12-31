@@ -43,10 +43,10 @@ static void reward(const Ui *ui, UiImage icon, int amount, const char *unit,
             size,ColorAlpha(UI_CREAM,alpha));
 }
 
-void level_banner(const Ui *ui, float y)
+void level_banner(Ui *ui, float y)
 {
     const Game *g = ui->game;
-    if (!ui->draw || !g->level_ticks) return;
+    if (!g->level_ticks || (!ui->draw && g->panel != NO_PANEL)) return;
     float a = fminf(1, g->level_ticks/(.4f*SIM_HZ));
     float half = y > 640 ? 20 : 26;
     int number = town_level(g->day.kitchen.xp).number;
@@ -70,6 +70,8 @@ void level_banner(const Ui *ui, float y)
     }
     if (slot && !g->level_bonus.coins && !g->level_bonus.jelly) {
         Rectangle box = {422,y-half,436,2*half};
+        ui_block_notice(ui,box,3);
+        if (!ui->draw) return;
         DrawRectangleRounded(box,1,16,ColorAlpha(UI_SEA,.96f*a));
         DrawRectangleRoundedLinesEx(box,1,16,3,ColorAlpha(UI_KELP,a));
         ui_image(ui,ui->art->ui[UI_TICK],(Rectangle){430,y-19,38,38},ColorAlpha(WHITE,a),true);
@@ -79,9 +81,13 @@ void level_banner(const Ui *ui, float y)
     }
     float x = slot ? 224 : 350;
     Rectangle strip = {x,y-half,1280-2*x,2*half};
+    Rectangle star = {x+14-half,y-half-3,2*half+6,2*half+6};
+    ui_block_notice(ui,strip,3);
+    ui_block_notice(ui,star,0);
+    if (!ui->draw) return;
     DrawRectangleRounded(strip,1,16,ColorAlpha(UI_SEA,.96f*a));
     DrawRectangleRoundedLinesEx(strip,1,16,3,ColorAlpha(UI_HONEY,a));
-    ui_image(ui,ui->art->ui[UI_XP],(Rectangle){x+14-half,y-half-3,2*half+6,2*half+6},ColorAlpha(WHITE,a),true);
+    ui_image(ui,ui->art->ui[UI_XP],star,ColorAlpha(WHITE,a),true);
     ui_text(ui,ui->art->title,"Level up!",(Vector2){x+122,y},32,ColorAlpha(UI_HONEY,a));
     ui_text(ui,ui->art->title,TextFormat("Lv %d",number),(Vector2){x+230,y},27,ColorAlpha(UI_AQUA,a));
     reward(ui,UI_COINS,g->level_bonus.coins," coins",x+278,y,154,a);

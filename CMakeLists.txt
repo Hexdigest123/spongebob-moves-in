@@ -187,7 +187,8 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
-                  prizes prizes_play prizes_render wardrobe outfit_render winter_render season season_play season_debt)
+                  prizes prizes_play prizes_render wardrobe outfit_render outfit_walk
+                  winter_render season season_play season_debt)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|save_fault|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -209,5 +210,6 @@ if(BUILD_TESTING)
     set_tests_properties(save_fault PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     set_tests_properties(save_loop PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play winter_recovery PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    add_test(NAME city_menu_render COMMAND "./city_menu_test${CMAKE_EXECUTABLE_SUFFIX}" --draw)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render city_menu_render winter_render season_play winter_recovery PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

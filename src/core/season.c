@@ -534,7 +534,7 @@ static bool jobs_valid(const FirstDay *day, const SeasonDef *def)
         }
         const SeasonTask *task = task_of(day,i);
         if (!task || slot_of(day,task->who) != i || !day_present(day,task->who) ||
-            day->work[task->who].phase != WORK_IDLE ||
+            day->work[task->who].phase != WORK_IDLE || day_outfit_job(day,task->who) >= 0 ||
             (task->who == SQUIDWARD && day->tuxedo.phase != WORK_IDLE)) return false;
         if (hand.job.phase == WORK_READY ? hand.job.ticks != 0 :
             hand.job.phase != (task->indoors ? WORK_INSIDE : WORK_OUTSIDE) || s->over || s->closed ||

@@ -65,7 +65,10 @@ neighbors keep their faces and names. Buying a home with a new look upgrades
 the save to BBC6, which Wave 25 and earlier builds cannot open.
 After Full house, open City from Town progress or Build. Expansion shows
 the Story population and the next two goals. Each chain keeps its own allowance.
-Live wishes compares orders with the pantry, pickups and cooking. Pick a dish
+Live wishes shows the full Pantry count and how many servings are Free for
+civilians. Story can reserve scarce dishes even while a special wish hides
+the usual order. To make accounts for those orders, counter assignments,
+finished batches and food already cooking. Pick a dish
 to see waiting and assigned orders for that business across all dishes in the
 current filter. Choose Follow or Find home to locate a diner. Use the wheel or
 on-screen arrows for more results. Locations shows each
@@ -295,6 +298,16 @@ a card and Tab switches residents. SpongeBob's Abrasive Side needs level 8 and
 Squidward's house. For the tuxedo, click Squidward > Look for Old Tuxedo and
 collect it at his house after one hour (3 min at 20x). A town with an outfit
 is saved as BBF1. Back up before switching to an earlier build.
+Put on the tuxedo or the Abrasive Side to see extra jobs below the cards.
+Pick a job, then Start. You can change clothes and still collect once from
+the job or its bubble. The Jail job needs Man Ray's Jail at level 18.
+Keep a spare Banana Banana Bread for Squidward in his tuxedo (125 coins,
+20 XP) or Sea Sir Salad for SpongeBob in his Abrasive Side (220 coins, 48 XP).
+Click a Special Wish announcement to find him and drag the dish to his cloud.
+On SpongeBob's menu you can choose Town fishing or Outfits right away,
+even while the level-up banner is showing.
+Changing clothes before serving brings back the ordinary wish for free.
+Once he starts eating, the reward is yours even if he changes clothes.
 At level 5 with an open Bakery, choose Build > Places > Homes > Anchor House to welcome
 Pearl. Her first wish is a Krabby Patty. Click Pearl > Anchor House to find her home.
 Click Pearl or Mr. Krabs > Weekly allowance, or Krusty Krab > Allowance.

@@ -100,3 +100,18 @@ void dialogue_panel(Ui *ui)
     ui_text(ui,ui->art->title,"Skip",(Vector2){1051,634},31,UI_CREAM);
     ui_key_chip(ui,"Esc",(Vector2){1141,634},30);
 }
+
+// Up to three centered rows of about the same length. The size shrinks if they need more.
+void ui_sentence(const Ui *ui, const char *text, Rectangle box, float size, Color fill)
+{
+    if (!ui->draw) return;
+    Font font = ui->art->body;
+    char rows[SPEECH_ROWS][SPEECH_CHARS+1], even[SPEECH_ROWS][SPEECH_CHARS+1];
+    int count = wrap(font,text,size,box.width,rows);
+    while ((!count || count > 3 || count*size*1.08f > box.height) && size > 8)
+        count = wrap(font,text,size -= 1,box.width,rows);
+    for (float width = box.width-12; width > box.width/2 && wrap(font,text,size,width,even) == count; width -= 12)
+        memcpy(rows,even,sizeof rows);
+    Vector2 p = {box.x+box.width/2,box.y+box.height/2-(count-1)*size*.54f};
+    for (int i = 0; i < count; ++i) ui_text(ui,font,rows[i],(Vector2){p.x,p.y+i*size*1.08f},size,fill);
+}

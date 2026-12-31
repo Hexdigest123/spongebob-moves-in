@@ -18,6 +18,7 @@ typedef struct {
     int outfit;          // -1 in the usual clothes, also when a file can't be used
     Texture2D skin, wand;
     const RigData *meal; // Eating clip for those who have drawings of it in their usual clothes only
+    const RigData *walk; // Clip 1 of a wandering job, even after changing clothes
     // Hat, wings, sleeves or skirt. The joints are numbered as in the resident's own rig.
     const RigData *rig;
     Texture2D sheet;

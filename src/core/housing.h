@@ -73,7 +73,8 @@ bool civilian_hungry(const CityHome *home);
 uint64_t city_served(const City *city);
 bool city_deliver(City *city, CityId fish, uint64_t offer, int food, Payout *paid);
 
-// All remaining servings of this scarce dish belong to current or queued Story wishes.
+bool civilian_scarce(int food); // Story portions have priority for manual delivery.
+// All remaining servings of this scarce dish belong to current, queued or deferred Story wishes.
 bool civilian_reserved(const FirstDay *day, int food);
 
 #endif
