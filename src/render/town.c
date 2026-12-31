@@ -1100,7 +1100,7 @@ static void foreman(const Game *g, const Art *art)
 }
 
 // Those who walk the street and aren't residents.
-enum { GARY = RESIDENT_COUNT, STAN, WALKERS };
+enum { GARY = RESIDENT_COUNT, STAN, FIRST_SITE, WALKERS = FIRST_SITE+TOWN_WORK_LIMIT };
 
 static void residents(const Game *game, const Art *art, float depth, bool drawn[WALKERS])
 {
@@ -1121,6 +1121,14 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
                 who = i;
             }
         }
+        int site = -1;
+        for (int i = 0; i < art->cast->site_count; ++i) {
+            Vector2 p = art->cast->sites[i].position;
+            if (!drawn[FIRST_SITE+i] && p.x+p.y <= nearest) {
+                nearest = p.x+p.y;
+                site = i;
+            }
+        }
         const Winter *event = &game->winter;
         bool stan = !drawn[STAN] && event->visitor && event->position.x+event->position.y <= nearest;
         if (stan) nearest = event->position.x+event->position.y;
@@ -1139,6 +1147,16 @@ static void residents(const Game *game, const Art *art, float depth, bool drawn[
             if (box.y+box.height > depth) break;
             drawn[STAN] = true;
             foreman(game,art);
+            continue;
+        }
+        if (site >= 0) {
+            Vector2 p = art->cast->sites[site].position;
+            Vector2 feet = cell_screen(game->camera,p.x,p.y);
+            if (feet.y > depth) break;
+            drawn[FIRST_SITE+site] = true;
+            float z = zoom_scale(game->camera.zoom);
+            draw_shadow(feet,50*z,.47f,1);
+            draw_site_worker(art,site,feet,z,false);
             continue;
         }
         if (who < 0) break;
@@ -1343,6 +1361,11 @@ static void mask_performers(const Game *g, const Art *art, float base)
 {
     if (g->mode != STORY) return;
     art->cast->masking = true;
+    for (int i = 0; i < art->cast->site_count; ++i) {
+        Vector2 p = art->cast->sites[i].position;
+        Vector2 feet = cell_screen(g->camera,p.x,p.y);
+        if (feet.y > base) draw_site_worker(art,i,feet,zoom_scale(g->camera.zoom),true);
+    }
     bool snag = net_mishap(g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_outside(g,i) || (snag && (i == PATRICK || i == SQUIDWARD))) continue;

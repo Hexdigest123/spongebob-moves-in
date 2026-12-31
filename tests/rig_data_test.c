@@ -397,6 +397,30 @@ static void check_coaster(const RigData *rig)
     }
 }
 
+static void check_worker(const RigData *rig, bool walking)
+{
+    const RigClip clip = rig->clips[0];
+    CHECK(rig->bones == (walking ? 10 : 11));
+    CHECK(rig->vertices == (walking ? 635 : 651) && rig->triangles == (walking ? 675 : 690));
+    // Both painted hammers move with the arms. The working rig adds
+    // independent elbow joints. Check the full swing and sheet margins.
+    int arm[] = {rig_joint(rig,walking ? "BN_SHOULDER_L" : "BN_ELBOW_L"),
+                 rig_joint(rig,walking ? "BN_SHOULDER_R" : "BN_ELBOW_R")};
+    float reach[2] = {0};
+    for (int f = 0; f < clip.count; ++f) {
+        const RigMatrix *pose = clip.frames+f*rig->bones;
+        for (int i = 0; i < rig->vertices; ++i) {
+            const RigVertex *v = rig->points+i;
+            float p[3];
+            place(v,pose,p);
+            CHECK(fabsf(p[0])*10.4f < 72 && p[1]*10.4f < 120 && p[1]*10.4f > -24);
+            for (int j = 0; j < 2; ++j)
+                if (v->joints[0] == arm[j]) reach[j] = fmaxf(reach[j],p[1]);
+        }
+    }
+    for (int j = 0; j < 2; ++j) CHECK(reach[j] > (walking ? 3.5f : 7.5f));
+}
+
 static void check_asset(const char *name)
 {
     char path[128];
@@ -406,12 +430,14 @@ static void check_asset(const char *name)
         fprintf(stderr, "Cannot load %s\n", path);
         exit(EXIT_FAILURE);
     }
-    const int lap = !strcmp(name,"ferris-wheel") ? 120 : !strcmp(name,"rollercoaster") ? 600 : 0;
+    const int lap = !strcmp(name,"ferris-wheel") ? 120 : !strcmp(name,"rollercoaster") ? 600 :
+                    !strcmp(name,"worker-walk") ? 28 : !strcmp(name,"worker-work") ? 280 : 0;
     CHECK(rig.points && rig.indices && rig.clips[0].count);
     if (lap) CHECK(rig.clips[0].count == lap && !rig.clips[1].count && rig.body_triangles == rig.triangles);
     else CHECK(rig.clips[1].count);
     if (lap == 120) check_wheel(&rig);
     if (lap == 600) check_coaster(&rig);
+    if (lap == 28 || lap == 280) check_worker(&rig,lap == 28);
     if (!strcmp(name, "krabs")) check_wish_props(&rig,false);
     if (!strcmp(name, "spongebob")) {
         check_wish_props(&rig,true);
@@ -490,7 +516,7 @@ int main(void)
     const char *names[] = {"krabs", "spongebob", "dave", "patrick",
                            "squidward", "sandy", "judy", "harry", "plankton", "larry", "puff",
                            "toasterbot", "officer", "neptune", "pearl", "gene", "manray", "gary",
-                           "ferris-wheel", "rollercoaster"};
+                           "ferris-wheel", "rollercoaster", "worker-walk", "worker-work"};
     check_sampling();
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) check_asset(names[i]);
     return 0;
