@@ -264,6 +264,8 @@ static void draw_frame(const Game *game, const Art *art, Viewport view,
                        bool diagnostics) {
   if (!front_end(game) && game->mode == STORY)
     pose_actors(game, art);
+  else if (!front_end(game))
+    pose_snowballs(game, art); // The Fort also snows in Sandbox.
   BeginDrawing();
   ClearBackground((Color){10, 52, 72, 255});
   if (view.scale > 0) {

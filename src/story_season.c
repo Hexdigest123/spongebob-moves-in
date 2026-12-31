@@ -171,12 +171,18 @@ static void speak(Game *g)
             season_told(&g->day);
             g->dirty = true;
         }
-        return;
+        scene = snow_scene(&g->day);
+        if (scene < 0) return;
     }
-    if (g->message_time > 0 || g->level_ticks || g->discovery_ticks > 0 || g->pending_talk || cake_airborne(g)) return;
+    if (g->talk_pause || g->activity_open || g->message_time > 0 || g->level_ticks || g->discovery_ticks > 0 ||
+        g->pending_talk || cake_airborne(g)) return;
     if (g->winter.due || g->winter.firing || g->winter.flight) return; // Watch the bottles first.
     story_deselect(g);
     story_talk(g,scene);
+    if (scene >= TALK_SNOW && scene <= TALK_SNOW_FAREWELL) {
+        if (g->panel == TALK_PANEL && scene < TALK_SNOW_END) g->talk_return = SNOW_PANEL;
+        return;
+    }
     // The panel then shows what comes next. The first launch is a click on the shooter.
     const SeasonGoal *goal = season_goal(&g->day);
     if (g->panel == TALK_PANEL && season_running(&g->day) && !(goal && goal->type == GOAL_LAUNCH))
@@ -201,7 +207,11 @@ void season_live(Game *g, int ticks, bool waiting)
     if (g->mode != STORY || ticks <= 0) return;
     g->dirty |= season_close(&g->day,g->local_date,0);
     editor_expire_season_preview(g);
-    if (calm(g,waiting)) turn_page(g);
+    if (calm(g,waiting)) {
+        if (!g->activity_open && g->talk_pause)
+            g->talk_pause = g->talk_pause > ticks ? g->talk_pause-ticks : 0;
+        turn_page(g);
+    }
     street(g,ticks);
     if (calm(g,waiting)) speak(g);
 }
@@ -210,6 +220,7 @@ void season_live(Game *g, int ticks, bool waiting)
 
 bool season_became_ready(const FirstDay *before, const FirstDay *now)
 {
+    if (before->snow.rent && !now->snow.rent) return true;
     for (int i = 0; i < SEASON_HANDS; ++i)
         if (before->season.jobs[i].job.ticks && !now->season.jobs[i].job.ticks) return true;
     const SeasonDef *def = season_def(now);
@@ -227,6 +238,8 @@ bool season_gift_ready(const Game *g)
 
 const char *season_busy(const Game *g, int who)
 {
+    int phase = snow_job(&g->day,who).phase;
+    if (phase) return phase == WORK_READY ? "Collect the Snow Wars reward" : "Playing Snow Wars";
     const SeasonTask *task = season_task(&g->day,who);
     return !task ? NULL : day_job(&g->day,who).phase == WORK_READY ? "Collect the event reward first" : task->name;
 }
@@ -315,14 +328,136 @@ static void claim_gift(Game *g, int reward)
     g->dirty = true;
 }
 
+/* ---- Snow Wars ------------------------------------------------------------ */
+
+bool snow_pay_waiting(const FirstDay *d)
+{
+    if (!d->snow.step) return false;
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (snow_job(d,i).phase == WORK_READY) return true;
+    return false;
+}
+
+bool snow_can_send(const Game *g, int who)
+{
+    return day_idle(&g->day,who) && resident_available(g,who) && !reacting(g,who) && !snow_assigned(g,who);
+}
+
+static void snow_collect(Game *g, int who)
+{
+    FirstDay *d = &g->day;
+    if ((g->panel != NO_PANEL && g->panel != SNOW_PANEL) || snow_job(d,who).phase != WORK_READY) return;
+    int coins = d->kitchen.coins, xp = d->kitchen.xp;
+    Payout job;
+    if (!snow_claim(d,who,&job)) {
+        editor_message(g,"No room for the reward. Come back to collect it.");
+        return;
+    }
+    Payout total = {d->kitchen.coins-coins,d->kitchen.xp-xp,0};
+    pickup_reward(g,g->pointer,total);
+    editor_message(g,TextFormat("%s   +%d coins   +%d XP",
+                   total.xp > job.xp ? "Goal complete!" : resident_names[who],total.coins,total.xp));
+    if (snow_dialogue(d) || (!snow_open(d) && !snow_pay_waiting(d))) g->panel = NO_PANEL;
+    g->dirty = true;
+    g->cue = CUE_COLLECT;
+}
+
+static void fort_action(Game *g, bool store)
+{
+    FirstDay *d = &g->day;
+    int index = snow_fort_index(d,&g->town);
+    if (index < 0 || ((store || g->panel != NO_PANEL) &&
+        (g->panel != DECOR_PANEL || g->decor_index != index))) return;
+    if (store) {
+        FirstDay before = *d;
+        Town town = g->town;
+        if (!snow_fort_store(d,&g->town)) return;
+        if (!story_layout_changed(g,FORT_SQUIDWARD)) {
+            *d = before;
+            g->town = town;
+            return;
+        }
+        g->decor_index = g->hovered = g->moving = -1;
+        g->find_left = 0;
+        editor_message(g,"Fort Squidward is in Build > Decor > Storage. Rent is paused.");
+        g->cue = CUE_STASH;
+    } else {
+        Payout paid;
+        if (!snow_fort_collect(d,&paid)) {
+            if (!d->snow.rent) editor_message(g,"No room for the rent. It will wait here.");
+            return;
+        }
+        pickup_reward(g,g->pointer,paid);
+        editor_message(g,TextFormat("Fort Squidward   +%d coins   +%d XP",paid.coins,paid.xp));
+        g->cue = CUE_COLLECT;
+    }
+    story_deselect(g);
+    g->panel = NO_PANEL;
+    g->dirty = true;
+}
+
+static void send_snow(Game *g, int task)
+{
+    FirstDay *d = &g->day;
+    if (g->panel != SNOW_PANEL || !snow_task_open(d,task)) return;
+    int who = snow_tasks[task].who;
+    if (!snow_can_send(g,who) || !snow_task_start(d,task)) return;
+    g->walkers[who].rest = 0;
+    if (g->snow_pick == who+1) g->snow_pick = 0;
+    g->dirty = true;
+    g->message_time = 0;
+    g->cue = CUE_TAP;
+    // Keep multi-job lists open so the player can send everyone together.
+    const SnowGoal *goal = snow_goal(d);
+    if (snow_dialogue(d) || !goal || !goal->tasks[1]) g->panel = NO_PANEL;
+}
+
+static void choose_fighter(Game *g, Action action)
+{
+    FirstDay *d = &g->day;
+    int who = action.value, first = g->snow_pick-1;
+    if (g->panel != SNOW_PANEL || !snow_fights_open(d) || d->snow.fighters || d->snow.fight_pause ||
+        !snow_fighter(d,who)) return;
+    if (action.type == ACT_SNOW_PICK) {
+        if (first == who) g->snow_pick = 0;
+        else if (snow_can_send(g,who)) g->snow_pick = who+1;
+        else return;
+    } else {
+        if (!snow_can_send(g,first) || !snow_can_send(g,who) || !snow_fight_start(d,first,who)) return;
+        g->walkers[first].rest = g->walkers[who].rest = 0;
+        g->snow_pick = 0;
+        g->panel = NO_PANEL;
+        g->dirty = true;
+    }
+    g->cue = CUE_TAP;
+    g->message_time = 0;
+}
+
 void season_action(Game *g, Action action)
 {
     FirstDay *d = &g->day;
     if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0) return;
     bool open = g->panel == SEASON_PANEL;
     switch (action.type) {
+    case ACT_SNOW:
+        if ((!open && g->panel != NO_PANEL) || (!snow_open(d) && !snow_pay_waiting(d))) return;
+        story_deselect(g);
+        g->panel = SNOW_PANEL;
+        g->snow_pick = 0;
+        g->message_time = g->find_left = 0;
+        g->cue = CUE_OPEN;
+        break;
+    case ACT_SNOW_START: send_snow(g,action.value); break;
+    case ACT_SNOW_CLAIM: snow_collect(g,action.value); break;
+    case ACT_SNOW_PICK: case ACT_SNOW_FIGHT: choose_fighter(g,action); break;
+    case ACT_SNOW_PLACE:
+        if (g->panel == SNOW_PANEL || (g->panel == BUILD_PANEL && g->build_page == STORAGE_PAGE))
+            story_place_snow(g,action.value);
+        break;
+    case ACT_FORT_STORE: case ACT_FORT_RENT: fort_action(g,action.type == ACT_FORT_STORE); break;
     case ACT_SEASON: case ACT_STAN:
-        if (g->panel != NO_PANEL || !season_running(d) || (action.type == ACT_STAN && !g->winter.visitor)) return;
+        if ((g->panel != NO_PANEL && (g->panel != SNOW_PANEL || action.type != ACT_SEASON)) ||
+            !season_running(d) || (action.type == ACT_STAN && !g->winter.visitor)) return;
         story_deselect(g);
         g->panel = SEASON_PANEL;
         g->message_time = g->find_left = 0;

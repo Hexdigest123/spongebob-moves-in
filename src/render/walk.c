@@ -2,6 +2,7 @@
 #include "core/boardwalk.h"
 #include "core/city_route.h"
 #include "core/level.h"
+#include "core/snow.h"
 #include "core/streets.h"
 
 #include <limits.h>
@@ -130,6 +131,7 @@ static int lagoon_quiet(Game *g)
 
 void walk_reset(Game *g)
 {
+    g->snowballs = (Snowballs){0};
     g->lagoon_walker = 0;
     g->beach_blocked = 0;
     g->lagoon_seed = (g->walk_seed ^ 0x6a09e667u) | 1u;
@@ -161,6 +163,9 @@ void walk_reset(Game *g)
             enter_venue(g,i,MUSEUM_LOT);
         } else if (i == PATRICK && g->day.work[i].phase == WORK_OUTSIDE) {
             lift_rock(g);
+        } else if (snow_job(&g->day,i).phase == WORK_INSIDE) {
+            // Snow Wars has its own doors, including the Fort, which isn't a lot.
+            continue;
         } else if (day_job(&g->day,i).phase == WORK_INSIDE || g->day.visits[i] > 0 ||
                    (i == GENE && g->day.critic.phase == CRITIC_LEAVING)) {
             Walker *w = &g->walkers[i];
@@ -177,6 +182,7 @@ void walk_reset(Game *g)
     stage_critic(g);
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->walkers[i].lagoon_guest && day_built(&g->day,LAGOON_LOT)) stage_lagoon(g,i);
+    snow_walk(g,0,true,(bool[RESIDENT_COUNT]){0});
     gary_reset(g);
 }
 
@@ -197,6 +203,7 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
         // Someone indoors reserves a clear doorstep for when they emerge.
         if (i == who || !day_present(&g->day,i)) continue;
         const Walker *other = &g->walkers[i];
+        if (other->snow.inside) continue;
         if (other->sign_wait >= SIGN_STEP || (offsite(&g->day,i) && lagoon_gate(g,i) < 0)) continue;
         // Shared entrances stay open. The indoor guest picks a fresh exit
         // on departure, even if a different group has used the stair since.
@@ -212,6 +219,13 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
                 fminf(fabsf(mark.y-start.y),fabsf(mark.y-end.y)) < 96) return i;
         }
         Cell d = other->elapsed ? other->route[other->remaining-1] : other->cell;
+        // A snow fight can last an hour. Keep the two feet clear, but let
+        // passers-by use the next tile, including in a narrow lane.
+        if (other->snow.leg && !other->elapsed) {
+            if (b.x == d.x && b.y == d.y) return i;
+            if (other->snow.transfer && b.x == other->snow.mark.x && b.y == other->snow.mark.y) return i;
+            continue;
+        }
         // A whole route can be temporarily cut off by a distant pedestrian's
         // six-tile visual buffer. After yielding, allow a single-file pass.
         // Both ends of the other walker's actual stride remain reserved.
@@ -376,7 +390,7 @@ static bool pass_neighbor(Game *g, int who, bool patrol)
             int x = c.x-start.x+RADIUS, y = c.y-start.y+RADIUS;
             if (x < 0 || y < 0 || x >= WIDTH || y >= WIDTH || seen[y][x] ||
                 !walkable(g,c) ||
-                (free_walk && clearing(&g->day,c)) ||
+                ((free_walk || w->snow.leg) && clearing(&g->day,c)) ||
                 blocker(g,who,from.cell,c,patrol || w->phase == RETURN_HOME) >= 0) continue;
             seen[y][x] = true;
             int at = count++;
@@ -810,12 +824,14 @@ static Vector2 door_offset(int kind)
     // Doors face the front of the projected sprite, not its back corner.
     switch (kind) {
     case KRUSTY_KRAB: return threshold(kind,682,546,451,434);
+    case BAKERY: return threshold(kind,450,480,299,428); // Sill of the red door.
     case GYM: return threshold(kind,566,462,392,396);
     case PUFF_HOME: return threshold(kind,450,416,214,295); // Under the striped awning.
     case CINEMA: return threshold(kind,450,484,310,394);
     case ROCKET: return threshold(kind,321,594,167,464); // Board via the deck below the raised hatch.
     case MUSEUM: return threshold(kind,670,756,476,647); // Top of the entrance ramp.
     case CHUM_BUCKET: return threshold(kind,280,502,200,469);
+    case FORT_SQUIDWARD: return threshold(kind,146,408,115,386);
     case WORKSHOP: return threshold(kind,338,393,262,347);
     case POLICE_STATION: return threshold(kind,446,438,354,374); // Top stair below the double doors.
     case JAIL: return threshold(kind,654,574,580,532); // Sill of the small entrance on the right.
@@ -1407,6 +1423,18 @@ void walk_layout_changed(Game *g, int changed_kind)
         if (!day_present(&g->day,i)) continue;
         Walker *w = &g->walkers[i];
         if (w->lagoon_guest) continue;
+        if (w->snow.leg) {
+            // The new route starts at the end of the current stride. A guest
+            // indoors has no street reservation and must keep the actual door.
+            w->snow.retry = 0;
+            if (w->snow.inside) continue;
+            w->snow.reserved = false;
+            if (w->snow.transfer || w->phase == ENTER_HOUSE || w->phase == EXIT_HOUSE) {
+                w->snow.transfer = w->doorway = 0;
+                w->position = (Vector2){w->cell.x,w->cell.y};
+                w->phase = STROLL;
+            }
+        }
         if (w->sign_wait) {
             if (changed_kind != GOO_SIGN) continue;
             w->sign_wait = 0;
@@ -1594,6 +1622,22 @@ static void hop(Game *g, int who, bool working)
             }
         }
     }
+}
+
+// Use the same hop, collision check and short detour as other commuters.
+// The Snow Wars clock alone decides arrival, never day_work_enter().
+bool snow_stride(Game *g, int who, int duration)
+{
+    Walker *w = &g->walkers[who];
+    if (!w->elapsed) {
+        if (!w->remaining) return false;
+        Cell next = w->route[w->remaining-1];
+        if (!walkable(g,next) || clearing(&g->day,next)) return false;
+        if (blocker(g,who,w->cell,next,true) >= 0 && !pass_neighbor(g,who,true)) return false;
+        w->duration = duration;
+    }
+    hop(g,who,true);
+    return true;
 }
 
 static bool on_mark(const Walker *w)
@@ -2289,6 +2333,11 @@ static void cancel_outing(Game *g)
 
 void walk_step(Game *g, int ticks)
 {
+    walk_steps_from(g,0,ticks);
+}
+
+void walk_steps_from(Game *g, int offset, int ticks)
+{
     if (ticks <= 0) return;
     bool held = (g->tool != BROWSE && g->tool != ROADS) || (g->panel != NO_PANEL && g->panel != WORK_PANEL &&
                 g->panel != PRODUCTION_PANEL && g->panel != PLANT_PANEL && g->panel != UPGRADE_PANEL &&
@@ -2297,7 +2346,7 @@ void walk_step(Game *g, int ticks)
                 g->panel != DESTINATION_PANEL && g->panel != LEASH_PANEL && g->panel != OUTING_PANEL &&
                 g->panel != MUSEUM_PANEL && g->panel != COOKOFF_PANEL && g->panel != ALLOWANCE_PANEL &&
                 g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL &&
-                g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL);
+                g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL && g->panel != SNOW_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
@@ -2337,8 +2386,11 @@ void walk_step(Game *g, int ticks)
              day_working(&g->day,SQUIDWARD) || g->day.visits[SQUIDWARD] ||
              enjoying_meal(g,SQUIDWARD) || g->clarinet_left ||
               (g->focus_left > 0 && g->focus_who == SQUIDWARD))) cancel_retreat(g);
+        bool snow[RESIDENT_COUNT] = {0};
+        snow_walk(g,offset+tick,false,snow);
         for (int i = 0; i < RESIDENT_COUNT; ++i) {
             if (!day_present(&g->day,i)) continue;
+            if (snow[i]) continue;
             if (i == PATRICK && mishap) continue;
             if (i == SQUIDWARD && g->encounters.retreat) {
                 if (!held) retreat_step(g);

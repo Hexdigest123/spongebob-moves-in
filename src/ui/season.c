@@ -176,6 +176,7 @@ static const char *occupied(const Game *g, int who)
     if (g->celebration_left[who]) return "Celebrating";
     int trip = day_trip(d,who);
     if (trip >= 0) return d->trips[trip].ticks ? "Out jellyfishing" : "Collect the catch first";
+    if (snow_job(d,who).phase) return season_busy(g,who);
     if (day_job(d,who).phase == WORK_READY) return "Collect the reward first";
     if (tiki_busy(d,who)) return "At Ticki Tacka Town";
     if (lagoon_busy(d,who)) return "At Goo Lagoon";
@@ -355,6 +356,9 @@ void season_panel(Ui *ui)
               1012,82,176,24,left > 1 ? UI_CREAM : UI_HONEY);
     }
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1192,70},78,NULL,(Action){ACT_CLOSE,0},true);
+    if (snow_open(d) || snow_pay_waiting(d))
+        ui_bar_button(ui,UI_BLUE,(Rectangle){97,54,220,48},snow_pay_waiting(d) ? "Snow Wars!" : "Snow Wars",
+                      (Action){ACT_SNOW,0},true);
     goal_card(ui);
     int who[HELPERS], count = helpers(def,who);
     for (int i = 0; i < count; ++i)
@@ -373,9 +377,13 @@ void season_button(Ui *ui)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
-    if (!season_running(d) || g->drag_food >= 0) return;
+    if (g->drag_food >= 0 || (!season_running(d) && !snow_pay_waiting(d))) return;
     Rectangle r = season_button_box();
     Vector2 p = {r.x+r.width/2,r.y+44};
+    if (!season_running(d)) {
+        ui_icon_button(ui,UI_HOLIDAYS,GLYPH_NONE,p,84,"Snow Wars",(Action){ACT_SNOW,0},true);
+        return;
+    }
     bool gift = season_gift_ready(g);
     ui_icon_button(ui,looks[d->season.id].button,GLYPH_NONE,p,84,looks[d->season.id].label,(Action){ACT_SEASON,0},true);
     if (!ui->draw || !gift) return;
@@ -384,4 +392,155 @@ void season_button(Ui *ui)
     DrawCircleV(dot,13,UI_HONEY);
     DrawCircleV(dot,10,RED);
     ui_text(ui,ui->art->title,"!",dot,20,UI_CREAM);
+}
+
+/* ---- Snow Wars ------------------------------------------------------------ */
+
+static void snow_portrait(const Ui *ui, int who, float x, float y, float height, Color tint)
+{
+    float width = height*(who == PATRICK ? .84f : who == SQUIDWARD ? .43f : who == PLANKTON ? .5f :
+                          who == SANDY ? .97f : .8f);
+    ui_figure(ui,who,(Rectangle){x-width/2,y,width,height},tint);
+}
+
+static void snow_row(Ui *ui, int task, bool done, float y)
+{
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
+    const SnowTask *t = &snow_tasks[task];
+    int who = t->who;
+    bool active = snow_task(d,who) == t;
+    IndoorJob job = snow_job(d,who);
+    bool ready = active && job.phase == WORK_READY;
+    bool start = !done && !active && snow_task_open(d,task) && snow_can_send(g,who);
+    Color trim = ready ? UI_HONEY : done ? UI_KELP : UI_AQUA;
+    box(ui,(Rectangle){102,y,681,56},trim,2);
+    if (ui->draw) {
+        snow_portrait(ui,who,136,y+3,50,WHITE);
+        label_left(ui,t->name,170,y+16,430,23,done ? UI_KELP : UI_CREAM);
+        const char *pay = t->reward.coins ? TextFormat("%d coins   %d XP",t->reward.coins,t->reward.xp) :
+                                           TextFormat("%d XP",t->reward.xp);
+        label_left(ui,TextFormat("%s   /   %d min   /   %s",catalog[t->target].name,t->seconds/60,pay),
+                   170,y+40,425,18,UI_HONEY);
+    }
+    if (ready || start) {
+        ui_bar_button(ui,ready ? UI_GREEN : UI_BLUE,(Rectangle){608,y+3,166,50},ready ? "Collect" : "Start",
+                      ready ? (Action){ACT_SNOW_CLAIM,who} : (Action){ACT_SNOW_START,task},true);
+    } else {
+        const char *status = done ? "Done" : !active && t->target == FORT_SQUIDWARD &&
+            d->snow.fort == FORT_STORED ? "Place Fort first" : !active ? "Busy" :
+            job.phase != WORK_GOING ? ui_countdown(job.ticks) : snow_hand(d,who)->ticks ? "On the way" : "Returning";
+        label(ui,status,690,y+28,150,24,trim);
+    }
+}
+
+static void snow_jobs(Ui *ui)
+{
+    const FirstDay *d = &ui->game->day;
+    const SnowGoal *goal = snow_goal(d);
+    int scene = snow_dialogue(d);
+    if (!snow_open(d)) {
+        label(ui,"The snow has melted",443,163,638,36,UI_CREAM);
+        label(ui,"Collect your rewards. Snow Wars returns next winter.",443,215,640,24,UI_HONEY);
+        int row = 0;
+        for (int i = 0; i < SNOW_HANDS; ++i)
+            if (d->snow.hands[i].task) snow_row(ui,d->snow.hands[i].task,false,267+75*row++);
+        return;
+    }
+    if (goal) {
+        int step = d->snow.step ? d->snow.step : 1;
+        label(ui,TextFormat("Step %d of %d    /    25 coins + 25 XP per goal",step,SNOW_STEPS),443,126,644,23,UI_HONEY);
+        label(ui,goal->name,443,165,652,32,UI_CREAM);
+    }
+    bool restore = d->snow.fort == FORT_STORED;
+    int gift = goal ? goal->gift : restore ? FORT_SQUIDWARD : 0;
+    if (scene || !goal || gift) {
+        int kind = gift ? gift : FORT_SQUIDWARD;
+        if (ui->draw) ui_image(ui,ui->art->objects[kind],(Rectangle){261,202,364,230},WHITE,true);
+        if (scene) {
+            label(ui,"Back in town, your neighbors have something to say.",443,469,643,25,UI_CREAM);
+            ui_bar_button(ui,UI_GREEN,(Rectangle){291,502,304,68},"Back to town",(Action){ACT_CLOSE,0},true);
+        } else if (gift) {
+            bool stored = restore || prizes_stored(d,kind);
+            label(ui,stored ? TextFormat("%s is in storage.",catalog[kind].name) : "Your goal reward needs room in the wallet.",
+                  443,467,625,27,UI_CREAM);
+            if (stored) ui_bar_button(ui,UI_GREEN,(Rectangle){291,502,304,68},"Place for free",
+                                      (Action){ACT_SNOW_PLACE,kind},true);
+            else ui_bar_button(ui,UI_BLUE,(Rectangle){291,502,304,68},"Back to town",(Action){ACT_CLOSE,0},true);
+        } else {
+            label(ui,"Snow Wars complete!",443,153,640,36,UI_HONEY);
+            label(ui,"The Fort makes its own snow all year.",443,481,640,27,UI_CREAM);
+            label(ui,"Click it in town to collect rent, move it or put it away.",443,531,648,23,UI_AQUA);
+        }
+        return;
+    }
+    int rows = 0;
+    while (rows < SNOW_ROWS && goal->tasks[rows]) ++rows;
+    // Keep completed visitors' pickups accessible while the Fort is put away.
+    if (restore) {
+        label(ui,"Fort Squidward is in storage.",443,250,648,27,UI_CREAM);
+        ui_bar_button(ui,UI_GREEN,(Rectangle){291,292,304,68},"Place for free",
+                      (Action){ACT_SNOW_PLACE,FORT_SQUIDWARD},true);
+    }
+    if (!restore && rows <= 2 && ui->draw) {
+        int kind = snow_tasks[goal->tasks[0]].target;
+        ui_image(ui,ui->art->objects[kind],(Rectangle){290,201,304,186},WHITE,true);
+    }
+    for (int i = 0; i < rows; ++i)
+        snow_row(ui,goal->tasks[i],d->snow.done & (1<<i),(rows <= 2 ? 414 : 195)+(d->snow.owed ? 60 : 64)*i);
+    if (rows <= 2)
+        label(ui,"Watch in town and click a timer to come back here.",443,585,642,22,UI_AQUA);
+}
+
+static void snow_pairs(Ui *ui)
+{
+    static const int cast[] = {SPONGEBOB,PATRICK,SQUIDWARD,PLANKTON,KRABS,SANDY};
+    const Game *g = ui->game;
+    const FirstDay *d = &g->day;
+    const SnowWars *s = &d->snow;
+    bool open = snow_fights_open(d), playing = s->fighters != 0;
+    int first = g->snow_pick-1;
+    label(ui,"Snowball Fight!",997,139,337,35,UI_HONEY);
+    label(ui,"1 hour   /   65 coins + 14 XP each",997,179,340,21,UI_CREAM);
+    const char *hint = playing ? (s->fight_ticks ? TextFormat("Time left: %s",ui_countdown(s->fight_ticks)) :
+                                   "Collect your rewards") :
+                       !snow_open(d) ? "Back next winter" : !open ? "Finish step 3 to play" :
+                       s->fight_pause ? TextFormat("Play again in %s",ui_countdown(s->fight_pause)) :
+                       first < 0 ? "Choose the first player" : "Pick a rival to start!";
+    label(ui,hint,997,219,340,23,UI_AQUA);
+    for (int i = 0; i < 6; ++i) {
+        int who = cast[i];
+        bool here = snow_fighter(d,who), selected = first == who;
+        bool fighter = playing && !snow_hand(d,who) && snow_job(d,who).phase;
+        bool claim = fighter && !s->fight_ticks;
+        bool pick = open && !playing && !s->fight_pause && here && (selected || snow_can_send(g,who));
+        float x = 915+164*(i%2), y = 243+124*(i/2);
+        if (ui->draw) snow_portrait(ui,who,x,y,69,here ? WHITE : UI_INK);
+        const char *name = claim ? "Collect" : selected ? "Cancel" : !here ? "Away" :
+                           open && !playing && !s->fight_pause && !pick ? "Busy" : resident_names[who];
+        ActionType action = claim ? ACT_SNOW_CLAIM : first < 0 || selected ? ACT_SNOW_PICK : ACT_SNOW_FIGHT;
+        ui_bar_button(ui,claim || selected ? UI_GREEN : UI_BLUE,(Rectangle){x-79,y+69,158,48},name,
+                      (Action){action,who},claim || pick);
+    }
+}
+
+void snow_panel(Ui *ui)
+{
+    const FirstDay *d = &ui->game->day;
+    ui_panel(ui,board);
+    ui_plank(ui,(Rectangle){356,16,568,82});
+    if (ui->draw) ui_image(ui,ui->art->ui[UI_SNOW_LIGHTS],(Rectangle){372,-2,536,60},WHITE,false);
+    label(ui,"Snow Wars",640,62,520,42,UI_CREAM);
+    if (season_running(d))
+        ui_bar_button(ui,UI_BLUE,(Rectangle){97,54,220,48},"Holidays",(Action){ACT_SEASON,0},true);
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1192,70},78,NULL,(Action){ACT_CLOSE,0},true);
+    box(ui,(Rectangle){85,106,715,540},UI_TEAK,4);
+    box(ui,(Rectangle){813,106,369,540},UI_TEAK,4);
+    snow_jobs(ui);
+    snow_pairs(ui);
+    if (d->snow.owed) {
+        const char *trees = d->snow.owed == 3 ? "Pink Coral Tree and Silver Tree" :
+                            d->snow.owed == 1 ? "Pink Coral Tree" : "Silver Tree";
+        label(ui,TextFormat("Prize storage full. Still owed: %s.",trees),443,630,659,21,UI_HONEY);
+    }
 }

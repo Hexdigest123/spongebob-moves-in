@@ -44,6 +44,7 @@ CAST = {
     "rollercoaster": ("Rollercoaster_Bare", "Rollercoaster@anim", None, None),
     # Winds up, pumps and fires a bottle. Its first frame is the resting pose.
     "bottle-shooter": ("XmassListShooter", "XmassShooter_Anim@Take 001", None, None),
+    "fort-squidward": ("FortSquidward_S", "FortSquidward_Idle@Take 001", None, None),
 }
 # An outfit is the usual mesh in another skin. What some of them wear on top goes
 # into a file of its own, which the town loads only while somebody has one on: the
@@ -55,6 +56,11 @@ OUTFITS = {
     "patrick": ("Patrick_S_Eating", ["Patrick_XmassTree_S"]),
     "squidward": ("Squidward_S_Eating", ["Squidward_S_Santa"]),
 }
+# The six who throw snowballs (HEX-790), and the last frame with the ball in the hand. The
+# clip and the ball go into a file of their own: the joints of the body as in the resident's
+# own file, so an outfit follows, and the ball on the last one.
+THROWERS = {"krabs": ("MrKrabs_S", 31), "spongebob": ("SpongeBob_S", 43), "patrick": ("Patrick_S", 35),
+            "squidward": ("Squidward_S", 34), "sandy": ("Sandy_S", 31), "plankton": ("Plankton_S", 35)}
 # These meshes use the 2048 px atlas of all buildings. Corner and size of the
 # cell in it that is also supplied as a sheet of its own.
 SHEETS = {"ferris-wheel": (0, 256, 512), "rollercoaster": (1024, 1024, 512),
@@ -246,6 +252,8 @@ def motion(skeleton, joints, name, effects=()):
         for side in ("L", "R"):
             transforms[:, joints.index("BN_ELBOW_"+side), :2, :3] *= .78
         transforms[:, :, 0, 3] -= .5
+    if name.startswith("FortSquidward_"):
+        transforms /= 20  # 20 model units to a cell, like the rides.
     if name.endswith("@anim"):
         # Turn the rides round: only then can the coaster's sign be read and
         # does the wheel match its icon. Measure them in town cells of 20 units.
@@ -300,6 +308,13 @@ def export(slug):
         for corner, pulls in TRIMS.get(slug, {}).items():
             for part in (skin.uv, skin.local):
                 part[corner] += sum(share*(part[k] - part[corner]) for k, share in pulls.items())
+    elif slug == "fort-squidward":
+        # The tower is the higher resolution portrait. The rest of the model
+        # (cloud and eight flakes) keeps its original animation and sheet.
+        clips = [base]
+        skin, = skins
+        skin.faces = skin.faces[skin.ids[skin.faces[:, 0], 0] != skin.bones.index("BN_ROOT")]
+        body = len(skin.faces)
     elif slug == "stan":
         clips = [base+name for name in ("idle", "walk", "cheer", "wish", "eating", "deny")]
     elif slug == "krabs":
@@ -388,6 +403,21 @@ def export_outfits(slug):
     write(slug+"-outfits", joints, worn, sum(len(p.faces) for p in worn), [(0, pose if meal else pose[:1])])
 
 
+def export_snow(slug):
+    model, last = THROWERS[slug]
+    skeleton, prop = Skeleton(model), Skeleton(model+"_Snowball")
+    joints = list(dict.fromkeys(b for s in skeleton.skins for b in s.bones))
+    world = motion(skeleton, joints, model+"_IdleSnowball")
+    frames = len(world)
+    ball, = prop.skins
+    hand = prop.matrices(curves.sample(clip(model+"_Snowball@Idle"), np.arange(frames)/30), frames)[ball.bones[0]]
+    hand = hand[:, :3].copy()
+    hand[last+1:] = 0  # From then on the game lets it fly where it has to go.
+    world = np.concatenate([world, hand[:, None]], axis=1)
+    ball.bones = ["BN_SNOWBALL"]
+    write(slug+"-snow", joints+ball.bones, [ball], len(ball.faces), [(0, world.astype("<f4"))])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("actors", nargs="*", help="cast slugs, or all if omitted")
@@ -395,3 +425,5 @@ if __name__ == "__main__":
         export(actor)
         if actor in OUTFITS:
             export_outfits(actor)
+        if actor in THROWERS:
+            export_snow(actor)

@@ -265,6 +265,45 @@ static bool read_season(FirstDay *day, const uint8_t *data, size_t size)
     return needed;
 }
 
+// SNOW: signed LE32, from the end of the opening conversation. The Fort's
+// coordinates can be outside the original square. A job keeps both clocks.
+enum { SNOW_FIELDS = 14 + 3 * SNOW_HANDS };
+
+static void snow_fields(SnowWars *s, int *fields[SNOW_FIELDS])
+{
+    int *own[] = {&s->step, &s->told, &s->done, &s->eureka, &s->farewell, &s->owed,
+                  &s->fighters, &s->fight_ticks, &s->fight_pause,
+                  &s->fort, &s->x, &s->y, &s->facing, &s->rent};
+    _Static_assert(sizeof own / sizeof *own + 3 * SNOW_HANDS == SNOW_FIELDS, "List every field");
+    int n = 0;
+    for (; n < SNOW_FIELDS - 3 * SNOW_HANDS; ++n) fields[n] = own[n];
+    for (int i = 0; i < SNOW_HANDS; ++i) {
+        fields[n++] = &s->hands[i].task;
+        fields[n++] = &s->hands[i].ticks;
+        fields[n++] = &s->hands[i].travel;
+    }
+}
+
+static size_t write_snow(const FirstDay *day, uint8_t *data, size_t room)
+{
+    if (!day->snow.step) return 0;
+    if (room < 4 * SNOW_FIELDS) return SIZE_MAX;
+    SnowWars s = day->snow;
+    int *fields[SNOW_FIELDS];
+    snow_fields(&s, fields);
+    for (int i = 0; i < SNOW_FIELDS; ++i) put32(data + 4 * i, (uint32_t)*fields[i]);
+    return 4 * SNOW_FIELDS;
+}
+
+static bool read_snow(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != 4 * SNOW_FIELDS) return false;
+    int *fields[SNOW_FIELDS];
+    snow_fields(&day->snow, fields);
+    for (int i = 0; i < SNOW_FIELDS; ++i) *fields[i] = get_int(data + 4 * i);
+    return day->snow.step != 0;
+}
+
 typedef struct {
     char tag[5];
     size_t maximum;
@@ -279,7 +318,8 @@ typedef struct {
     X("TUXE", tuxedo, TUXEDO_BYTES) \
     X("CRIT", critic, CRITIC_BYTES) \
     X("PRIZ", prizes, PRIZES_BYTES) \
-    X("SEAS", season, 4 * SEASON_WORDS)
+    X("SEAS", season, 4 * SEASON_WORDS) \
+    X("SNOW", snow, 4 * SNOW_FIELDS)
 #ifndef DAY_PARTS // save_capacity_test substitutes one part that fills the entire budget.
 #define DAY_PARTS STORY_PARTS
 #endif

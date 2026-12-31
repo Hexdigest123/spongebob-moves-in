@@ -349,9 +349,36 @@ in town or let the next event collect them for you. If your wallet is full,
 the pay waits for room. Your gifts stay, and the event returns next December.
 A town that has had an event is saved as BBF1. Back up before switching to an
 earlier build, which cannot open it.
-Sandbox > Build > Seasons holds 14 winter decorations. Previous and Next turn the
-pages, F flips a piece, and some of them glow at night. Back up a Sandbox with
-these pieces before switching to an earlier build, which cannot open it.
+
+Snow Wars
+In winter, reach level 8 with SpongeBob, Patrick, Squidward and Plankton
+in town. Close the panels and give them five quiet seconds to start talking.
+Click Holidays > Snow Wars or a timer to see what to do next. Use Start to
+send neighbors and Collect to get paid, or click their rewards in town.
+Each of the 18 steps pays 25 coins and 25 XP on top of the jobs.
+
+When the Pink Coral Tree or Silver Tree arrives, choose "Place for free"
+or find it in Build > Decor > Storage. If all 256 prize slots are full,
+the game tells you which tree you're still owed and the story continues.
+Putting a prize away keeps its slot.
+
+Four neighbors can throw at once in the first battle. Each attack takes two
+real minutes plus three seconds each way, even at 20x. Move a target and
+they walk to the new spot with their work intact. After step 3 choose any
+two available players for a free Snowball Fight. An hour pays each player
+65 coins and 14 XP. Collect both rewards to start the two-minute break.
+
+In the second battle, finish all six throws and Plankton's invention to get
+Fort Squidward. Place it for free on a clear 2x2 spot. Click the Fort to
+move it, put it away or collect 180 coins and 2 XP every 24 production hours
+all year. Storage pauses rent and cancels unfinished visits. Finished work
+still pays. When winter ends, collect any remaining pay from Snow Wars.
+Next winter the story resumes, or you can play free fights after the ending.
+
+Sandbox > Build > Seasons holds 17 winter pieces. Use Next to find the Pink Coral
+Tree and Silver Tree on page 2 and Fort Squidward on page 3. F flips everything
+except the Fort. Its cloud snows all year. Back up a Sandbox with these pieces
+before switching to an earlier build, which cannot open it.
 
 B          Build
 F          Turn right or flip. Shift+F turns left.

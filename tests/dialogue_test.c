@@ -2,6 +2,7 @@
 #include "editor.h"
 #include "dialogue.h"
 #include "core/level.h"
+#include "core/season.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -298,10 +299,64 @@ static void tutorial(bool early_land, bool early_clear)
     game.city = NULL;
 }
 
+static void snow_conversations(void)
+{
+    const int counts[] = {18,3,3,9,7,4,8,11,7,3,8,6,1,1,1,1,6,10,6,11,4};
+    int total = 0, tuna = 0;
+    for (int scene = TALK_SNOW; scene <= TALK_SNOW_FAREWELL; ++scene) {
+        int n = counts[scene-TALK_SNOW];
+        CHECK(!story_saved_line(&game.day,scene) && !story_line(scene,n));
+        for (int i = 0; i < n; ++i) {
+            const StoryLine *line = story_line(scene,i);
+            CHECK(line && line->text && *line->text && (unsigned)line->face < FACE_COUNT);
+            CHECK(!strstr(line->text,"Treat Shop") && !strstr(line->text,"Spice Shack"));
+            if (line->who == TUNA_SPEAKER) {
+                CHECK(!strncmp(line->text,"Meanwhile",9));
+                ++tuna;
+            }
+            ++total;
+        }
+    }
+    CHECK(total == 128 && tuna == 3);
+    game_init(&game);
+    game.mode = STORY;
+    day_init(&game.day);
+    story_talk(&game,TALK_SNOW);
+    CHECK(game.panel == NO_PANEL && snow_scene(&game.day) == -1);
+    game.day.kitchen.xp = 1875;
+    game.day.lots[PINEAPPLE_LOT] = (Cell){11,22};
+    game.day.lots[PATRICK_LOT] = (Cell){15,1};
+    game.day.lots[SQUIDWARD_LOT] = (Cell){10,1};
+    game.day.lots[CHUM_LOT] = (Cell){13,5};
+    CHECK(season_date(&game.day,20261225) == SEASON_STARTED && snow_scene(&game.day) == TALK_SNOW);
+    story_talk(&game,TALK_SNOW+1);
+    CHECK(game.panel == NO_PANEL);
+    story_talk(&game,TALK_SNOW);
+    for (int i = 0; i < 18; ++i) {
+        CHECK(game.panel == TALK_PANEL && game.talk_index == i && !game.day.snow.step);
+        editor_action(&game,(Action){ACT_TALK_NEXT,0});
+    }
+    CHECK(game.panel == NO_PANEL && game.day.snow.step == 1 && game.dirty && snow_scene(&game.day) == -1);
+    CHECK(season_date(&game.day,20270107) == SEASON_ENDED && snow_scene(&game.day) == TALK_SNOW_FAREWELL);
+    story_talk(&game,TALK_SNOW_FAREWELL);
+    CHECK(game.panel == NO_PANEL && game.talk_pause == TALK_PAUSE);
+    game.local_date = 20270107;
+    season_live(&game,TALK_PAUSE-1,false);
+    CHECK(game.panel == NO_PANEL && game.talk_pause == 1);
+    season_live(&game,1,false);
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_WINTER_SHORT);
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    season_live(&game,TALK_PAUSE,false);
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_SNOW_FAREWELL);
+    editor_action(&game,(Action){ACT_TALK_SKIP,0});
+    CHECK(game.panel == NO_PANEL && snow_scene(&game.day) == -1 && game.day.snow.step == 1);
+}
+
 int main(void)
 {
     tutorial(false,false);
     tutorial(true,false);
     tutorial(true,true);
+    snow_conversations();
     return 0;
 }

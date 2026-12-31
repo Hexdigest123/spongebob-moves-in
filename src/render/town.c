@@ -63,6 +63,7 @@ static Placement place_object(const Game *game, const Art *art, Object obj, int 
         p.dst.y -= lift;
         p.dst.height += lift;
     }
+    p.dst = snow_shake(game,obj.kind,p.dst);
     return p;
 }
 
@@ -950,9 +951,12 @@ static void draw_nap_body(const Game *g, const Art *art, Rectangle box, bool mas
 
 static bool hovering(const Game *g) { return g->panel == NO_PANEL && g->tool == BROWSE; }
 
-static bool hover_actor(const Game *g, int who, Rectangle box)
+static bool hover_actor(const Game *g, const Art *art, int who, Rectangle box)
 {
-    return hovering(g) && resident_hit(g,who,box,g->pointer,0);
+    // Use the same winner that lights up the address or civilian. Keep
+    // street_hit geometric: pick_address itself tests walkers with it.
+    return hovering(g) && !(g->house_hover && snow_busy(g,who)) &&
+           street_hit(g,art,who,box,g->pointer,0);
 }
 
 static void resident_shadow(const Game *g, int who, Rectangle box, Vector2 ground, float opacity)
@@ -991,11 +995,11 @@ static void draw_mishap(const Game *g, const Art *art)
     JellyNet net = {hand,rim,z*(1+.08f*swing),.62f+.38f*swing,PATRICK,resident_dress(art,g,PATRICK).hand};
     resident_shadow(g,PATRICK,pat,(Vector2){pat.x+pat.width*.5f,pat.y+pat.height},1);
     resident_shadow(g,SQUIDWARD,squid,(Vector2){head,squid.y+squid.height+z*lift},1-.023f*lift);
-    if (hover_actor(g,PATRICK,pat) || hover_actor(g,SQUIDWARD,squid)) {
+    if (hover_actor(g,art,PATRICK,pat) || hover_actor(g,art,SQUIDWARD,squid)) {
         const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
         if (shader) BeginShaderMode(*shader);
-        if (hover_actor(g,PATRICK,pat)) actor_outline(g,art,PATRICK,pat);
-        if (hover_actor(g,SQUIDWARD,squid)) actor_outline(g,art,SQUIDWARD,squid);
+        if (hover_actor(g,art,PATRICK,pat)) actor_outline(g,art,PATRICK,pat);
+        if (hover_actor(g,art,SQUIDWARD,squid)) actor_outline(g,art,SQUIDWARD,squid);
         if (shader) EndShaderMode();
     }
     draw_actor(art,PATRICK,pat,left,WHITE);
@@ -1065,7 +1069,7 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         } else if (who == PATRICK) draw_lift(g,art,box,WHITE,false);
         else draw_routine(g,art,who,box,WHITE);
     } else {
-        if (!doorway && hover_actor(g,who,box)) {
+        if (!doorway && hover_actor(g,art,who,box)) {
             const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
             if (shader) BeginShaderMode(*shader);
             actor_outline(g,art,who,box);
@@ -1438,6 +1442,12 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         return;
     }
     const Town *town = &g->town;
+    if (index >= 0) {
+        Object o = town->objects[index];
+        int facing = town->flipped[index];
+        Rectangle b = object_box(g,art,o,facing);
+        draw_house_snow(art,o.kind,facing,animated_box(g,o.kind,facing,b));
+    }
     float z = zoom_scale(g->camera.zoom);
     DepthKey dome = index < 0 ? (DepthKey){0} : depth_key(town,index);
     float base = index < 0 ? -INFINITY : depth_screen(g->camera,dome.depth);
@@ -1606,6 +1616,7 @@ void draw_town(const Game *game, const Art *art)
     }
 
     bool drawn[WALKERS] = {false};
+    unsigned snow = snow_ahead(game,-INFINITY);
     Vector2 sign;
     bool sign_pending = quiet_sign_base(game,&sign);
     const Strip strip = boardwalk_state(game);
@@ -1631,6 +1642,11 @@ void draw_town(const Game *game, const Art *art)
             sign_pending = false;
         }
         residents(game, art, base, drawn);
+        if (snow) {
+            unsigned nearer = snow_ahead(game,base);
+            draw_snowballs(game,art,snow & ~nearer);
+            snow = nearer;
+        }
         if (solid) {
             draw_clutter(game,art,&strip,clutter[piece++]);
             continue;
@@ -1673,6 +1689,7 @@ void draw_town(const Game *game, const Art *art)
         if (o.kind == GOO_SIGN) sign_walk(game,art,p.ground,true);
         bool cooking = grill_cooking(game,o.kind);
         draw_object(game,art,tex,o.kind,flipped,box,tint,cooking);
+        if (index != game->moving) draw_house_snow(art,o.kind,flipped,box);
         ShopBadge badge = shop_badge(game,o.kind,box,flipped,NULL,false);
         draw_shop_badge(game,art,badge,tint,false);
         if (index != game->moving && o.kind == ROCKET) rocket_smoke(game,flipped,box);
@@ -1718,6 +1735,7 @@ void draw_town(const Game *game, const Art *art)
     // Interactive poses still come in front of buildings, but light the
     // whole performance together, including food, costumes, nets and pets.
     residents(game, art, INFINITY, drawn);
+    draw_snowballs(game,art,snow);
     if (game->day.work[SANDY].phase == WORK_SPAR) draw_sparring(game,art);
     draw_encounter_props(game,art);
     // Follow and Find keep one target above even a dense block of towers.
@@ -1793,12 +1811,16 @@ bool home_sprite_hit(const Game *g, const Art *art, HomeSprite s, Vector2 point)
     return mask_hit(object_mask(g,art,home_sprite_object(s),facing),s.box,point,facing & 1);
 }
 
+static bool pick_point(Vector2 point)
+{
+    // The out-of-window pointer sentinel is in screen space. Its namesake
+    // in world space is a normal tile, including when a shop spans (0,0).
+    return isfinite(point.x) && isfinite(point.y) && !(point.x == -1 && point.y == -1);
+}
+
 static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *depth)
 {
     *depth = INT64_MIN; // The school course is on the ground behind every sprite.
-    // The out-of-window pointer sentinel is in screen space. Its namesake
-    // in world space is a normal tile, including when a shop spans (0,0).
-    if (!isfinite(point.x) || !isfinite(point.y) || (point.x == -1 && point.y == -1)) return -1;
     SceneryHit crate;
     if (pick_clutter(game,art,point,&crate)) *depth = clutter_depth(crate);
     static DepthKey order[MAX_OBJECTS];
@@ -1824,7 +1846,7 @@ static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *de
     return -1;
 }
 
-static bool walker_in_front(const Game *g, Vector2 point, float base)
+static bool walker_in_front(const Game *g, const Art *art, Vector2 point, float base)
 {
     if (g->gary.visible) {
         Rectangle b = gary_box(g);
@@ -1837,7 +1859,7 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_outside(g,i)) continue;
         Rectangle b = resident_box(g,i);
-        if (resident_hit(g,i,b,point,0) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
+        if (street_hit(g,art,i,b,point,0) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
     }
     return false;
 }
@@ -1856,7 +1878,7 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
             break;
         }
         if (home_sprite_id(hit) || before_lot(s,lot) || !home_sprite_hit(g,art,s,point)) continue;
-        if (!walker_in_front(g,point,depth_screen(g->camera,s.depth))) hit = s;
+        if (!walker_in_front(g,art,point,depth_screen(g->camera,s.depth))) hit = s;
     }
     free_home_view(near);
     if (fish) *fish = hit.fish;
@@ -1866,17 +1888,26 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
 {
     if (fish) *fish = false;
-    if (!has_city_sprites(g) || !isfinite(point.x) || !isfinite(point.y) ||
-        (point.x == -1 && point.y == -1)) return 0;
+    if (!has_city_sprites(g) || !pick_point(point)) return 0;
     int64_t depth;
     pick_lot(g,art,point,&depth);
     return pick_address(g,art,point,depth,fish);
 }
 
-int pick_object(const Game *g, const Art *art, Vector2 point)
+int pick_object_or_house(const Game *g, const Art *art, Vector2 point, CityId *house)
 {
+    if (house) *house = 0;
+    if (!pick_point(point)) return -1;
     int64_t depth;
     int i = pick_lot(g,art,point,&depth);
-    if (i >= 0 && has_city_sprites(g) && pick_address(g,art,point,depth,NULL)) return -1;
-    return i;
+    // An address can cover a walker even where there's no Story lot.
+    if ((i < 0 && !house) || !has_city_sprites(g)) return i;
+    CityId id = pick_address(g,art,point,depth,NULL);
+    if (house) *house = id;
+    return id ? -1 : i;
+}
+
+int pick_object(const Game *g, const Art *art, Vector2 point)
+{
+    return pick_object_or_house(g,art,point,NULL);
 }

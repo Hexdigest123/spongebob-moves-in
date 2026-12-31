@@ -18,6 +18,18 @@ typedef struct {
     int left, run_ticks;
 } CoinDash;
 
+// Only the job and its clock survive a save. Rebuild the street from the live layout.
+typedef enum { NO_SNOW_WALK, PELT, VISIT_FORT_OR_SHOP, DUEL, WALK_BACK } SnowLeg;
+typedef struct {
+    SnowLeg leg;
+    Object site;
+    int facing, rival;
+    Vector2 exit;
+    Cell mark;
+    bool reserved, inside;
+    int retry, transfer, waited, recall;
+} SnowWalk;
+
 typedef struct {
     Vector2 position; // Fractional grid coordinates, shared by drawing and picking.
     Cell cell, route[TOWN_SIZE*TOWN_SIZE]; // Stack of upcoming hops, nearest last.
@@ -45,6 +57,7 @@ typedef struct {
     bool build_left;
     int approach; // Travel ticks (detours only for a city builder); negative during a bubble transfer.
     FishingTrail trail; // Only the leader advances the shared target.
+    SnowWalk snow;
 } Walker;
 
 enum { GARY_RANGE = 5, GARY_PACE = 40, GARY_TRANSFER = SIM_HZ };

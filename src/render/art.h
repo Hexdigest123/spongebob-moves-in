@@ -5,6 +5,7 @@
 #include "core/rides.h"
 #include "render/mood.h"
 #include "render/rig_data.h"
+#include "render/snowball.h"
 #include <raylib.h>
 
 typedef enum {
@@ -17,7 +18,7 @@ typedef enum {
     UI_FOOD_MENU, UI_WISH_FOOTER, UI_WISH_TAB, UI_WISH_FULL,
     UI_HEART, UI_MEAL_FACES, UI_KRABS_FEAST, UI_NEIGHBOR_MEALS, UI_PATRICK_CHEER,
     UI_NET, UI_CLARINET, UI_TRAP, UI_CASTLE, UI_STADIUM, UI_KAREN, UI_PUFFED, UI_BOAT, UI_TODAY,
-    UI_TREASURE, UI_DRIFTWOOD, UI_BOTTLE, UI_MYSTERY, UI_HOLIDAYS, UI_SNOW_LIGHTS, UI_CLIPBOARD, UI_COUNT
+    UI_TREASURE, UI_DRIFTWOOD, UI_BOTTLE, UI_MYSTERY, UI_HOLIDAYS, UI_SNOW_LIGHTS, UI_CLIPBOARD, UI_TALKING_TUNA, UI_COUNT
 } UiImage;
 
 enum { PREVIEW_SANDY = RESIDENT_COUNT, PREVIEW_SPONGE, PREVIEW_MUSIC, PREVIEW_JOB,
@@ -70,6 +71,14 @@ typedef struct {
     Texture2D stan_skin, shooter_skin;
     RenderTexture2D stan_sheet, shooter_sheet;
     float shooter_frame; // The one in the sheet.
+    RigData throw_rig[RESIDENT_COUNT], fort;
+    Vector2 snow_offset[RESIDENT_COUNT]; // Extra room for the high jump and the tree hat.
+    Rectangle snow_body[RESIDENT_COUNT], snow_outfit[RESIDENT_COUNT]; // Posed street pixels from the feet.
+    Rectangle release[RESIDENT_COUNT]; // Last held ball, relative to the feet.
+    Texture2D tower, fort_parts, snow_heap;
+    RenderTexture2D fort_sheet, snow_sheet[SNOW_HOUSES];
+    bool snow_visible[SNOW_HOUSES];
+    int fort_frame;
     Shader cutout, resolve, fur, ride_cutout, ride_shadow;
     bool masking; // Keep the active cutout shader when replaying poses for light occlusion.
     int fur_region, fur_size, fur_style;
@@ -141,6 +150,8 @@ void pose_sheet(const RigData *rig, const RigMatrix *pose, Texture2D skin, Shade
                 Vector2 origin, Vector2 scale);
 bool winter_init(Cast *cast);
 void winter_free(Cast *cast);
+bool snow_init(Cast *cast);
+void snow_free(Cast *cast);
 bool patrol_left(float seconds);
 void life_ring(Vector3 grip, float scale, float seconds);
 void held_prop(const Cast *cast, int who, Vector2 hip, Vector2 grip, float scale);

@@ -28,7 +28,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/selling.c src/core/market.c src/core/orchard.c src/core/elapsed.c src/core/daily.c
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
     src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c src/core/prizes.c src/core/prize_kinds.c
-    src/core/season.c src/core/season_table.c
+    src/core/season.c src/core/season_table.c src/core/snow.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
     src/core/counter.c src/core/counter_walk.c src/core/pennants.c src/core/festival.c)
@@ -43,7 +43,8 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
-    src/render/rides.c src/render/rides_state.c src/render/outfit_art.c src/render/winter.c)
+    src/render/rides.c src/render/rides_state.c src/render/winter.c src/render/outfit_art.c
+    src/render/snowball.c src/render/snow_walk.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
 add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
@@ -143,15 +144,16 @@ foreach(sprite daves-house meal-faces neighbor-meals moods net-store wanted-post
                frank-house-rear martha-house-rear tommy-house-rear bill-house-rear
                officer-sage officer-sage-portrait officer-coral officer-coral-portrait
                kelpshake kelpshake-rear kelp-shake ticki-sign ticki-shore music-grove tikis ticki-canoe ticki-paddler
-               bottle-shooter)
+               bottle-shooter fort-squidward)
     town_asset("assets/desktop/${sprite}.png")
 endforeach()
 foreach(i RANGE 0 9)
     town_asset("assets/desktop/civilian-crowd-${i}.png")
 endforeach()
 foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer neptune pearl gene manray
-              frank tommy bill squilliam gary ferris-wheel rollercoaster stan bottle-shooter
-              krabs-outfits spongebob-outfits patrick-outfits squidward-outfits)
+              frank tommy bill squilliam gary ferris-wheel rollercoaster stan bottle-shooter fort-squidward
+              krabs-outfits spongebob-outfits patrick-outfits squidward-outfits
+              krabs-snow spongebob-snow patrick-snow squidward-snow sandy-snow plankton-snow)
     town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
 foreach(sound stadium-rave.ogg ticki.ogg clarinet.wav krabs-money.wav)
@@ -186,11 +188,11 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
-                  prizes prizes_play prizes_render wardrobe outfit_render winter_render season season_play season_debt)
+                  prizes prizes_play prizes_render wardrobe outfit_render winter_render season season_play season_debt snow snowball snow_walk)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
+        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt|snow)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk)$")
+        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|snowball|snow_walk)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|save_capacity|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -203,7 +205,10 @@ if(BUILD_TESTING)
         # after a cross-build on Linux.
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
+    target_sources(snow_walk_test PRIVATE tests/snow_play.c)
+    add_test(NAME snow_play COMMAND "./snow_walk_test${CMAKE_EXECUTABLE_SUFFIX}" --play)
+    set_tests_properties(snow_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play snowball PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

@@ -17,4 +17,6 @@ const int prize_kinds[MAX_KINDS] = {
     [SNOW_SNORKELER] = 122, [GARLAND_POLE] = 123, [LAWN_REINDEER] = 124, [SANTA_TRAP] = 125,
     [NUTCRACKER_2] = 126, [NUTCRACKER_1] = 127, [HOLIDAY_TREE] = 128, [GIFT_STACK_3] = 129,
     [SNOW_GLOBE] = 130, [NUTCRACKER_PLANKTON] = 131,
+    // Snow Wars gifts, in story order
+    [PINK_CORAL_TREE] = 20112, [SILVER_TREE] = 20101,
 };

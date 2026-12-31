@@ -39,6 +39,9 @@ static void check_writers(void)
 {
     static const DayPart real[] = { STORY_PARTS(PART_ROW) };
     FirstDay d = {0};
+    CHECK(IMAGE_AT + 4 + 4 STORY_PARTS(PART_BYTES) == 8152);
+    CHECK(4 * SNOW_FIELDS == 104 && write_snow(&d,data,0) == 0);
+    d.snow.step = 1;
     d.outfits = 1;
     d.tuxedo.phase = WORK_READY;
     d.critic.done = 1;
@@ -50,8 +53,7 @@ static void check_writers(void)
             d.season.owed[id][key] = key == SEASON_LOAD ? 65536 : 1;
     for (size_t i = 0; i < sizeof real / sizeof *real; ++i) {
         size_t n = real[i].write(&d,data,real[i].maximum);
-        CHECK(n <= real[i].maximum);
-        if (!n) continue;
+        CHECK(n && n <= real[i].maximum);
         memset(data,0xab,sizeof data);
         memcpy(copy,data,sizeof data);
         CHECK(real[i].write(&d,data,n-1) == SIZE_MAX && !memcmp(data,copy,sizeof data));
