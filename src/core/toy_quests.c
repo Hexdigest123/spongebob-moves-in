@@ -38,7 +38,7 @@ const ToyEpisode toy_episodes[TOY_EPISODES] = {
 // Trees 1–2. Prices are desktop coins. Plant fees and XP belong to toy_act.
 const ToySite toy_sites[TOY_SITES] = {
     {9042,2064,1500,4,5,false}, {9043,2066,700,24,5,false},
-    {9044,2068,1500,6,5,true}, {20068,2076,70,0,1,true},
+    {TOY_CAFE_SITE,2068,1500,6,5,true}, {20068,2076,70,0,1,true},
     {10010,2080,900,0,1,false}, {10011,2092111,900,0,1,false},
     {20069,2094,50,0,1,true}, {20070,2094,150,0,1,true},
     {20071,2094,50,0,1,true}, {9047,2098,1200,24,25,true},
@@ -94,6 +94,7 @@ bool toy_orders_finished(const ToyQuests *q, ToyPendingOrders *pending)
     ToyPendingOrders orders = {0};
     if (q) {
         orders.delivery = q->kitchen.owed_dish;
+        orders.recipient = q->kitchen.owed_unit;
         // Even a zero-price recipe can hold paid inputs or town stock.
         // Only the tree and bush repeat indefinitely.
         for (int i = 0; i < TOY_TREE; ++i) {
@@ -102,7 +103,8 @@ bool toy_orders_finished(const ToyQuests *q, ToyPendingOrders *pending)
             orders.batches |= 1u << i;
             if (!batch.ticks) orders.ready |= 1u << i;
         }
-        if (!stands(q,9044)) orders.stored = orders.batches & (1u << TOY_CAFE);
+        // The café is the only kitchen site that can go into storage.
+        if (!stands(q,TOY_CAFE_SITE)) orders.stored = orders.batches & (1u << TOY_CAFE);
     }
     if (pending) *pending = orders;
     return q && !orders.batches && !orders.delivery;
@@ -272,16 +274,21 @@ ToyPress toy_press(ToyQuests *q, const ToyWorld *w)
     return (ToyPress){q->revision,q->kitchen.serial,q->readiness};
 }
 
-static bool matches(ToyQuests *q, const ToyWorld *w, ToyPress press, bool motion)
+static bool same_revision(ToyQuests *q, const ToyWorld *w, ToyPress press)
 {
     toy_sync(q,w);
     return q && w && w->day && !w->covered && press.revision && q->revision == press.revision &&
-           q->kitchen.serial == press.serial && (motion || press.readiness == q->readiness);
+           q->kitchen.serial == press.serial;
+}
+
+static bool matches_control(ToyQuests *q, const ToyWorld *w, ToyPress press)
+{
+    return same_revision(q,w,press) && press.readiness == q->readiness;
 }
 
 static bool current(ToyQuests *q, const ToyWorld *w, ToyPress press)
 {
-    return matches(q,w,press,false) && interactive(q,w);
+    return matches_control(q,w,press) && interactive(q,w);
 }
 
 bool toy_settle(ToyQuests *q, FirstDay *day)
@@ -352,7 +359,7 @@ int toy_speak(ToyQuests *q, const ToyWorld *w)
 bool toy_ack(ToyQuests *q, const ToyWorld *w, ToyPress press, int row)
 {
     const ToyGroup *g = toy_group(row);
-    if (!matches(q,w,press,false) || !g || q->reading != row) return false;
+    if (!matches_control(q,w,press) || !g || q->reading != row) return false;
     toy_interrupt(q);
     if (row < g->last) {
         q->reading = q->line = row+1;
@@ -380,7 +387,7 @@ static ToyAccess stations(const ToyQuests *q, const ToyWorld *w)
     ToyAccess a = {.left=w->left, .city=w->city, .coins_held=w->coins_held,
                    .toast_held=w->toast_held, .apple_held=w->apple_held};
     a.open[TOY_APARTMENTS] = stands(q,9042) && reached(q,2084);
-    a.open[TOY_CAFE] = stands(q,9044) && reached(q,2070);
+    a.open[TOY_CAFE] = stands(q,TOY_CAFE_SITE) && reached(q,2070);
     a.open[TOY_BAKERY] = reached(q,2072);
     a.open[TOY_GRILL] = reached(q,2080999);
     a.open[TOY_SEED] = reached(q,2088);
@@ -570,7 +577,7 @@ bool toy_clue(const ToyQuests *q, ToyMotion clue)
 bool toy_motion(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyMotion event,
                 int actor, int target)
 {
-    if (!matches(q,w,press,true) || !interactive(q,w) || actor != TOY_DOUBLE ||
+    if (!same_revision(q,w,press) || !interactive(q,w) || actor != TOY_DOUBLE ||
         !day_idle(w->day,SPONGEBOB)) return false;
     ToyMotion outcome;
     switch (q->goal) {

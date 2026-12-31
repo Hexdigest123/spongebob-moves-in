@@ -1729,11 +1729,24 @@ valid disposable town and an empty holiday pantry. Only the test calls the
 controller. There is no calendar registration, scene in the live game,
 map kind, art import or save change.
 
-**Final approach trial.** `toy_orders_finished` reports outstanding deliveries
-and non-plant batches, including ready orders at a stored café. Check this
-before the final approach to the doll. `ToyPress.readiness` tracks changes
-to available pickups separately from the chase target. See the unfinished
-regressions in `tests/toy_quests_test.c`.
+**Finish orders before the doll (2102).** Call `toy_orders_finished(q,&pending)`
+before staging the last approach. On false, show the six non-plant stations
+with work in `pending.batches` (one bit per `ToyStation`). Use the DID and
+ticks in `q->kitchen.batch[station]`. `ready` and `stored` can overlap.
+Restore a stored café via `toy_site` with `TOY_RESTORE` and `TOY_CAFE_SITE`
+(9044) for free. Collect ready batches or cancel running ones for a full
+refund. A refused refund leaves every input and the timer intact. For an
+owed delivery, retry `TOY_SERVE` with `pending.delivery` and `pending.recipient`.
+The query works across timeout; actions resume in the next admitted winter.
+
+The controller rechecks orders on approach, shoulder and catch and closes
+new batches during the final shot. The two regrowing plants never block it.
+`ToyPress.readiness` invalidates early pickups when a station or plant
+becomes ready. A queued shoulder, escape or catch keeps its original ticket
+through that change. A deliberate pickup, move, block or other interruption
+still invalidates the shot. `tests/toy_quests_test.c` covers all six stations
+together, Toast and Apple refunds, blocked jelly and coin payouts, and
+ripening during each of the three shots. Ordinary town jobs remain separate.
 
 **Source boundaries.** In `assets/moves-in/catalog/files.tsv`, follow
 `source/obb/assets/Spreadsheets/export/Dialogs.csv` (Windows-1252) IDs

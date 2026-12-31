@@ -7,7 +7,8 @@
 // identify individual Dialogs.csv records. None of these are town kinds.
 enum {
     TOY_GOALS = 22, TOY_GROUPS = 25, TOY_EPISODES = 3, TOY_SITES = 11,
-    TOY_QUIET = 150, TOY_DOUBLE = 3049, TOY_DOLL = 20072, TOY_DOCK = 9047
+    TOY_QUIET = 150, TOY_DOUBLE = 3049, TOY_DOLL = 20072, TOY_DOCK = 9047,
+    TOY_CAFE_SITE = 9044
 };
 typedef struct { int start, finish, start_row, finish_row; } ToyGoal;
 typedef struct { int scene, first, last, text_id, text_number; } ToyGroup;
@@ -73,8 +74,12 @@ ToyResult toy_cook(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyAction ac
 
 // "Finish orders": independent of current panel, season and station access.
 // One bit per ToyStation. Ready and stored are overlapping subsets of batches.
-// Read the DID and remaining ticks from kitchen.batch[station].
-typedef struct { unsigned batches, ready, stored; int delivery; } ToyPendingOrders;
+// Read the DID and remaining ticks from kitchen.batch[station]. Restore a
+// stored TOY_CAFE via toy_site(...,TOY_RESTORE,TOY_CAFE_SITE) before use.
+typedef struct {
+    unsigned batches, ready, stored;
+    int delivery, recipient; // Retry TOY_SERVE with this pair of DIDs, or both zero.
+} ToyPendingOrders;
 bool toy_orders_finished(const ToyQuests *q, ToyPendingOrders *pending); // Optional detail
 
 // Trusted site adapter: report legal, confirmed placements only. Publish the
@@ -87,6 +92,7 @@ bool toy_site(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyPlacement even
 // The approach callback confirms the actual shot/target: an elf at the
 // handoff, the completed dock, or the reachable doll. Only a shoulder hit
 // on 3049 starts an escape or capture. A failed approach can be staged again.
+// The doll requires finished orders. Passive readiness never changes the target.
 typedef enum {
     TOY_APPROACH, TOY_SHOULDER, TOY_PAPER, TOY_FRUITCAKE, TOY_CATCH, TOY_BLOCKED
 } ToyMotion;
