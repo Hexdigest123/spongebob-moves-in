@@ -1599,7 +1599,10 @@ no payment for the later scene. Put launch pay in `load_reward` only:
 
 `src/story_season.c` keeps the last date handled in `Game.season_panel_date`
 even while the board is shut. Opening the event checks for a missed date
-before the first panel action. After the first placement commits, `src/story.c`
+before the first panel action. `src/editor.c` also checks when resuming the
+board from dialogue, a save error or a canceled placement, so the first
+draw and the next input agree even between ticks.
+After the first placement commits, `src/story.c`
 uses `season_resume_date` for a date already handled. This resumes the goals
 that stopped at the unbuilt site without repeating the event's rules or
 advancing time. A date change during placement still needs a full visit.
@@ -1608,6 +1611,11 @@ checks the first draw, choice, payment and conversation after confirmation
 on a frame without a simulation tick. `tests/season_panel_test.c` covers
 held input, refocus, a sleeping menu, clock rollback, placement retries,
 moves and delayed removal on both ordinary and City maps.
+`tests/season_loop.h` supplies the hidden window, clock, pointer, focus and
+disconnected mixer for the placement test and `tests/season_expiry_test.c`.
+The latter runs the production winter board through January 6 → 7 with Find
+held, a pinned first placement or Pause. It checks the first closed frame,
+the final bottle, storage, XP, coins and safe removal after dismissal.
 
 `tests/season_walk_test.c` checks the three indoor job destinations: home,
 another lot and the event site. `src/render/walk.{h,c}` keeps the alternate

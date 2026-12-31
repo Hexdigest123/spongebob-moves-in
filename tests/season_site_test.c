@@ -218,14 +218,22 @@ static void factory(void)
     CHECK(season_place(&game.day,&game.town,o) && city_sync_story(game.city,&game.town));
     uint8_t original[DAY_SAVE_BYTES], bytes[DAY_SAVE_BYTES];
     size_t n = day_encode(&game.day,original);
-    CHECK(n >= 24 && n+12 <= sizeof bytes && !memcmp(original+n-24,"CARN",4));
+    CHECK(n >= 24 && n+13 <= sizeof bytes && !memcmp(original+n-24,"CARN",4));
     FirstDay plain = game.day;
     turn(1);
     confirm();
     check_site(o,1);
     CHECK(day_encode(&game.day,bytes) == n+12 && !memcmp(bytes+n-4,"SFAC\4\0\0\0\1\0\0\0",12));
     CHECK(!memcmp(bytes+n-24,"CARN",4));
-    for (int length = 0; length < 4; ++length) {
+    FirstDay loaded = game.day;
+    CHECK(day_decode(&loaded,original,n) && !loaded.season.facing);
+    CHECK(day_decode(&loaded,bytes,n+12) && loaded.season.facing == 1);
+    // Both rows are valid on their own, but SFAC cannot precede CARN.
+    memmove(bytes+n-24,bytes+n-4,12);
+    memcpy(bytes+n-12,original+n-24,20);
+    refuse(bytes,n+12);
+    for (int length = 0; length <= 5; ++length) {
+        if (length == 4) continue;
         CHECK(day_encode(&game.day,bytes) == n+12);
         bytes[n] = length;
         refuse(bytes,n+8+length);
@@ -247,7 +255,8 @@ static void factory(void)
     reload();
     CHECK(game.day.season.closed && !game.day.season.over);
     check_site(o,1);
-    CHECK(season_date(&game.day,20270202) == SEASON_ENDED && season_date(&plain,20270202) == SEASON_ENDED);
+    // Rolling the clock back after a closed save cannot reopen the factory.
+    CHECK(season_date(&game.day,20270201) == SEASON_ENDED && season_date(&plain,20270202) == SEASON_ENDED);
     n = day_encode(&plain,original);
     CHECK(n && day_encode(&game.day,bytes) == n && !memcmp(bytes,original,n));
     game.day.season.facing = 1;

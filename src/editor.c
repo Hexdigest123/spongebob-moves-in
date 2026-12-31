@@ -2,6 +2,7 @@
 #include "clear_brush.h"
 #include "dialogue.h"
 #include "core/boardwalk.h"
+#include "ui/season.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -220,6 +221,14 @@ static void open_panel(Game *game, Panel panel)
     game->panel = panel;
 }
 
+// Input has already checked the date for the panel we're leaving. A board
+// underneath it can be drawn again before the next simulation tick.
+static void resume_panel(Game *game, Panel panel)
+{
+    game->panel = panel;
+    if (panel == SEASON_PANEL) season_refresh_panel(game);
+}
+
 static void back(Game *game)
 {
     game->cue = CUE_CLOSE;
@@ -337,8 +346,10 @@ static void back(Game *game)
             game->message_time = 0;
         }
         if (restore || prop) {
-            game->panel = restore ? BUILD_PANEL : SEASON_PANEL;
             game->message_time = 0;
+            // Automatic expiry leaves the date change for input to consume.
+            if (prop && game->day.season.closed) game->panel = SEASON_PANEL;
+            else resume_panel(game,restore ? BUILD_PANEL : SEASON_PANEL);
         }
         if (game->mode == SANDBOX) game->selected = original;
         if (original < 0 && game->mode == SANDBOX) game->panel = BUILD_PANEL;
@@ -481,7 +492,7 @@ static void save_error_action(Game *g, Action action)
     if (action.type == ACT_CLOSE) {
         if (g->confirm_discard) g->confirm_discard = false;
         else {
-            g->panel = g->save_return;
+            resume_panel(g,g->save_return);
             g->save_switch = false;
             editor_message(g,conflict ? "Town changed or deleted. This window can't save edits." :
                                         "Changes still unsaved. Autosave will retry.");
@@ -544,7 +555,7 @@ void editor_action(Game *game, Action action)
                 game->dirty = true;
             }
             if (game->talk_scene == season_scene(&game->day)) season_finish_scene(game);
-            game->panel = game->talk_return;
+            resume_panel(game,game->talk_return);
             game->cue = CUE_CLOSE;
         }
         return;

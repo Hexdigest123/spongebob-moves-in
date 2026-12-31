@@ -567,6 +567,46 @@ static void conversation_test(void)
     CHECK(d->season.over && game.panel == NO_PANEL);
 }
 
+// Returning to the board can happen after input's date check and before
+// another live tick. The first draw and the next fresh input need the same goal.
+static void return_test(void)
+{
+    enum { SAVE_ERROR, TALK, CANCEL };
+    for (int city = 0; city < 2; ++city) for (int route = SAVE_ERROR; route <= CANCEL; ++route) {
+        town(20270618,city);
+        if (route == SAVE_ERROR) {
+            place();
+            open_panel_for_test();
+            click(menu_button);
+            CHECK(game.season_menu);
+            editor_save_failed(&game,false);
+        } else {
+            season_live(&game,1,false);
+            CHECK(game.panel == TALK_PANEL);
+            if (route == CANCEL) {
+                press(KEY_ESCAPE);
+                click(goal_button);
+                CHECK(game.season_prop);
+            }
+        }
+        round_calls = option = 0;
+        game.local_date = 20270619;
+        press(KEY_ESCAPE);
+        CHECK(game.panel == SEASON_PANEL && !game.pressed);
+        CHECK(round_calls == 1 && round_date == game.local_date);
+        if (route == SAVE_ERROR) {
+            CHECK(d->season.goal == 2 && season_untold(d));
+            input((Vector2){640,360},0,KEY_ENTER,0);
+            CHECK(option == 42);
+        } else {
+            CHECK(season_can_place(d));
+            input(goal_button,0,KEY_ENTER,0);
+            CHECK(game.season_prop);
+        }
+        CHECK(round_calls == 1 && day_valid(d));
+    }
+}
+
 static void games_test(void)
 {
     town(20270618,false);
@@ -1056,6 +1096,7 @@ int main(int argc, char **argv)
     rewards_test();
     ordered_test();
     conversation_test();
+    return_test();
     games_test();
     midnight_test();
     rent_test();
