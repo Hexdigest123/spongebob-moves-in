@@ -35,7 +35,7 @@ static inline void cafe_street(Game *g)
         {HOLIDAY_TREE,11,-9}, {LAWN_REINDEER,11,-8,1},
         {WINTER_PLANT_5,6,-6}, {CIVILIAN_TERRACE,12,-13,1},
         {CANDY_ARCH,12,-10}, {SUNSET_LIGHT,13,-10}, {HOLIDAY_TREE,14,-5},
-        {WINTER_PLANT_2,12,-3}, {GIFT_STACK_2,11,-2}, {STREET_LIGHT,10,1},
+        {WINTER_PLANT_2,12,-3}, {GIFT_STACK_2,11,-2}, {STREET_LIGHT,11,1},
         {CIVILIAN_PIER,15,2,3}, {GARLAND_POLE,16,-6}
     };
     for (size_t i = 0; i < sizeof pieces/sizeof *pieces; ++i) {

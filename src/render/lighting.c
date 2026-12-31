@@ -253,13 +253,18 @@ static float factory_glass(Pane p, Color c, float glass)
 static float cafe_glass(Pane p, Color c)
 {
     if (p.color.a) return smooth((c.r-160.f)/60)*smooth((c.g-160.f)/70);
-    // Both sides use cyan glass, including the darker panes behind the tree.
-    // The snowflakes are almost white and the blue pendant caps have much
-    // less green. Keep both out of the window stencil.
+    // The front glass is brighter than the blue frame and pendant caps.
+    // The two shaded panes behind the tree and the door use darker cyan.
     float blue = c.b-c.g;
     float glass = smooth((c.b-118.f)/35)*smooth((blue-4)/13)*smooth((68-blue)/17);
-    // Retain the wide diagonal reflections beneath the frost.
-    return glass*smooth((170.f-c.r)/66)*(.78f+.22f*smooth((c.r-10.f)/75));
+    if (p.x > 100) {
+        glass *= smooth((c.g-136.f)/34);
+        if (blue > 34 && c.r > 100) return 0; // Highlight on the left pendant cap.
+    }
+    // Light the diagonal reflections more strongly than the glass between
+    // them, leaving the near-white snowflake decals in the sky's own tint.
+    float reflection = smooth((c.r-18.f)/64);
+    return glass*smooth((170.f-c.r)/66)*(.69f+.31f*reflection);
 }
 
 // Use the original illustration as a stencil. Tint only the actual glass,

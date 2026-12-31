@@ -74,9 +74,8 @@ static inline void factory_street(Game *g)
     factory_neighborhood(g,FACTORY_STREET);
 }
 
-// Borrow a real walker for one independent approach. Each hop must match
-// the City plan; leave the last step and the actual doorway pose to the test.
-static inline Walker *street_arrival(Game *g, int index, Cell start)
+// Borrow a real walker. The caller can play the approach one tick at a time.
+static inline CityRoute street_route(Game *g, int index, Cell start)
 {
     Object o = g->town.objects[index];
     CityId id = city_at(g->city,(Cell){o.x,o.y});
@@ -89,6 +88,13 @@ static inline Walker *street_arrival(Game *g, int index, Cell start)
     w->duration = SIM_HZ;
     w->rest = 0;
     for (size_t i = route.count; i; --i) w->route[w->remaining++] = route.hops[i-1];
+    return route;
+}
+
+static inline Walker *street_arrival(Game *g, int index, Cell start)
+{
+    CityRoute route = street_route(g,index,start);
+    Walker *w = &g->walkers[KRABS];
     for (size_t i = 0; i < route.count; ++i) {
         walk_step(g,SIM_HZ);
         CHECK(!w->teleport && !city_at(g->city,w->cell));
