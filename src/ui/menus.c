@@ -221,8 +221,8 @@ static void place_bar(Ui *ui)
                    cost ? TextFormat("%d coins  -  %s",cost,step) : TextFormat("Free  -  %s",step);
         }
     }
-    bool turn = catalog_rotatable(g->preview.kind);
-    bool flip = catalog_flippable(g->preview.kind);
+    int facings = editor_facings(g,g->preview.kind);
+    bool turn = facings == 4, flip = facings > 1;
     if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
         snprintf(title,sizeof title,"%s Festival Pennants #%u",g->pennant_selected ? "Move" : "Place",
                  (unsigned)pennant_key(g,g->pennant_moving));
@@ -884,10 +884,11 @@ Action menus(const Game *game, const Art *art, bool draw)
     case RELOCATE: {
         int kind = game->hovered >= 0 && game->hovered < game->town.count
                  ? game->town.objects[game->hovered].kind : -1;
+        int facings = editor_facings(game,kind);
         banner(&ui, valid_kind(kind) ? kind_name(kind) : "Move a building",
                kind < 0 ? "Click to move or hover and press F to turn" :
-               catalog_rotatable(kind) ? "Click to move  -  Shift+F left  /  F right" :
-               catalog_flippable(kind) ? "Click to move or press F to flip" : "Click to move", UI_PARCH);
+               facings == 4 ? "Click to move  -  Shift+F left  /  F right" :
+               facings == 2 ? "Click to move or press F to flip" : "Click to move", UI_PARCH);
         float bottom = -view_bounds().y;
         ui_bar_button(&ui, UI_BLUE, (Rectangle){479,610+bottom,228,70}, "From list", ACT(ACT_LIST,0), true);
         ui_icon_button(&ui, UI_CANCEL, GLYPH_NONE, (Vector2){770,635+bottom}, 94, "Cancel", ACT(ACT_CLOSE,0), true);
@@ -904,7 +905,7 @@ Action menus(const Game *game, const Art *art, bool draw)
     if (game->panel == NO_PANEL) {
         if (game->mode == STORY && game->tool == BROWSE && game->over_world && !game->pressed &&
             game->hovered >= 0 && game->hovered < game->town.count &&
-            catalog_flippable(game->town.objects[game->hovered].kind)) {
+            editor_facings(game,game->town.objects[game->hovered].kind) > 1) {
             Vector2 p = game->pointer;
             bool turn = catalog_rotatable(game->town.objects[game->hovered].kind);
             float offset = turn ? 130 : 66;

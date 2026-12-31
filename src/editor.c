@@ -186,13 +186,15 @@ static void turn_preview(Game *game, int step)
         if (game->mode == STORY && (game->tool == BROWSE || game->tool == RELOCATE))
             index = decor ? game->decor_index : game->hovered;
         if (game->mode == SANDBOX && game->tool == BROWSE) index = game->selected;
-        if (index < 0 || index >= game->town.count || !catalog_flippable(game->town.objects[index].kind)) return;
+        if (index < 0 || index >= game->town.count || editor_facings(game,game->town.objects[index].kind) == 1) return;
         if (game->mode == STORY) {
             story_deselect(game);
             story_action(game, (Action){ACT_MOVE, index});
         } else move_selected(game);
     }
-    if (game->tool != PLACE || !catalog_flippable(game->preview.kind)) return;
+    if (game->tool != PLACE) return;
+    int facings = editor_facings(game,game->preview.kind);
+    if (facings == 1) return;
     // A free move follows the pointer, even on the way to a turn button.
     // Until the player picks a destination, turn the building in place.
     int from = game->preview_flipped;
@@ -201,7 +203,6 @@ static void turn_preview(Game *game, int step)
         from = game->town.flipped[game->moving];
         game->pinned = true;
     }
-    int facings = catalog_rotatable(game->preview.kind) ? 4 : 2;
     game->preview_flipped = (game->preview_flipped + step + facings) % facings;
     Footprint size = preview_size(game);
     // Truncate half-tile shifts symmetrically so repeated turns never drift.

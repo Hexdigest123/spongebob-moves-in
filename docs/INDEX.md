@@ -1560,6 +1560,17 @@ checks that masks 1, 2 and 3 cannot load or be overwritten.
 For an alternating event its own bit must match the placement goal even
 after removal. An event without a building records its turn when it starts.
 
+`SFAC` follows `CARN` in `STORY_PARTS`: one nonzero LE32 facing, omitted
+when zero. It adds 12 bytes for a turned site; the maximum including all
+parts and framing is 9,864 bytes. `SEAS` and the fixed image keep their
+layouts. A closed site keeps its turn until the building leaves the map.
+Use a distinct kind for each `fixed_site` so permanent buildings keep their
+own directions. `day_facings` and `editor_facings` use the catalog in Sandbox.
+`src/core/{day.h,day.c,day_parts.c,season.h,season.c}`, `src/{game.h,editor.c,story.c,platform/input.c,ui/menus.c}`
+and `tests/{season_site,season_panel,save_capacity}_test.c` cover first placement,
+signed City moves, reload with workers inside, pickup after removal and the
+writer bounds (HEX-285, HEX-307). Only winter has a live calendar entry.
+
 `SEAS` already saves the current goal. The calendar rules (HEX-285, HEX-309,
 `src/core/season.{h,c}`, `tests/season_frame_test.c`) need no extra bytes.
 Use `GOAL_DATE` with `SeasonGoal.date` in MMDD order from the opening day,

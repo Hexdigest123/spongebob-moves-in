@@ -330,7 +330,7 @@ static void finish(FirstDay *day)
     s->closed = 0;
     if (pending) settle_goal(day);
     s->told = 0;
-    s->placed = s->x = s->y = s->loaded = s->loading = 0;
+    s->placed = s->x = s->y = s->facing = s->loaded = s->loading = 0;
     day->season_kept.rest = 0;
     hand_over(day);
 }
@@ -705,13 +705,19 @@ bool season_can_place(const FirstDay *day)
 
 bool season_place(FirstDay *day, Town *town, Object object)
 {
+    return season_place_facing(day,town,object,0);
+}
+
+bool season_place_facing(FirstDay *day, Town *town, Object object, int facing)
+{
     if (!season_can_place(day) || object.kind != season_def(day)->prop ||
-        day_check_facing(day,town,object,-1,0) != PLACE_OK) return false;
+        day_check_facing(day,town,object,-1,facing) != PLACE_OK) return false;
     FirstDay next = *day;
     Season *s = &next.season;
     s->placed = 1;
     s->x = object.x;
     s->y = object.y;
+    s->facing = facing;
     const SeasonDef *def = season_def(day);
     s->loaded = def->load_limit && !def->rent; // It comes with the first one in.
     s->loading = s->loaded < def->load_limit ? load_ticks(def) : 0;
@@ -947,6 +953,7 @@ bool season_valid(const FirstDay *day)
     int site = 0;
     while (site < def->goal_count && def->goals[site].type != GOAL_PLACE) ++site;
     if (s->placed != (!s->over && s->goal > site)) return false;
+    if (s->facing && (!s->placed || s->facing < 0 || s->facing >= day_facings(day,def->prop))) return false;
     // Expiry removes the site, but passing its goal still records the turn.
     if (partner(s->id)) {
         bool held = (day->season_kept.held >> s->id) & 1u;

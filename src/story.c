@@ -335,7 +335,7 @@ static void preview(Game *g, int kind, int moving)
     g->house_moving = 0;
     g->restore_lot = 0;
     g->season_prop = false;
-    g->pinned = moving >= 0 && g->panel == LIST_PANEL && catalog_flippable(kind);
+    g->pinned = moving >= 0 && g->panel == LIST_PANEL && editor_facings(g,kind) > 1;
     g->panel = NO_PANEL;
     g->tool = PLACE;
     g->selected = g->hovered = -1;
@@ -701,7 +701,7 @@ static void confirm_lot(Game *g)
         g->restore_lot = 0;
         editor_message(g,TextFormat(prize ? "%s placed!" : "%s is back in town!",catalog[o.kind].name));
     } else if (g->season_prop) {
-        if (!season_place(&g->day,&g->town,o)) {
+        if (!season_place_facing(&g->day,&g->town,o,g->preview_flipped)) {
             editor_message(g,"Couldn't place it here. Choose another spot.");
             return;
         }

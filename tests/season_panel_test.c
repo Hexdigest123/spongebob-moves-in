@@ -408,8 +408,14 @@ static void placement_retry_test(void)
         editor_cancel_pointer(&game);
         input(confirm,2,0,0);
         CHECK(!d->season.placed && round_calls == 1 && !visits);
+        const Vector2 right = {800,636};
+        CHECK(hit(right).type == ACT_FLIP);
+        click(right);
+        CHECK(game.pinned && game.preview_flipped == 1);
         click(confirm);
         CHECK(d->season.placed && game.tool == BROWSE && !game.pressed);
+        int site = season_index(d,&game.town);
+        CHECK(site >= 0 && d->season.facing == 1 && game.town.flipped[site] == 1);
         click(badge);
         CHECK(d->season.goal == 2 && season_untold(d) && round_calls == 1);
         click(menu_button);
@@ -419,12 +425,13 @@ static void placement_retry_test(void)
         press(KEY_ESCAPE);
 
         // Moving the same building is not another initial placement.
-        int site = season_index(d,&game.town);
         story_action(&game,(Action){ACT_MOVE,site});
         CHECK(game.moving == site && !game.season_prop);
+        press(KEY_F);
+        CHECK(game.preview_flipped == 2);
         click(cell_screen(game.camera,20,21.5f));
         press(KEY_KP_ENTER);
-        CHECK(d->season.x == 20 && game.tool == BROWSE && day_valid(d));
+        CHECK(d->season.x == 20 && d->season.facing == 2 && game.tool == BROWSE && day_valid(d));
         click(badge);
         CHECK(game.panel == SEASON_PANEL && round_calls == 1 && !visits && season_untold(d));
     }
@@ -856,16 +863,32 @@ static Image claim_frame(Viewport view, int who, Vector2 at)
     return frame;
 }
 
-static void exit_test(Viewport view, bool second_turn, int who)
+static void exit_test(Viewport view, bool second_turn, int who, int facing)
 {
     february(second_turn,true);
     press(KEY_ESCAPE);
     int task = (second_turn ? 0 : 11)+(who == KRABS ? 6 : 0);
     CHECK(season_task_start(d,task));
+    if (facing) {
+        game.hovered = season_index(d,&game.town);
+        editor_action(&game,(Action){ACT_FLIP,0});
+        press(KEY_ENTER);
+    }
+    // Reload with the worker inside. Both the timer and the first step
+    // must use the restored door, even when the site has a different width.
+    const char *path = "season-panel-exit.town1";
+    CHECK(city_slot_save(game.city,path));
+    city_free(game.city);
+    game.city = NULL;
+    CHECK(city_slot_load(&game.city,path,11) && !remove(path));
+    CHECK(city_attach(game.city,d) && day_town(d,&game.town) && city_validate_layout(game.city,&game.town));
+    story_neighbors(&game);
+    walk_reset(&game);
     walk_step(&game,3*TRIP_LIMIT);
     Walker *w = &game.walkers[who];
     int site = season_index(d,&game.town);
     CHECK(site >= 0 && w->at_work && w->venue == EVENT_VENUE);
+    CHECK(d->season.facing == facing && game.town.flipped[site] == facing);
     Vector2 door = building_door(game.town.objects[site],game.town.flipped[site]);
     CHECK(w->position.x == door.x && w->position.y == door.y);
     // Keep the stand in view with both home doors off screen.
@@ -877,10 +900,11 @@ static void exit_test(Viewport view, bool second_turn, int who)
     game.local_date = second_turn ? 20280301 : 20270301;
     season_live(&game,1,false);
     CHECK(d->season.closed && season_index(d,&game.town) == site && day_job(d,who).phase == WORK_READY);
+    CHECK(d->season.facing == facing);
     press(KEY_ESCAPE);
     activity_target(ACT_SEASON_CLAIM,who);
     season_live(&game,1,false);
-    CHECK(d->season.over && season_index(d,&game.town) < 0 && game.panel == NO_PANEL);
+    CHECK(d->season.over && !d->season.facing && season_index(d,&game.town) < 0 && game.panel == NO_PANEL);
 
     int lot = day_home_lot(who), home = lot < 0 ? 0 : day_lot_index(d,lot);
     CHECK((lot < 0) == (who == KRABS) && home >= 0);
@@ -959,8 +983,10 @@ static void pictures(const char *folder, int width)
     CHECK(art_load(&art));
     Viewport view = viewport_fit(width,width*9/16);
     for (int turn = 0; turn < 2; ++turn) {
-        exit_test(view,turn,SPONGEBOB);
-        exit_test(view,turn,KRABS);
+        for (int facing = 0; facing <= 1; ++facing) {
+            exit_test(view,turn,SPONGEBOB,facing);
+            exit_test(view,turn,KRABS,facing);
+        }
     }
     february(false,false);
     all_helpers();

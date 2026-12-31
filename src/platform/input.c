@@ -95,7 +95,7 @@ static ActionType shortcut(const Game *game)
     if (game->mode == STORY && game->panel == BUILD_PANEL && IsKeyPressed(KEY_R)) return ACT_ROADS;
     if (game->panel == DECOR_PANEL || game->panel == PENNANT_PANEL) return turn;
     if (game->panel != NO_PANEL) return ACT_NONE;
-    if (turn != ACT_NONE && ((game->tool == PLACE && catalog_flippable(game->preview.kind)) ||
+    if (turn != ACT_NONE && ((game->tool == PLACE && editor_facings(game,game->preview.kind) > 1) ||
         (game->mode == SANDBOX && game->tool == BROWSE && game->selected >= 0))) return turn;
     if (game->mode == STORY && game->tool == BROWSE) {
         if (IsKeyPressed(KEY_T)) return ACT_FINDS;

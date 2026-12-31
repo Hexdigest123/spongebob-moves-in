@@ -793,6 +793,10 @@ static inline bool resident_foreground(const Game *g, int who)
              (who == SQUIDWARD && g->encounters.retreat) ||
              encounter_holds(g,who) || reacting(g,who);
 }
+static inline int editor_facings(const Game *g, int kind)
+{
+    return day_facings(g->mode == STORY ? &g->day : NULL,kind);
+}
 static inline PlaceResult preview_result(const Game *g)
 {
     if (g->mode == STORY && g->preview.kind == FESTIVAL_PENNANTS) {
