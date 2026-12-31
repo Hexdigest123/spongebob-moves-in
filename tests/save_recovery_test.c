@@ -43,7 +43,7 @@
 } } while (0)
 
 // Exercise the original test decorations as well as a real winter gift.
-const bool prize_kinds[MAX_KINDS] = {[BENCH] = true, [MAILBOX] = true, [WINTER_PLANT_2] = true};
+const int prize_kinds[MAX_KINDS] = {[BENCH]=BENCH, [MAILBOX]=MAILBOX, [WINTER_PLANT_2]=118};
 
 typedef struct {
     unsigned char bytes[DAY_SAVE_BYTES + 1024]; // Also fits the first City parcel.
@@ -630,6 +630,18 @@ static void newer_files(void)
     write_file(legacy.path, &legacy.committed, legacy.committed.size);
 }
 
+// Change one known field before NEXT and renew both checksums.
+static void damaged_part(City *city, const Image *outer, Image wrapper, size_t at, size_t value)
+{
+    CHECK(at + 4 <= wrapper.size - 4);
+    put32(wrapper.bytes + at, value);
+    sign(&wrapper);
+    Image bad = outer ? city_with(outer, &wrapper) : wrapper;
+    classify(&bad, STORY_UNREADABLE, false);
+    CHECK(!city_slot_update(city, legacy.path) && !city_slot_conflict(city));
+    unchanged(legacy.path, &bad);
+}
+
 // Exercise the selector and both writers with a full PRIZ list behind OUTF,
 // TUXE and CRIT, with and without SEAS. An unknown part cannot hide damage.
 static void full_slot(bool winter)
@@ -663,6 +675,7 @@ static void full_slot(bool winter)
     City *city = NULL;
     CHECK(city_slot_load(&city, legacy.path, 7) && city_attach(city, &d));
     const char *const formats[] = {"BBF1","BBC2","BBC3","BBCg"};
+    Cell placed = {0};
     for (int land = 0; land < (winter ? 4 : 2); ++land) {
         CityQuote quote;
         if (land == 1) CHECK(city_quote(city, (Cell){-1,1}, &quote) && city_purchase(city, quote));
@@ -672,8 +685,10 @@ static void full_slot(bool winter)
             for (int x = -9; x < 0 && !prizes_placed(&d); ++x)
                 for (int y = 9; y < 18 && !prizes_placed(&d); ++y) {
                     Object gift = {WINTER_PLANT_2,x,y};
-                    if (city_check_story(city, &town, gift, -1, 0) == PLACE_OK)
-                        CHECK(prize_place(&d, &town, PRIZE_LIMIT-1, gift, 0));
+                    if (city_check_story(city, &town, gift, -1, 1) == PLACE_OK) {
+                        CHECK(prize_place(&d, &town, PRIZE_LIMIT-1, gift, 1));
+                        placed = (Cell){x,y};
+                    }
                 }
             CHECK(prizes_placed(&d) == 1 && city_sync_story(city, &town));
         }
@@ -696,28 +711,19 @@ static void full_slot(bool winter)
         CHECK(!city_slot_update(city, legacy.path) && city_slot_conflict(city));
         unchanged(legacy.path, &future);
 
+        const Image *outer = land ? &saved : NULL;
         if (winter) {
             // The very same checkpoint is invalid if it doesn't lead saved_at.
             size_t seas = wrapper.size - 9 - 4 - 112 - 8;
             CHECK(!memcmp(wrapper.bytes + seas, "SEAS", 4));
-            Image broken = wrapper;
-            put32(broken.bytes + seas + 8 + 104, d.saved_at);
-            sign(&broken);
-            Image damaged = land ? city_with(&saved, &broken) : broken;
-            classify(&damaged, STORY_UNREADABLE, false);
-            CHECK(!city_slot_update(city, legacy.path) && !city_slot_conflict(city));
-            unchanged(legacy.path, &damaged);
+            damaged_part(city, outer, wrapper, seas + 8 + 104, d.saved_at);
         }
 
-        // Even with fresh checksums, PRIZ cannot claim more prizes than it holds.
+        // A bad count and a reserved code in the last slot are both damage.
         size_t prizes = count + 4 + 16 + 16 + 24;
         CHECK(prizes + 12 < wrapper.size && !memcmp(wrapper.bytes + prizes, "PRIZ", 4));
-        put32(wrapper.bytes + prizes + 8, PRIZE_LIMIT + 1);
-        sign(&wrapper);
-        Image bad = land ? city_with(&saved, &wrapper) : wrapper;
-        classify(&bad, STORY_UNREADABLE, false);
-        CHECK(!city_slot_update(city, legacy.path) && !city_slot_conflict(city));
-        unchanged(legacy.path, &bad);
+        damaged_part(city, outer, wrapper, prizes + 8, PRIZE_LIMIT + 1);
+        damaged_part(city, outer, wrapper, prizes + 12 + 20*(PRIZE_LIMIT-1), 132);
         write_file(legacy.path, &saved, saved.size);
     }
 
@@ -727,7 +733,12 @@ static void full_slot(bool winter)
     CHECK(!day_elapsed(&d, now) && d.tuxedo.phase == WORK_READY);
     CHECK(city_slot_update(city, legacy.path) && city_slot_load(&city, legacy.path, 7) && city_attach(city, &d));
     CHECK(!day_elapsed(&d, now) && d.kitchen.coins == coins && d.kitchen.xp == xp);
-    CHECK(day_tuxedo_claim(&d, NULL) && city_slot_update(city, legacy.path));
+    Image unpaid;
+    read_file(legacy.path, &unpaid);
+    CHECK(day_tuxedo_claim(&d, NULL) && make_dir(legacy.tmp) == 0);
+    CHECK(!city_slot_update(city, legacy.path) && !city_slot_conflict(city));
+    unchanged(legacy.path, &unpaid);
+    CHECK(remove_dir(legacy.tmp) == 0 && city_slot_update(city, legacy.path));
     CHECK(city_slot_load(&city, legacy.path, 7) && city_attach(city, &d));
     CHECK(!day_elapsed(&d, now) && !day_tuxedo_claim(&d, NULL));
     CHECK(d.kitchen.coins == coins + 65 && d.kitchen.xp == xp + 14);
@@ -735,6 +746,11 @@ static void full_slot(bool winter)
     CHECK(prize_count(&d, -1) == PRIZE_LIMIT);
     CHECK(d.prizes[PRIZE_LIMIT-1].kind == (winter ? WINTER_PLANT_2 : BENCH));
     CHECK(prizes_placed(&d) == winter);
+    if (winter) {
+        Prize gift = d.prizes[PRIZE_LIMIT-1];
+        CHECK(gift.placed && gift.x == placed.x && gift.y == placed.y && gift.facing == 1);
+        CHECK(city_at(city, placed) == 4095 && prize_count(&d, WINTER_PLANT_2) == PRIZE_LIMIT);
+    }
     city_free(city);
     write_file(legacy.path, &legacy.committed, legacy.committed.size);
 }

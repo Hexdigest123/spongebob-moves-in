@@ -7,9 +7,11 @@
  * arrive in storage, stand in town for free and can't be sold. Every copy keeps
  * its slot, so a slot number names the same prize forever. */
 
-// Which kinds can be won. Add yours in prize_kinds.c.
-extern const bool prize_kinds[MAX_KINDS];
+// Indexed by Kind. A zero PRIZ code means the kind can't be won.
+extern const int prize_kinds[MAX_KINDS];
 bool prize_kind(int kind);
+int prize_code(int kind);      // Zero for an absent or ambiguous mapping.
+int prize_from_code(int code); // Likewise. Zero is an empty prize slot.
 
 // False when the list is full, and for a kind without a row in prize_kinds. That one is a
 // mistake in the code, so the test of each event has to win every prize it hands out.

@@ -105,14 +105,8 @@ static bool read_critic(FirstDay *day, const uint8_t *data, size_t size)
     return v->phase || v->done;
 }
 
-// PRIZ: LE32 count, then kind, x, y, facing and placed for each prize in the order
+// PRIZ: LE32 count, then code, x, y, facing and placed for each prize in the order
 // they were won. These are signed, since a prize can stand west or north of the old map.
-// The original winter saves used PRIZ codes 118..131. Bill now owns layout ID 118,
-// but a home is never a prize. Keep those existing PRIZ codes independent of the layout.
-enum { FIRST_WINTER_CODE = 118, LAST_WINTER_CODE = 131 };
-_Static_assert(WINTER_PLANT_2 == FIRST_WINTER_CODE+1 && NUTCRACKER_PLANKTON == LAST_WINTER_CODE+1,
-               "Keep the original winter prize order");
-
 static size_t write_prizes(const FirstDay *day, uint8_t *data, size_t room)
 {
     int count = prize_count(day, -1);
@@ -122,9 +116,9 @@ static size_t write_prizes(const FirstDay *day, uint8_t *data, size_t room)
     for (int i = 0; i < count; ++i) {
         const Prize *prize = &day->prizes[i];
         uint8_t *p = data + 4 + PRIZE_BYTES * i;
-        int kind = prize->kind;
-        if (kind >= WINTER_PLANT_2 && kind <= NUTCRACKER_PLANKTON) --kind;
-        put32(p, (uint32_t)kind);
+        int code = prize_code(prize->kind);
+        if (!code) return SIZE_MAX;
+        put32(p, (uint32_t)code);
         put32(p + 4, (uint32_t)prize->x);
         put32(p + 8, (uint32_t)prize->y);
         put32(p + 12, (uint32_t)prize->facing);
@@ -140,13 +134,11 @@ static bool read_prizes(FirstDay *day, const uint8_t *data, size_t size)
     if (!count || count > PRIZE_LIMIT || size != 4 + PRIZE_BYTES * (size_t)count) return false;
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t *p = data + 4 + PRIZE_BYTES * (size_t)i;
-        int kind = get_int(p);
-        if (kind == LAST_WINTER_CODE+1) return false; // No second spelling of the last gift.
-        if (kind >= FIRST_WINTER_CODE && kind <= LAST_WINTER_CODE) ++kind;
+        int kind = prize_from_code(get_int(p));
+        if (!kind) return false;
         day->prizes[i] = (Prize){kind, get_int(p + 4), get_int(p + 8), get_int(p + 12), get_int(p + 16)};
     }
-    // A gap would drop the prizes behind it. day_valid checks everything else.
-    return prize_count(day, -1) == (int)count;
+    return true;
 }
 
 // SEAS: signed LE32 fields. The event, the date its window opened, over, currency, claimed

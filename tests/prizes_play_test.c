@@ -22,8 +22,8 @@
 
 // This table takes the place of prize_kinds.c: things the Story doesn't sell.
 // The clam is the one that can't be turned.
-const bool prize_kinds[MAX_KINDS] = {
-    [BENCH]=true, [MAILBOX]=true, [HOSPITAL]=true, [CORAL]=true, [LIGHTHOUSE]=true, [CLAM]=true
+const int prize_kinds[MAX_KINDS] = {
+    [BENCH]=BENCH, [MAILBOX]=MAILBOX, [HOSPITAL]=HOSPITAL, [CORAL]=CORAL, [LIGHTHOUSE]=LIGHTHOUSE, [CLAM]=CLAM
 };
 
 // One frame of input at a time, without a window or device.

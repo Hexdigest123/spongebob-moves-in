@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "core/prizes.h"
+#include "core/season.h"
 
 static int checks, failures;
 
@@ -119,9 +120,26 @@ static void check_catalog(void)
 // The Story goes by the kind to tell what it sells, so a prize can't be any of that.
 static void check_prizes(void)
 {
+    CHECK(BILL_HOME == 118 && WINTER_PLANT_2 == 119 && NUTCRACKER_PLANKTON == 132 && BOTTLE_SHOOTER == 133,
+          "winter layout IDs changed");
+    CHECK(!prize_from_code(132) && !prize_from_code(20081) && !prize_from_code(20601),
+          "accepted an alternate PRIZ code");
+    for (int id = 1; id < SEASON_COUNT; ++id) {
+        const SeasonDef *event = &season_defs[id];
+        for (int i = 0; i < event->reward_count; ++i) {
+            int kind = event->rewards[i].kind;
+            if (kind) CHECK(prize_code(kind), "season %d reward %d lacks a unique PRIZ code", id, i);
+        }
+    }
     for (int k = 0; k < MAX_KINDS; k++) {
-        if (!prize_kinds[k]) continue;
+        int code = prize_kinds[k];
+        if (k >= WINTER_PLANT_2 && k <= NUTCRACKER_PLANKTON)
+            CHECK(code == k-1, "winter PRIZ code for %s changed", kind_name(k));
+        else if (code)
+            CHECK(code > MAX_KINDS, "prize %d needs its supplied DID, got %d", k, code);
+        if (!code) continue;
         CHECK(prize_kind(k) && k < KIND_COUNT, "prize %d isn't in the catalog", k);
+        CHECK(prize_code(k) == code && prize_from_code(code) == k, "invalid or repeated PRIZ code %d", code);
         bool sold = k == KRUSTY_KRAB || k == CONE_HOME || k == SEED_SHOP || k == GARDEN || k == FLOWER_POT ||
                     k == FESTIVAL_PENNANTS || light_type(k) >= 0 || orchard_kind(k) || civilian_house_kind(k);
         for (int lot = 0; lot < LOT_COUNT; ++lot) sold |= lot_kinds[lot] == k;

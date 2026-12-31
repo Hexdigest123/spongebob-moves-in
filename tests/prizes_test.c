@@ -5,6 +5,7 @@
 #include "core/day_codec.h"
 #include "core/level.h"
 #include "core/prizes.h"
+#include "core/streets.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -15,9 +16,13 @@
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
 
-// This table takes the place of prize_kinds.c. Two small decorations the Story
-// doesn't sell, and a 2x3 building that shows what a turn does to the footprint.
-const bool prize_kinds[MAX_KINDS] = {[BENCH]=true, [MAILBOX]=true, [HOSPITAL]=true};
+// This table takes the place of prize_kinds.c. Keep the original three fixture
+// codes. Stand-ins for future prizes have DIDs unrelated to their layout order.
+const int prize_kinds[MAX_KINDS] = {
+    [BENCH]=BENCH, [MAILBOX]=MAILBOX, [HOSPITAL]=HOSPITAL,
+    [CORAL]=20112, [CLAM]=20101, [LIGHTHOUSE]=20410, [ANCHOR_HOME]=20622, [SNOW_GLOBE]=130,
+    [BLUE_ROCK]=9999, [PINK_CORAL]=9999 // Deliberate collision.
+};
 
 static const char path[] = "prizes-test.town1";
 static FirstDay day;
@@ -654,6 +659,84 @@ static size_t contents(uint8_t data[FILE_BYTES])
     return size;
 }
 
+static void refused_codes(uint8_t *data, size_t size, uint8_t *last)
+{
+    // A bad last row cannot truncate the list or replace the destination.
+    const int invalid[] = {0,132,BOTTLE_SHOOTER,CORAL,CLAM,LIGHTHOUSE,ANCHOR_HOME,
+                           9999,20081,20601,INT_MAX,INT_MIN,-1};
+    FirstDay back = day;
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        put32(last,(uint32_t)invalid[i]);
+        sign(data,size);
+        CHECK(!day_decode(&back,data,size) && !memcmp(&day,&back,sizeof day));
+    }
+
+    // Missing and duplicate registrations can't be won or written.
+    const int missing[] = {WINTER_PLANT_2,BILL_HOME,BOTTLE_SHOOTER,BLUE_ROCK,PINK_CORAL,KIND_COUNT,20112,-1};
+    day_init(&back);
+    for (size_t i = 0; i < sizeof missing/sizeof *missing; ++i) {
+        int kind = missing[i];
+        CHECK(!prize_kind(kind) && !prize_code(kind) && !prize_win(&back,kind));
+        back.prizes[0].kind = kind;
+        CHECK(!prizes_valid(&back) && !day_encode(&back,data));
+        back.prizes[0].kind = 0;
+    }
+}
+
+// Neither the layout order nor the order of the wins supplies a PRIZ code.
+static void stable_codes(void)
+{
+    static const struct { int kind; uint32_t code; } won[] = {
+        {LIGHTHOUSE,20410}, {CLAM,20101}, {SNOW_GLOBE,130}, {ANCHOR_HOME,20622}, {CORAL,20112}, {SNOW_GLOBE,130}
+    };
+    enum { CYCLE = sizeof won / sizeof *won };
+    static const Cell door[] = {{4,3},{6,5},{9,3},{14,2}};
+    static uint8_t data[FILE_BYTES], again[FILE_BYTES];
+    remove(path);
+    open_city(0xffff);
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(win(won[i%CYCLE].kind) == i);
+    CHECK(prize_count(&day,-1) == 256 && !prize_win(&day,CORAL));
+    for (int facing = 0; facing < 4; ++facing) {
+        int slot = facing*CYCLE;
+        CHECK(place(slot,2+4*facing,3,facing));
+        CHECK(place(slot+3,2,27,facing) && prize_store(&day,&town,slot+3));
+    }
+    CHECK(city_sync_story(city,&town));
+    for (int outer = 0; outer <= 1; ++outer) {
+        if (outer) {
+            buy(-1,0);
+            buy(-1,-1);
+            clear_site(-9,-9,9,9);
+            CHECK(at(4,-1,-1,1) == PLACE_OK && place(4,-1,-1,1) && city_sync_story(city,&town));
+        }
+        reload(outer ? "BBC3" : "BBF1");
+        size_t size = contents(data);
+        uint8_t *story = data + (outer ? 44 : 0);
+        CHECK(!memcmp(story,"BBF1",4));
+        uint8_t *part = story + 12 + get32(story+4);
+        CHECK(!memcmp(part,"PRIZ",4) && get32(part+4) == 4+20*PRIZE_LIMIT && get32(part+8) == PRIZE_LIMIT);
+        for (int i = 0; i < PRIZE_LIMIT; ++i) {
+            const uint8_t *p = part+12+20*i;
+            Prize prize = day.prizes[i];
+            CHECK(prize.kind == won[i%CYCLE].kind && get32(p) == won[i%CYCLE].code);
+            CHECK(get32(p+4) == (uint32_t)prize.x && get32(p+8) == (uint32_t)prize.y);
+            CHECK(get32(p+12) == (uint32_t)prize.facing && get32(p+16) == (uint32_t)prize.placed);
+        }
+        for (int facing = 0; facing < 4; ++facing) {
+            int slot = facing*CYCLE, index = prize_index(&day,&town,slot);
+            CHECK(index >= 0 && town.flipped[index] == facing);
+            CHECK(street_at_entrance(door[facing],town.objects[index],town.flipped[index]));
+            Prize stored = day.prizes[slot+3];
+            CHECK(!stored.placed && !stored.x && !stored.y && stored.facing == facing);
+        }
+        if (outer) CHECK(city_at(city,(Cell){-1,-1}) == 3844 && day.prizes[4].facing == 1);
+        CHECK(city_slot_update(city,path) && contents(again) == size && !memcmp(data,again,size));
+        if (!outer) refused_codes(data,size,part+12+20*(PRIZE_LIMIT-1));
+    }
+    close_city();
+    CHECK(!remove(path));
+}
+
 // The same town with a full list. Only the wrapper around the Story and its one part are new.
 static void only_prizes(const uint8_t *without, size_t size, const uint8_t *with, size_t full)
 {
@@ -765,6 +848,7 @@ int main(void)
     doorsteps();
     part();
     slots();
+    stable_codes();
     full_files();
     damaged_city();
     puts("Prizes passed.");
