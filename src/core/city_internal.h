@@ -96,6 +96,7 @@ CityHouseLayout city_house_layout(const Town *town);
 bool city_house_restore_in(City *city, const CityHouseLayout *layout, CityHome home);
 bool city_house_restore(City *city, const Town *town, CityHome home);
 bool city_houses_valid(const City *city, const Town *town);
+bool city_branches_after_homes(City *city, int active_ticks, bool fast, WorkQueue queue);
 void counter_release(City *city, CityId fish);
 bool counter_serve(City *city, CounterPortion *portion, Payout *paid);
 bool counter_step(City *city);

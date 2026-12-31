@@ -5,7 +5,8 @@
 
 static const char *path = "tasting-clock-test.town";
 
-// Keep the order used in loop.c. The wish pass must never charge the clock.
+// Batch intervals with fixed availability. The live transitions use
+// story_street_step in hunger_frames_test.c. Wishes alone never spend time.
 static unsigned advance(City *city, FirstDay *d, int ticks, bool fast)
 {
     int before = d->shake_window[DAVE];
