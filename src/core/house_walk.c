@@ -199,7 +199,7 @@ static void visit(const City *city, CityHome *h)
     }
 }
 
-static bool advance(City *city, int active, bool fast, bool live, WorkQueue queue)
+static bool advance(City *city, int active, bool fast, bool live, WorkQueue *queue)
 {
     if (!city || active <= 0) return false;
     int work = production_ticks(active,fast), rate = production_ticks(1,fast);
@@ -208,7 +208,7 @@ static bool advance(City *city, int active, bool fast, bool live, WorkQueue queu
         CityHome *h = city->homes+i;
         int build = h->construction;
         if (build) {
-            int delay = work_reserve(&queue,build);
+            int delay = work_reserve(queue,build);
             if (delay >= work) continue;
             if (build > work-delay) {
                 h->construction -= work-delay;
@@ -243,8 +243,9 @@ static bool advance(City *city, int active, bool fast, bool live, WorkQueue queu
 bool city_houses_step(City *city, int active_ticks, bool fast)
 {
     if (!city || active_ticks <= 0) return false;
-    bool changed = city_branches_step(city,active_ticks,fast);
-    changed |= advance(city,active_ticks,fast,true,work_after_clearing(city->story));
+    WorkQueue queue = work_after_clearing(city->story);
+    bool changed = advance(city,active_ticks,fast,true,&queue);
+    changed |= city_branches_after_homes(city,active_ticks,fast,queue);
     return changed;
 }
 
@@ -252,14 +253,16 @@ bool city_street_step(City *city, int active_ticks, bool fast)
 {
     // A meal can finish, a home open or a resident step indoors during a
     // multi-tick frame. Keep those boundaries identical at every frame rate.
-    // Branches are last in the work queue. Read the original household
-    // deadlines once before advancing the individual live street ticks.
-    bool changed = city_branches_step(city,active_ticks,fast);
-    if (!city_home_count(city)) return changed;
+    if (!city_home_count(city)) return city_branches_step(city,active_ticks,fast);
+    bool changed = false;
     WorkQueue queue = work_after_clearing(city->story);
     int rate = production_ticks(1,fast);
     for (int i = 0; i < active_ticks; ++i) {
-        changed |= advance(city,1,fast,true,queue);
+        // The walk already reserves each home's original construction time.
+        // Pass that queue on to the branches without scanning the homes again.
+        WorkQueue branches = queue;
+        changed |= advance(city,1,fast,true,&branches);
+        if (!i) changed |= city_branches_after_homes(city,active_ticks,fast,branches);
         for (int j = 0; j < TOWN_WORK_LIMIT; ++j)
             queue.free_at[j] = queue.free_at[j] > rate ? queue.free_at[j]-rate : 0;
         changed |= city_wishes_step(city,1,fast);
@@ -272,8 +275,9 @@ void city_houses_away(City *city, int64_t active_ticks, bool fast)
 {
     if (!city || active_ticks <= 0) return;
     int ticks = active_ticks > INT_MAX ? INT_MAX : (int)active_ticks;
-    city_branches_step(city,ticks,fast);
-    advance(city,ticks,fast,false,work_after_clearing(city->story));
+    WorkQueue queue = work_after_clearing(city->story);
+    advance(city,ticks,fast,false,&queue);
+    city_branches_after_homes(city,ticks,fast,queue);
 }
 
 void city_houses_replan(City *city)

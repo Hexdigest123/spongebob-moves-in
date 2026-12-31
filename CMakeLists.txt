@@ -45,7 +45,7 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
     src/render/rides.c src/render/rides_state.c src/render/outfit_art.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
-add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
+add_library(town_play src/editor.c src/story.c src/street.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
     src/ui/tasks.c src/ui/neighborhood.c src/ui/wishes.c src/ui/level.c src/ui/fishing.c
     src/ui/work.c src/ui/fields.c src/ui/decor.c src/ui/activities.c src/destination.c src/ui/destination.c
@@ -179,7 +179,7 @@ if(BUILD_TESTING)
                   orchard orchard_story drinks elapsed police kelp kelp_quest kelp_story tasting_clock ticki leash gary leash_story tiki_guest
                   lagoon_guest bubble_ride retreat daily outings finds icecream requests gifts museum passport cake station_audio
                   pearl pearl_story allowance allowance_story rocket_audio gene gene_walk critic critic_walk manray manray_walk jail good_deed
-                  households newcomers dishes dish_save progression save_recovery save_race manray_audio city terrain city_route camera_sim city_stroke live_land
+                  households newcomers dishes dish_save hunger_frames progression save_recovery save_race manray_audio city terrain city_route camera_sim city_stroke live_land
                   land_panel landscape_city outer_clear clear_brush outer_story signed_day outer_save outer_companions
                   outer_render outer_walk civilian_house housing house_walk house_save house_land house_render civilian_art
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
@@ -193,7 +193,7 @@ if(BUILD_TESTING)
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|critic_walk|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_play|boardwalk_render|rides_render|prizes_play|prizes_render|wardrobe|outfit_render)$")
+        elseif(test MATCHES "^(editor|story|walk|visits|traffic|mood|jellies|fish_walk|fishing_story|jelly_food|commute|work|fields|encounters|juice|decor|activities|discovery|dialogue|cinema|plankton|pantry|drumming|larry|films|school|chum|orchard_story|kelp_quest|kelp_story|hunger_frames|gary|leash_story|tiki_guest|lagoon_guest|bubble_ride|retreat|outings|finds|icecream|requests|gifts|museum|passport|cake|station_audio|pearl_story|allowance_story|critic_walk|jail|good_deed|camera_sim|live_land|land_panel|landscape_city|outer_clear|clear_brush|outer_story|outer_companions|outer_render|outer_walk|civilian_house|boardwalk_play|boardwalk_render|rides_render|prizes_play|prizes_render|wardrobe|outfit_render)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         else()
             target_link_libraries(${test}_test PRIVATE town_view)

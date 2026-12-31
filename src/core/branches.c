@@ -353,22 +353,24 @@ bool city_branches_valid(const City *city, const Town *town)
 bool city_branches_step(City *city, int active_ticks, bool fast)
 {
     if (!city_branch_count(city) || active_ticks <= 0) return false;
+    WorkQueue queue = {0};
+    if (branch_sites_any(city->story->branch_sites)) {
+        queue = work_after_clearing(city->story);
+        for (size_t j = 0; j < city->home_count; ++j)
+            if (city->homes[j].construction) work_reserve(&queue,city->homes[j].construction);
+    }
+    return city_branches_after_homes(city,active_ticks,fast,queue);
+}
+
+bool city_branches_after_homes(City *city, int active_ticks, bool fast, WorkQueue queue)
+{
     bool changed = false;
     int ticks = production_ticks(active_ticks,fast);
-    WorkQueue queue = {0};
-    bool reserved = false;
     for (size_t i = 0; i < city->branch_count; ++i) {
         CityBranch *b = city->branches+i;
         if (!b->construction) {
             changed |= branch_jobs_step(b,active_ticks,fast);
             continue;
-        }
-        // Reserve earlier jobs using their unmodified starting deadlines.
-        if (!reserved) {
-            queue = work_after_clearing(city->story);
-            for (size_t j = 0; j < city->home_count; ++j)
-                if (city->homes[j].construction) work_reserve(&queue,city->homes[j].construction);
-            reserved = true;
         }
         int speed = city->story->builder == branch_target(b->station,b->number) ? 2 : 1;
         int available = ticks-work_reserve(&queue,(b->construction+speed-1)/speed);

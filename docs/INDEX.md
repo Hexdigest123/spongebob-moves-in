@@ -1245,9 +1245,13 @@ give him two requested shakes within 20 active minutes, with a normal meal
 between them. When choosing that meal, the game allows for the current
 wait, the meal’s fullness and up to three seconds of delay at 1×. A
 replacement uses the time left at that offer’s expiry, even partway
-through a frame. The second shake must arrive before zero. Only
-`day_advance_meal` spends the active ticks (`src/core/day.c`,
-`tests/tasting_clock_test.c`). The journal compares Dave’s wait and
+through a frame. The second shake must arrive before zero.
+`story_street_step` (`src/street.c`, `src/platform/loop.c`) runs each
+live tick in order. A visit ends before the wish draw. Fullness ends
+after it, so a newly hungry resident starts at age zero and can reserve
+a drink on the next tick. Only `day_advance_meal` spends the tasting time
+(`src/core/day.c`, `tests/{tasting_clock,hunger_frames}_test.c`).
+The journal compares Dave’s wait and
 the longest possible fullness from his requested meal at the current
 speed with the active time left. If they reach the deadline, it warns
 about a retry and suggests 20x only when that could help. After timeout
@@ -1616,7 +1620,7 @@ and navigation. The Assigned filter lists civilians walking to stocked counters.
 
 | What to find | Path | Context |
 |---|---|---|
-| Paid sites, production and saved addresses | `src/core/{branches.h,branches.c,branch_jobs.c,production.h,production.c,day.h,day.c,day_save.c,city.c,city_internal.h,city_save.c,housing.c,house_walk.c,demand.c,work.c}` | City owns the extra address. The original jobs stay in Story. The new grill receives two local slots and its own boost. Both use the same recipe book, tier and pantry. `city_street_step` and `city_houses_away` advance branches before earlier work changes its deadlines. |
+| Paid sites, production and saved addresses | `src/core/{branches.h,branches.c,branch_jobs.c,production.h,production.c,day.h,day.c,day_save.c,city.c,city_internal.h,city_save.c,housing.c,house_walk.c,demand.c,work.c}` | City owns the extra address. The original jobs stay in Story. The new grill receives two local slots and its own boost. Both use the same recipe book, tier and pantry. `city_street_step` and `city_houses_away` reserve each home's original construction time as they advance it and pass those deadlines on to the branches. |
 | Restaurant interaction | `src/{game.h,editor.h,editor.c,restaurant.c,city_menu.c,story.c,platform/input.c,platform/loop.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,menus.c,museum.c,pickups.c,production.c,recipes.c,story.c}` | Expansion offers the second grill at five occupied homes and twenty civilian meals. Locate in City → Locations. The permanent building ID and job ordinal identify each pickup. The preview and the confirmation both check the selected lot. |
 | Number and opening ribbon | `assets/desktop/grill-marquee.{aseprite,png}`, `src/render/{art.h,sprites.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,landscape.c}` | The supplied `assets/moves-in/characters/mr-krabs/frames/building/{KrustyKrab,KrustyKrab_producing}.png` stay intact. Export the entire transparent 1364×1092 canvas. Each 682×546 column uses forward lettering for even or odd facing. Draw the upper row for the illuminated 2 and the lower row until the first opening acknowledgment. |
 | Address and gameplay checks | `tests/{branch_jobs,branches,branch_save,branch_render,passport}_test.c`, `CMakeLists.txt`, `packaging/controls.txt` | Check a free move across the boundary, separate boosts, shared upgrade, split jobs, Patrick's arrival, save recovery and the once-only opening. |
@@ -1899,7 +1903,7 @@ serving and release the customer's claim.
 | What to find | Path | Checks |
 |---|---|---|
 | Stocking and delivery | `src/core/{counter.h,counter.c,city_internal.h,civilian_wishes.c,branch_jobs.c,work.c,day.h,market.c}` | Only finished meals accepted by the selected shop. Include held portions in collection, discards, contest rewards, market Toast, Patrick's stash and committed kelp. Recheck the wish and credit the same reward once, at arrival. |
-| Live trips | `src/core/{counter_walk,city_route,house_walk}.c`, `src/platform/loop.c` | Match by waiting time, travel distance and permanent identity. Check for an entrance at every hop. Keep the wish clock running. No pickup while away. |
+| Live trips | `src/core/{counter_walk,city_route,house_walk}.c`, `src/{street,platform/loop}.c` | Match by waiting time, travel distance and permanent identity. Check for an entrance at every hop. Keep the wish clock running. No pickup while away. |
 | Player controls | `src/{game.h,editor.h,editor.c,restaurant.c,story.c}`, `src/ui/{counter.c,widgets.h,menus.c,production.c,recipes.c,story.c,work.c}`, `src/platform/input.c`, `src/render/walk.c` | Counter → Stock or Withdraw → quantity → confirm. Check the original and selected branch independently. |
 | Customer tracking | `src/core/demand.{c,h}`, `src/city_menu.c`, `src/ui/{city,housing,wishes}.c` | City → Live wishes → Assigned. Follow the actual fish across a parcel boundary. Show held and free quantities and the destination. |
 | Persistence and tests | `src/core/{city.h,city_save.c}`, `tests/{counter_save,branches,city_menu,demand,passport}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | Save and reload a tick before pickup, move a restaurant, withdraw, try a stale confirmation and serve by hand while the diner walks. |
@@ -2570,7 +2574,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Orchard placement, growth, harvest and relocation | `src/catalog.{c,h}`, `src/{game.h,story.c}`, `src/core/{orchard.c,day.c,day.h}`, `src/ui/{menus,neighborhood,pickups}.c`, `src/render/{art.h,sprites.c,town.c,lighting.c}`, `tests/{orchard,orchard_story}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Trees,ItemIdentities}.csv`. | HEX-261 |
 | 28 products, drink gates, sales, preferences, fullness and slurp | `src/core/{production,day,preferences}.{c,h}`, `src/core/selling.c`, `src/ui/{production,story,recipes,wishes}.c`, `src/render/{sprites,meal}.c`, `src/platform/mixer.c`, `tests/{drinks,preferences,production,pantry,juice}_test.c`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{Recipes,Resources,Units,Wishtables}.csv`. | HEX-266, HEX-260, HEX-455, HEX-458–459 |
 | Kelp crop, four-way restaurant and blender queue | `src/catalog.{c,h}`, `src/story.c`, `src/core/{day,production}.{c,h}`, `src/ui/{neighborhood,activities,level,production,pickups}.c`, `src/render/{sprites,town,signage,lighting,walk}.c`, `tests/{production,kelp_story}_test.c` | [HEX-453](https://linear.app/hexdigest/issue/HEX-453), HEX-455–456, HEX-458 |
-| Shake wishes, active timers and Best Frenemies | `src/{game.h,editor.c,story.c}`, `src/core/{day.h,day.c,preferences.c,selling.c}`, `src/ui/{tasks,wishes}.c`, `tests/{kelp,kelp_story,kelp_quest}_test.c` | HEX-459–461 |
+| Shake wishes, active timers and Best Frenemies | `src/{game.h,editor.h,editor.c,story.c,street.c,platform/loop.c}`, `src/core/{day.h,day.c,preferences.c,selling.c}`, `src/ui/{tasks,wishes}.c`, `tests/{kelp,kelp_story,kelp_quest,tasting_clock,hunger_frames,camera_sim}_test.c`, `CMakeLists.txt` | HEX-459–461, HEX-786 |
 | Sip and custom green fur shader | `src/game.h`, `src/render/{fur.c,actors.c,art.h,meal.c,town.c}` | HEX-454, HEX-457 |
 | BBDV round trips, legacy bounds and invalid states | `src/core/{day.h,day.c,day_save.c}`, `tests/day_save_test.c` (`check_kelp`), `tests/kelp_quest_test.c` | HEX-462 |
 | BBDT orchard, stock, per-town checkpoint and speed | `src/core/{day.h,day_save.c}`, `src/platform/loop.c`, `tests/day_save_test.c` | HEX-261, HEX-266, HEX-511, HEX-512 |

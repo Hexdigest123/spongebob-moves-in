@@ -13,7 +13,10 @@ void story_action(Game *game, Action action);
 int story_stage(const FirstDay *day);
 void story_milestone(Game *g, int before);
 void story_finds_step(Game *g, int ticks);
-void story_outfits(Game *g); // Once per live step, after the other cues.
+void story_outfits(Game *g); // Once per active frame, after the other cues.
+// Live Story ticks due from sim_advance; the platform reports changes once per frame.
+typedef struct { uint64_t refreshed; bool ready, street_ready, builder_blocked; } StreetFrame;
+StreetFrame story_street_step(Game *g, int ticks);
 void story_build_step(Game *g, int ticks);
 void story_build_feedback(Game *g, uint64_t completed, LevelProgress progress, int before);
 void story_talk(Game *g, int scene);

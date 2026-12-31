@@ -11,8 +11,6 @@
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "core/quests.h"
-#include "render/hunt.h"
-#include "render/party.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -162,28 +160,13 @@ static void inputs(Game *g, int t, bool full)
     }
 }
 
-// Live Story update order in platform/loop.c, one active tick per frame.
-// animate_steps includes walking, trips, reactions, visits and Gary.
+// Use the same live steps as platform/loop.c.
 static unsigned frame(Game *g)
 {
     CHECK(sim_advance(&g->clock,1.0/SIM_HZ,false) == 1);
-    jelly_step(g,1);
-    FirstDay before = g->day;
-    int pause = shore_reaction(g);
-    mood_step(g,1);
-    animate_steps(g,1);
-    unsigned refreshed = day_wish_step(&g->day,1);
-    for (int i = 0; i < RESIDENT_COUNT; ++i)
-        if (refreshed & (1u<<i)) g->moods[i].hungry_ticks = 0;
-    story_finds_step(g,1);
-    city_street_step(g->city,1,g->fast);
-    if (day_advance_meal(&g->day,1,g->fast,pause)) fields_end(g,&before);
-    companion_step(g,1);
-    story_build_step(g,production_ticks(1,g->fast));
-    g->party_ticks = party_active(g) ? g->party_ticks+1 : 0;
-    encounter_step(g,1);
+    StreetFrame changes = story_street_step(g,1);
     story_outfits(g);
-    return refreshed;
+    return changes.refreshed;
 }
 
 static void equal(int view, const char *name, const void *a, const void *b, size_t n)
