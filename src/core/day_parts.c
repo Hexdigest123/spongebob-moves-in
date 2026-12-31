@@ -335,6 +335,46 @@ bool day_decode(FirstDay *day, const uint8_t *data, size_t size)
     return day_decode_city(day, data, size, 0, false, NULL);
 }
 
+bool day_intact(const uint8_t *data, size_t size)
+{
+    return data && size > 8 && get32(data + size - 4) == checksum(data, size - 4);
+}
+
+// For diagnostics only, keep checking the wrapper after an unknown tag.
+// The loader must reject it even if every other part is valid.
+static bool read_parts(FirstDay *day, const uint8_t *data, size_t at, size_t end, bool *unknown)
+{
+    uint32_t count = get32(data + at - 4);
+    if (!count || count > (end - at) / (PART_HEADER + 1) || count > DAY_PART_BYTES / PART_HEADER)
+        return false;
+    size_t start = at;
+    int first = 0;
+    for (uint32_t n = 0; n < count; ++n) {
+        if (end - at < PART_HEADER) return false;
+        const uint8_t *tag = data + at;
+        size_t bytes = get32(tag + 4);
+        at += PART_HEADER;
+        if (!bytes || bytes > end - at) return false;
+        int row = 0;
+        while (row < PART_COUNT && memcmp(tag, parts[row].tag, 4)) ++row;
+        if (row == PART_COUNT) {
+            if (!unknown) return false;
+            for (int i = 0; i < 4; ++i)
+                if (tag[i] < 'A' || tag[i] > 'Z') return false;
+            // Only scan already checked records. Repeated tags are damage.
+            for (size_t prev = start; prev < at - PART_HEADER; prev += PART_HEADER + get32(data + prev + 4))
+                if (!memcmp(data + prev, tag, 4)) return false;
+            *unknown = true;
+        } else {
+            if (row < first || bytes > parts[row].maximum ||
+                !parts[row].read(day, data + at, bytes)) return false;
+            first = row + 1;
+        }
+        at += bytes;
+    }
+    return at == end;
+}
+
 bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
                      bool outer_cleared, const DayLayout *layout)
 {
@@ -344,23 +384,44 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
     if (size < IMAGE_AT + 4 + 4) return false;
     size_t end = size - 4, image = get32(data + 4);
     if (image > end - IMAGE_AT - 4 || size - image > DAY_PART_BYTES ||
-        get32(data + end) != checksum(data, end)) return false;
+        !day_intact(data, size)) return false;
     FirstDay next;
     if (!day_decode_image(&next, data + IMAGE_AT, image, outer_parcels, outer_cleared, layout)) return false;
-    size_t at = IMAGE_AT + image + 4;
-    uint32_t count = get32(data + at - 4);
-    if (!count || count > PART_COUNT) return false;
-    int row = 0;
-    for (uint32_t n = 0; n < count; ++n, ++row) {
-        if (end - at < PART_HEADER) return false;
-        while (row < PART_COUNT && memcmp(data + at, parts[row].tag, 4)) ++row;
-        size_t bytes = get32(data + at + 4);
-        at += PART_HEADER;
-        if (row == PART_COUNT || !bytes || bytes > end - at || bytes > parts[row].maximum ||
-            !parts[row].read(&next, data + at, bytes)) return false;
-        at += bytes;
-    }
-    if (at != end || !day_valid(&next)) return false;
+    if (!read_parts(&next, data, IMAGE_AT + image + 4, end, NULL) || !day_valid(&next)) return false;
     *day = next;
     return true;
+}
+
+static bool later_image(const uint8_t *data)
+{
+    return !memcmp(data, "BBE", 3) && data[3] > 'F' && data[3] <= 'Z';
+}
+
+bool day_newer(const uint8_t *data, size_t size)
+{
+    return day_newer_city(data, size, 0, false, NULL);
+}
+
+bool day_newer_city(const uint8_t *data, size_t size, int outer_parcels,
+                    bool outer_cleared, const DayLayout *layout)
+{
+    // Only extrapolate the two established version sequences. An arbitrary
+    // magic that sorts after BBEF isn't evidence of a newer save.
+    if (size < IMAGE_AT + 4 + 4 || !day_intact(data, size)) return false;
+    if (memcmp(data, "BBF", 3)) return later_image(data);
+    if (data[3] != '1') return (data[3] >= '2' && data[3] <= '9') ||
+                               (data[3] >= 'A' && data[3] <= 'Z');
+
+    size_t end = size - 4, image = get32(data + 4);
+    if (image < 4 || image > end - IMAGE_AT - 4) return false;
+    const uint8_t *base = data + IMAGE_AT;
+    bool later = later_image(base);
+    // Known parts can depend on the restored town (e.g. the winter checkpoint
+    // must lead saved_at). Only a genuinely later image lacks that context.
+    FirstDay scratch = {0};
+    if (later ? !day_intact(base, image) :
+        !day_decode_image(&scratch, base, image, outer_parcels, outer_cleared, layout)) return false;
+    bool unknown = false;
+    if (!read_parts(&scratch, data, IMAGE_AT + image + 4, end, &unknown)) return false;
+    return later || (unknown && day_valid(&scratch));
 }

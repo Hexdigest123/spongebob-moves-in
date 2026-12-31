@@ -22,6 +22,7 @@ void editor_message(Game *game, const char *text)
 {
     snprintf(game->message, sizeof game->message, "%s", text);
     game->message_time = 2.5f;
+    game->sound_notice = NO_SOUND_NOTICE;
     game->focus_hint = false;
 }
 
@@ -501,6 +502,15 @@ static void save_error_action(Game *g, Action action)
 
 void editor_action(Game *game, Action action)
 {
+    if (game->panel == SOUND_ERROR_PANEL) {
+        if (action.type == ACT_CLOSE) game->confirm_discard = false;
+        else if (action.type == ACT_RETRY_SAVE && !game->confirm_discard) game->quit = true;
+        else if (action.type == ACT_DISCARD_QUIT) {
+            if (!action.value) game->confirm_discard = true;
+            else if (action.value == 1 && game->confirm_discard) game->quit = true;
+        }
+        return;
+    }
     if ((game->following || game->house_follow) && action.type != ACT_BLOCK && action.type != ACT_NONE &&
         action.type != ACT_SPEED && action.type != ACT_MUTE && action.type != ACT_FULLSCREEN &&
         action.type != ACT_GRID && action.type != ACT_ZOOM) {
@@ -557,6 +567,8 @@ void editor_action(Game *game, Action action)
         if (action.type == ACT_CLOSE) {
             game->panel = game->sound_return;
             game->cue = CUE_CLOSE;
+        } else if (action.type == ACT_RETRY_SAVE && game->sound_unsaved) {
+            game->retry_sound = true;
         } else if ((action.type == ACT_QUIETER || action.type == ACT_LOUDER) &&
                    action.value >= 0 && action.value < MIX_COUNT) {
             int *level = &game->sound.level[action.value];
