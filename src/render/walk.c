@@ -1504,6 +1504,7 @@ static void start_exit(Game *g, int who)
     Walker *w = &g->walkers[who];
     Vector2 entrance = w->lifting ? rock_center(g) : door(destination(g,who));
     w->at_work = false;
+    w->leaving_site = w->venue == EVENT_VENUE && g->day.season.placed;
     w->cell = exit_cell(g,who);
     w->position = entrance;
     w->phase = EXIT_HOUSE;
@@ -1577,6 +1578,7 @@ static void doorstep(Game *g, int who)
             g->celebration_left[who] = CELEBRATION_TICKS;
         }
         w->lifting = false;
+        w->leaving_site = false;
         w->venue = 0;
         w->phase = STROLL;
         w->rest = SIM_HZ/2;
@@ -2445,7 +2447,10 @@ void walk_step(Game *g, int ticks)
                 }
             }
             if (w->phase == EXIT_HOUSE && w->approach >= 0) {
-                doorstep(g,i);
+                // Removal can wait for an open panel. Restart at zero opacity
+                // with a fresh home step, even if the job was already claimed.
+                if (w->leaving_site && !g->day.season.placed) start_exit(g,i);
+                else doorstep(g,i);
                 continue;
             }
             if (critic && !critic_walking(&g->day,i)) continue; // Taking his notes.

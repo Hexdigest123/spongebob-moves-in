@@ -14,6 +14,7 @@
 #include "core/counter.h"
 #include "core/pennants.h"
 #include "core/season.h"
+#include "dialogue.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -90,6 +91,7 @@ typedef enum {
     ACT_SEASON_SHEET,
     ACT_SEASON, ACT_SEASON_START, ACT_SEASON_CLAIM, ACT_SEASON_REWARD, ACT_SEASON_PLACE,
     ACT_SEASON_FIND, ACT_SEASON_LAUNCH, ACT_SEASON_STORAGE, ACT_STAN,
+    ACT_SEASON_PAGE, ACT_SEASON_MENU, ACT_SEASON_OPTION,
     ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
@@ -237,6 +239,8 @@ typedef struct {
     TownRequest request_offer; // Frozen journal preview; rechecked on acceptance.
     int storage_page, restore_lot; // Lot or prize being placed from storage, zero outside that preview.
     bool season_prop; // The building of an event is being placed for the first time.
+    int season_focus, season_panel_date; // Anchor task + 1 and last date handled (-1 closed). Never saved.
+    bool season_menu; // The event's own page inside SEASON_PANEL.
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
     int class_kind, class_guests;
@@ -317,6 +321,7 @@ typedef struct {
     int pantry_page, book_page, book_depth, book_history[FOOD_COUNT];
     bool selling;
     int talk_scene, talk_index;
+    StoryLine event_lines[STORY_PAGES]; // Stable for this conversation, including across midnight.
     Panel talk_return;
     int speech;
     int parcel; // Selected sector on the land map, or -1.
@@ -360,6 +365,7 @@ typedef struct {
     Vector2 pointer;
     Action pressed_action;
     int pressed_slots, pressed_next; // Recheck the planting destination on release.
+    const SeasonTask *pressed_job; // The Collect action names its resident, who can change jobs.
     Vector2 review_at;
     Panel review_panel;
     float review_repeat; // Guard against clicking through a planting panel change.
@@ -584,6 +590,8 @@ void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
 // An event in the street: its calendar, its scenes, Stan and his shooter (story_season.c).
 void season_opened(Game *g);
 void season_live(Game *g, int ticks, bool waiting);
+void season_finish_scene(Game *g);
+const StoryLine *story_page(const Game *g, int index);
 void season_action(Game *g, Action action);
 bool season_became_ready(const FirstDay *before, const FirstDay *now);
 bool season_gift_ready(const Game *g); // A reward on the track can be claimed.
@@ -708,7 +716,8 @@ static inline bool resident_outside(const Game *g, int who)
 // Squidward plays through the streets in his daily parade, and once more for the holidays.
 static inline bool parading(const Game *g, int who)
 {
-    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE;
+    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE &&
+           (g->day.season.id == SEASON_WINTER || !season_task(&g->day,who));
 }
 static inline bool judy_returned(const Game *g)
 {

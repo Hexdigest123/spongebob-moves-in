@@ -109,6 +109,8 @@ bool season_valid(const FirstDay *day); // The state alone. day_town checks wher
 // Starts and ends events. The end takes the building away, so rebuild the Town after it.
 // Check again after placing a late building. SEASON_SAME can still advance goals and rules.
 SeasonChange season_date(FirstDay *day, int today);
+// After first placement on an already visited date, resume only the goals that stopped at the site.
+void season_resume_date(FirstDay *day, int today);
 int season_days_left(const FirstDay *day, int today); // Counts today. Zero when none is running.
 bool season_run(FirstDay *day, int ticks);            // Real ticks. True when something got ready.
 

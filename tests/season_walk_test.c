@@ -2,6 +2,7 @@
 #include "game.h"
 #include "core/day_codec.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -13,7 +14,8 @@ static const SeasonTask tasks[] = {
     {.who=KRABS, .seconds=300, .indoors=true, .place=AT_EVENT},
     {.who=SPONGEBOB, .seconds=300, .indoors=true, .place=BAKERY_LOT+1},
     {.who=DAVE, .seconds=300, .indoors=true},
-    {.who=PLANKTON, .seconds=300, .indoors=true, .place=AT_EVENT, .opens=1}
+    {.who=PLANKTON, .seconds=300, .indoors=true, .place=AT_EVENT, .opens=1},
+    {.who=SPONGEBOB, .seconds=300, .indoors=true, .place=AT_EVENT, .opens=1, .count=50, .reward={0,11,0}}
 };
 static const SeasonGoal goals[] = {
     {.type=GOAL_PLACE}, {.type=GOAL_TASKS, .tasks={1,2,3}}, {.type=GOAL_DATE, .date=215}
@@ -27,7 +29,7 @@ static void award(FirstDay *d, int today, SeasonChange change)
 const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_CARNIVAL] = {
         .name="Doors", .resident=DAVE, .opens=201, .closes=229, .prop=BOTTLE_SHOOTER,
-        .tasks=tasks, .task_count=4, .goals=goals, .goal_count=3, .rules=award
+        .tasks=tasks, .task_count=5, .goals=goals, .goal_count=3, .rules=award
     }
 };
 
@@ -61,6 +63,61 @@ static void check_doors(void)
     }
 }
 
+// Production closes under the board. The layout can change on any tick of
+// the walk out, including after a claim has already cleared the job.
+static void check_removal(int delay, bool paid)
+{
+    FirstDay *d = &game.day;
+    CHECK(season_task_start(d,4));
+    d->rent = 1;
+    CHECK(day_rent_step(d,1) && d->visits[SPONGEBOB] == -1);
+    walk_reset(&game);
+    Walker *w = &game.walkers[SPONGEBOB];
+    CHECK(w->at_work && w->venue == EVENT_VENUE);
+    game.local_date = 20270301;
+    game.panel = SEASON_PANEL;
+    season_live(&game,1,false);
+    CHECK(d->season.closed && d->season.placed && day_job(d,SPONGEBOB).phase == WORK_READY);
+    walk_step(&game,delay);
+    if (delay && delay <= DOOR_TICKS) {
+        CHECK(w->phase == EXIT_HOUSE && w->doorway == delay-1 && w->venue == EVENT_VENUE);
+        CHECK(hypotf(w->position.x-d->season.x,w->position.y-d->season.y) < 3);
+    }
+    int xp = d->kitchen.xp;
+    if (paid) CHECK(season_task_claim(d,SPONGEBOB,NULL));
+    Vector2 before = w->position;
+    game.panel = NO_PANEL;
+    season_live(&game,1,false);
+    CHECK(d->season.over && !d->season.placed);
+    if (delay <= DOOR_TICKS) {
+        walk_step(&game,1);
+        int home = day_lot_index(d,PINEAPPLE_LOT);
+        CHECK(home >= 0);
+        Vector2 door = building_door(game.town.objects[home],game.town.flipped[home]);
+        Cell step = w->cell;
+        CHECK(hypotf(step.x-door.x,step.y-door.y) < 3);
+        CHECK(town_land(&game,step) && town_at(&game.town,footprints,step) < 0);
+        for (int tick = 0; tick < DOOR_TICKS; ++tick) {
+            CHECK(w->phase == EXIT_HOUSE && w->venue == EVENT_VENUE && w->doorway == tick);
+            CHECK(fabsf(w->position.x-door.x-(step.x-door.x)*tick/DOOR_TICKS) < .001f);
+            CHECK(fabsf(w->position.y-door.y-(step.y-door.y)*tick/DOOR_TICKS) < .001f);
+            walk_step(&game,1);
+        }
+        CHECK(w->position.x == step.x && w->position.y == step.y);
+    }
+    CHECK(w->phase == STROLL && !w->venue && !w->at_work);
+    CHECK(!d->rent && d->visits[SPONGEBOB] == -1);
+    if (delay > DOOR_TICKS) {
+        // A completed exit can start the rent walk from the street.
+        walk_step(&game,1);
+        CHECK(w->phase != EXIT_HOUSE && !w->venue);
+        CHECK(hypotf(w->position.x-before.x,w->position.y-before.y) < 1);
+    }
+    if (!paid) CHECK(season_task_claim(d,SPONGEBOB,NULL));
+    CHECK(!season_task_claim(d,SPONGEBOB,NULL));
+    CHECK(d->kitchen.xp == xp+11 && d->season.count == 50 && day_valid(d));
+}
+
 int main(void)
 {
     game.mode = STORY;
@@ -85,6 +142,14 @@ int main(void)
     season_told(d);
     CHECK(season_place(d,&game.town,(Object){BOTTLE_SHOOTER,12,13}));
     season_told(d);
+    static Game placed;
+    placed = game;
+    for (int delay = 0; delay <= DOOR_TICKS+1; ++delay) {
+        for (int paid = 0; paid < 2; ++paid) {
+            check_removal(delay,paid);
+            game = placed;
+        }
+    }
     for (int i = 0; i < 4; ++i) game.neighbors[tasks[i].who] = (Cell){10+i,19};
     walk_reset(&game);
     for (int i = 0; i < 4; ++i) CHECK(season_task_start(d,i) && heading_home(&game,tasks[i].who));

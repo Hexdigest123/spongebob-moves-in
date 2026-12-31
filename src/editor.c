@@ -522,9 +522,14 @@ void editor_action(Game *game, Action action)
         save_error_action(game,action);
         return;
     }
+    if (game->panel == SEASON_PANEL && game->season_menu && action.type == ACT_CLOSE) {
+        game->season_menu = false;
+        game->cue = CUE_CLOSE;
+        return;
+    }
     if (game->panel == TALK_PANEL) {
         int *line = story_saved_line(&game->day,game->talk_scene);
-        if (action.type == ACT_TALK_NEXT && story_line(game->talk_scene,game->talk_index+1)) {
+        if (action.type == ACT_TALK_NEXT && story_page(game,game->talk_index+1)) {
             ++game->talk_index;
             if (line) {
                 *line = game->talk_index+1;
@@ -537,10 +542,7 @@ void editor_action(Game *game, Action action)
                 *line = game->talk_scene >= TALK_BILL ? LINES_DONE : 0;
                 game->dirty = true;
             }
-            if (game->talk_scene == season_scene(&game->day)) {
-                season_told(&game->day);
-                game->dirty = true;
-            }
+            if (game->talk_scene == season_scene(&game->day)) season_finish_scene(game);
             game->panel = game->talk_return;
             game->cue = CUE_CLOSE;
         }

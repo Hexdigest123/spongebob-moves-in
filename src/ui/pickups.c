@@ -887,7 +887,7 @@ static void gather_markers(Layout *layout, const Ui *ui)
         }
     }
 
-    int launcher = g->day.season.loaded ? season_index(&g->day,&g->town) : -1;
+    int launcher = g->day.season.loaded && !g->day.season.closed ? season_index(&g->day,&g->town) : -1;
     if (launcher >= 0 && launcher != g->moving) {
         Object o = g->town.objects[launcher];
         Vector2 base = cell_screen(g->camera,o.x,o.y), top = {base.x,base.y-56*z};
@@ -1046,7 +1046,8 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
         int slot = m.action.value;
         bool clearing = m.action.type == ACT_CLEAR_JOB;
         bool launch = m.action.type == ACT_SEASON_LAUNCH;
-        int yield = m.action.type == ACT_HARVEST_TREE ? day->trees[slot].yield : launch ? day->season.loaded : 0;
+        bool currency = launch && !season_def(day)->rent;
+        int yield = m.action.type == ACT_HARVEST_TREE ? day->trees[slot].yield : currency ? day->season.loaded : 0;
         float phase = time*2.5f + (m.action.type == ACT_RENT ? -1-slot : slot)*1.7f;
         // On the tightest grids the ordinary 20-pixel fruit count and
         // warning would cover one another. Keep both inside the hit cell.
@@ -1073,7 +1074,7 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
             ui_text(ui,font,label,p,ui_fit(font,label,20,size*1.72f),UI_CREAM);
         } else {
             Texture2D icon = clearing ? ui->art->ui[ticks ? UI_TIMER : UI_XP] :
-                             launch ? ui->art->ui[season_unit(day)] :
+                             currency ? ui->art->ui[season_unit(day)] :
                              m.food < 0 ? ui->art->ui[UI_COINS] : ui->art->food[m.food];
             Vector2 image = p;
             if (compact && (yield || full)) image.x -= size*.2f;
