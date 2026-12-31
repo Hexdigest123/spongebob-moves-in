@@ -152,8 +152,8 @@ void restaurant_confirm(Game *g)
     int number = g->branch_number;
     Cell at = {g->preview.x,g->preview.y};
     CityId moving = g->branch_moving;
-    bool ok = moving ? city_branch_move(g->city,&g->town,moving,at,g->preview_flipped) :
-                       city_branch_buy(g->city,&g->town,station,number,at,g->preview_flipped) != 0;
+    CityId bought = moving ? 0 : city_branch_buy(g->city,&g->town,station,number,at,g->preview_flipped);
+    bool ok = moving ? city_branch_move(g->city,&g->town,moving,at,g->preview_flipped) : bought != 0;
     if (!ok) {
         editor_message(g,"Check your coins, workers and building site.");
         return;
@@ -166,6 +166,7 @@ void restaurant_confirm(Game *g)
     g->preview_flipped = 0;
     g->cue = CUE_PLACE;
     story_layout_changed(g,chain_kind(station));
+    if (bought) site_started(g,bought);
     editor_message(g,TextFormat(moving ? "%s %d moved for free." : "%s %d started! Find it in City > Locations.",
                                 chain_name(station),number));
 }
