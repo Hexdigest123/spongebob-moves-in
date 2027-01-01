@@ -13,6 +13,7 @@
 #include "core/prizes.h"
 #include "core/scenery.h"
 #include "core/season.h"
+#include "core/toy_sites.h"
 
 #include <limits.h>
 #include <string.h>
@@ -710,7 +711,7 @@ bool day_roads_restore(FirstDay *day, Town *town, const unsigned char paving[ROA
 
 bool day_town(const FirstDay *day, Town *town)
 {
-    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+1+PRIZE_LIMIT+LIGHT_LIMIT <= MAX_OBJECTS,
+    _Static_assert(DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+1+TOY_SITES+PRIZE_LIMIT+LIGHT_LIMIT <= MAX_OBJECTS,
                    "Story capacity");
     static const int kinds[DAY_OPENING] = {
         KRUSTY_KRAB, CONE_HOME, SEED_SHOP, GARDEN, GARDEN, GARDEN
@@ -810,6 +811,15 @@ bool day_town(const FirstDay *day, Town *town)
     if (day->season.placed) {
         Object o = {season_def(day)->prop,day->season.x,day->season.y};
         if (check_site(day,&next,o,-1,0,false,&coverage) != PLACE_OK) return false;
+        next.objects[next.count++] = o;
+    }
+    if (!toy_lots_valid(day)) return false;
+    for (int i = 0; i < TOY_SITES; ++i) {
+        ToyLot lot = day->toy_lots[i];
+        if (!lot.placed) continue;
+        Object o = {toy_site_kinds[i],lot.at.x,lot.at.y};
+        if (check_site(day,&next,o,-1,lot.facing,false,&coverage) != PLACE_OK) return false;
+        next.flipped[next.count] = lot.facing;
         next.objects[next.count++] = o;
     }
     for (int i = 0; i < PRIZE_LIMIT; ++i) {
@@ -1437,7 +1447,7 @@ bool day_move(FirstDay *day, Town *town, int index, Cell origin)
 
 bool day_move_facing(FirstDay *day, Town *town, int index, Cell origin, int flipped)
 {
-    if (index < 0 || index >= town->count) return false;
+    if (index < 0 || index >= town->count || toy_site_did(day,town,index)) return false;
     Object object = {town->objects[index].kind, origin.x, origin.y};
     if (day_check_facing(day, town, object, index, flipped) != PLACE_OK) return false;
     FirstDay next = *day;
@@ -2090,7 +2100,8 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
         if (city_at(city,cell) || deck_debris(kind)) return false;
         if (clear_bit(day, cell, part) < 0 || paved_at(day, cell) || day_tree_at(day,cell) >= 0 ||
             day_find_at(day,cell) >= 0 || day_cleared(day, cell, part)) return false;
-        if (signed_layout(day) || day_placed(day,SCHOOL_LOT) || day->season.placed || prizes_placed(day)) {
+        if (signed_layout(day) || day_placed(day,SCHOOL_LOT) || day->season.placed ||
+            toy_sites_placed(day) || prizes_placed(day)) {
             Town current;
             if (!day_town(day,&current) || town_at(&current,footprints,cell) >= 0) return false;
         }

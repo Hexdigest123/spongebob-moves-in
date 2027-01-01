@@ -29,6 +29,7 @@ add_library(town_core src/core/grid.c src/core/save.c src/core/sim.c src/catalog
     src/core/finds.c src/core/city.c src/core/city_save.c src/core/terrain.c src/core/city_route.c
     src/core/boardwalk.c src/core/day_parts.c src/core/outfits.c src/core/prizes.c src/core/prize_kinds.c
     src/core/season.c src/core/season_table.c src/core/toy_kitchen.c src/core/toy_quests.c
+    src/core/toy_sites.c src/core/toy_kinds.c
     src/core/city_stroke.c src/core/housing.c src/core/house_walk.c src/core/civilian_wishes.c
     src/core/expansion.c src/core/demand.c src/core/branches.c src/core/branch_jobs.c
     src/core/counter.c src/core/counter_walk.c src/core/pennants.c src/core/festival.c)
@@ -187,9 +188,9 @@ if(BUILD_TESTING)
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
                   prizes prizes_play prizes_render wardrobe outfit_render winter_render season season_play season_debt season_keys season_frame season_walk
-                  toy_kitchen toy_quests)
+                  toy_kitchen toy_quests toy_sites)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt|season_keys|season_frame|toy_kitchen|toy_quests)$")
+        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt|season_keys|season_frame|toy_kitchen|toy_quests|toy_sites)$")
             target_link_libraries(${test}_test PRIVATE town_core)
         elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|season_walk)$")
             target_link_libraries(${test}_test PRIVATE town_play)

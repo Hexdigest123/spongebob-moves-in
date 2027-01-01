@@ -51,12 +51,21 @@ enum { TREE_OFFER = LIGHT_OFFER + LIGHT_COUNT, TREE_TYPES = 4,
        STORY_TREES_PER_KIND = 6, STORY_TREES = STORY_TREES_PER_KIND * TREE_TYPES,
        TREE_LIMIT = (1 + CITY_GROWER_STEPS) * STORY_TREES, TREES_PER_KIND = TREE_LIMIT / TREE_TYPES };
 typedef struct { int kind, x, y, ticks, yield; } FruitTree;
+typedef struct { int food, level, price, seconds; } TreeDef;
+extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
 // A decoration won in an event. In storage it has no position but keeps its facing.
 // Menus name a prize by PRIZE_OFFER plus its slot, next to the lots.
 enum { PRIZE_LIMIT = 256, PRIZE_OFFER = TREE_OFFER + TREE_TYPES };
 typedef struct { int kind, x, y, facing, placed; } Prize;
-typedef struct { int food, level, price, seconds; } TreeDef;
-extern const TreeDef tree_defs[TREE_TYPES]; // Indexed by Kind minus APPLE_TREE.
+// In-memory only. One receipt per toy_sites[] row, independent of prizes.
+// The quest controller owns the construction clock; the map mirrors it.
+enum { TOY_SITES = 11 };
+typedef struct {
+    Cell at;
+    int rent;
+    uint16_t did, construction; // Zero DID is absent. Zero construction can still await opening.
+    uint8_t placed, facing, built;
+} ToyLot;
 enum { DAYLIGHT_TICKS = 600 * SIM_HZ, SKY_TICKS = 900 * SIM_HZ };
 static inline int sky_phase(int minute, int second, long nanosecond)
 {
@@ -354,6 +363,7 @@ typedef struct {
     Season season;
     SeasonKept season_kept;
     uint32_t rides_built; // Bit per RideKind on the boardwalk. The City mirrors them here, so it isn't saved.
+    ToyLot toy_lots[TOY_SITES]; // Isolated street trial, no save part or live kinds.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);

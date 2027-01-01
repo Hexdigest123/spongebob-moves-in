@@ -37,12 +37,17 @@ const ToyEpisode toy_episodes[TOY_EPISODES] = {
 // CharacterBuildings 33–34, RentOnlyBuildings 3–4, Decorations 113–117,
 // Trees 1–2. Prices are desktop coins. Plant fees and XP belong to toy_act.
 const ToySite toy_sites[TOY_SITES] = {
-    {9042,2064,1500,4,5,false}, {9043,2066,700,24,5,false},
-    {TOY_CAFE_SITE,2068,1500,6,5,true}, {20068,2076,70,0,1,true},
-    {10010,2080,900,0,1,false}, {10011,2092111,900,0,1,false},
-    {20069,2094,50,0,1,true}, {20070,2094,150,0,1,true},
-    {20071,2094,50,0,1,true}, {9047,2098,1200,24,25,true},
-    {20072,2102,900,0,1,true}
+    {9042,2064,1500,4,5,false, 2,4,8,{60,5,0}},
+    {9043,2066,700,24,5,false, 3,1,24,{120,10,0}},
+    {TOY_CAFE_SITE,2068,1500,6,5,true, 3,1,12,{105,6,0}},
+    {20068,2076,70,0,1,true, 1,2,0,{0}},
+    {10010,2080,900,0,1,false, 1,1,0,{0}},
+    {10011,2092111,900,0,1,false, 1,1,0,{0}},
+    {20069,2094,50,0,1,true, 1,2,0,{0}},
+    {20070,2094,150,0,1,true, 1,2,0,{0}},
+    {20071,2094,50,0,1,true, 1,2,0,{0}},
+    {9047,2098,1200,24,25,true, 2,1,24,{180,10,0}},
+    {20072,2102,900,0,1,true, 1,2,0,{0}}
 };
 
 const ToyGroup *toy_group(int row)
@@ -71,17 +76,17 @@ static bool reached(const ToyQuests *q, int goal)
     return index_of(q->goal) >= index_of(goal);
 }
 
-static const ToySite *site_for(int did)
+int toy_site_slot(int did)
 {
     for (int i = 0; i < TOY_SITES; ++i)
-        if (toy_sites[i].did == did) return &toy_sites[i];
-    return NULL;
+        if (toy_sites[i].did == did) return i;
+    return -1;
 }
 
 int toy_site_bit(int did)
 {
-    const ToySite *site = site_for(did);
-    return site ? 1 << (site-toy_sites) : 0;
+    int slot = toy_site_slot(did);
+    return slot < 0 ? 0 : 1 << slot;
 }
 
 static bool stands(const ToyQuests *q, int did)
@@ -286,7 +291,7 @@ static bool matches_control(ToyQuests *q, const ToyWorld *w, ToyPress press)
     return same_revision(q,w,press) && press.readiness == q->readiness;
 }
 
-static bool current(ToyQuests *q, const ToyWorld *w, ToyPress press)
+bool toy_current(ToyQuests *q, const ToyWorld *w, ToyPress press)
 {
     return matches_control(q,w,press) && interactive(q,w);
 }
@@ -412,6 +417,16 @@ void toy_quest_step(ToyQuests *q, ToyWorld *w, int64_t ticks, bool free_map)
         int64_t elapsed = w->left-a.left;
         if (q->build_ticks && elapsed >= q->build_ticks) toy_interrupt(q);
         q->build_ticks = elapsed >= q->build_ticks ? 0 : q->build_ticks-elapsed;
+        // The isolated map uses the same clipped winter interval as the
+        // kitchen. Storage pauses both clocks; one rent waits for pickup.
+        for (int i = 0; i < TOY_SITES; ++i) {
+            ToyLot *lot = &w->day->toy_lots[i];
+            if (!(q->placed & (1 << i)) || !lot->placed) continue;
+            if (!lot->built) lot->construction = q->build_ticks;
+            if (!lot->rent) continue;
+            if (elapsed >= lot->rent) ++q->readiness;
+            lot->rent = elapsed >= lot->rent ? 0 : lot->rent-elapsed;
+        }
     }
     // The calendar runs even while a station or the whole adventure is unavailable.
     w->left = ticks >= w->left ? 0 : w->left-ticks;
@@ -486,7 +501,7 @@ static bool served(ToyQuests *q)
 
 ToyResult toy_cook(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyAction action)
 {
-    if (!current(q,w,press) || action.serial != press.serial) return (ToyResult){0};
+    if (!toy_current(q,w,press) || action.serial != press.serial) return (ToyResult){0};
     ToyAccess a = toy_orders(q,w,action.unit);
     if (action.verb == TOY_SERVE && (!a.unit || a.wish != action.did)) return (ToyResult){0};
     ToyResult result = toy_act(&q->kitchen,w->day,&a,action);
@@ -529,11 +544,12 @@ static bool placed_all(const ToyQuests *q)
 
 bool toy_site(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyPlacement event, int did)
 {
-    if (!current(q,w,press)) return false;
-    const ToySite *site = site_for(did);
-    if (!site) return false;
-    int bit = 1 << (site-toy_sites);
-    bool plant = did == TOY_CHESTNUTS || did == TOY_CRANBERRIES;
+    if (!toy_current(q,w,press)) return false;
+    int slot = toy_site_slot(did);
+    if (slot < 0) return false;
+    const ToySite *site = &toy_sites[slot];
+    int bit = 1 << slot;
+    bool plant = toy_plant(did);
     switch (event) {
     case TOY_PURCHASE: case TOY_EXISTING: case TOY_IN_STORAGE:
         if (site->goal != q->goal || (q->owned & bit)) return false;

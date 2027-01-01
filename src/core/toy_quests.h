@@ -6,20 +6,28 @@
 // HEX-791 isolated trial. DIDs identify scenes and products; row numbers
 // identify individual Dialogs.csv records. None of these are town kinds.
 enum {
-    TOY_GOALS = 22, TOY_GROUPS = 25, TOY_EPISODES = 3, TOY_SITES = 11,
+    TOY_GOALS = 22, TOY_GROUPS = 25, TOY_EPISODES = 3,
     TOY_QUIET = 150, TOY_DOUBLE = 3049, TOY_DOLL = 20072, TOY_DOCK = 9047,
     TOY_CAFE_SITE = 9044
 };
 typedef struct { int start, finish, start_row, finish_row; } ToyGoal;
 typedef struct { int scene, first, last, text_id, text_number; } ToyGroup;
 typedef struct { int start_row, finish_row, prize, coins, xp; } ToyEpisode;
-typedef struct { int did, goal, coins, minutes, xp; bool stashable; } ToySite;
+typedef struct {
+    int did, goal, coins, minutes, xp;
+    bool stashable;
+    int side, facings; // Square footprint in cells; 1 fixed, 2 mirrored, 4 rotating.
+    int rent_hours;
+    Payout rent;
+} ToySite;
 extern const ToyGoal toy_goals[TOY_GOALS];
 extern const ToyGroup toy_groups[TOY_GROUPS];
 extern const ToyEpisode toy_episodes[TOY_EPISODES];
 extern const ToySite toy_sites[TOY_SITES];
 const ToyGroup *toy_group(int row); // !!QUEST_ID{text_id}_TEXT{text_number + row - first}
+int toy_site_slot(int did); // Index in toy_sites[], -1 for an unknown site
 int toy_site_bit(int did); // Zero for an unknown site
+static inline bool toy_plant(int did) { return did == TOY_CHESTNUTS || did == TOY_CRANBERRIES; }
 
 typedef enum {
     TOY_NEW, TOY_ACTIVE, TOY_TIMEOUT, TOY_PAUSED, TOY_CAPTURED, TOY_RETIRED
@@ -42,8 +50,8 @@ typedef struct {
 
 typedef struct {
     FirstDay *day;
-    const Town *town;
-    const City *city;
+    Town *town;
+    City *city;
     int today; // Caller has already applied the shared calendar
     int64_t left; // Unscaled ticks to winter cutoff; consumed once by toy_quest_step
     int coins_held, toast_held, apple_held;
@@ -61,6 +69,7 @@ void toy_quest_step(ToyQuests *q, ToyWorld *w, int64_t ticks, bool free_map);
 // confirmation, including asynchronous placement and animation callbacks.
 typedef struct { uint64_t revision; uint32_t serial, readiness; } ToyPress;
 ToyPress toy_press(ToyQuests *q, const ToyWorld *w);
+bool toy_current(ToyQuests *q, const ToyWorld *w, ToyPress press); // Ordinary, non-dialogue control
 
 // Open/resume one exchange on the free map. Acknowledge exactly the row
 // presented; the last acknowledgement admits the objective or next group.
@@ -75,15 +84,15 @@ ToyResult toy_cook(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyAction ac
 // "Finish orders": independent of current panel, season and station access.
 // One bit per ToyStation. Ready and stored are overlapping subsets of batches.
 // Read the DID and remaining ticks from kitchen.batch[station]. Restore a
-// stored TOY_CAFE via toy_site(...,TOY_RESTORE,TOY_CAFE_SITE) before use.
+// stored TOY_CAFE via TOY_RESTORE for TOY_CAFE_SITE before use.
 typedef struct {
     unsigned batches, ready, stored;
     int delivery, recipient; // Retry TOY_SERVE with this pair of DIDs, or both zero.
 } ToyPendingOrders;
 bool toy_orders_finished(const ToyQuests *q, ToyPendingOrders *pending); // Optional detail
 
-// Trusted site adapter: report legal, confirmed placements only. Publish the
-// layout with success. Existing copies need positive ownership evidence.
+// Controller callback. Use toy_site_confirm (toy_sites.h) for a mapped street;
+// this lower layer alone cannot verify ownership or publish a footprint.
 typedef enum {
     TOY_PURCHASE, TOY_EXISTING, TOY_IN_STORAGE, TOY_RESTORE, TOY_STORE, TOY_MOVE, TOY_FINISH
 } ToyPlacement;
