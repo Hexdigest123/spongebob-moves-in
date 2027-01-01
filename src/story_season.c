@@ -125,6 +125,14 @@ static Vector2 walk_in(const Game *g, Vector2 post)
     return from;
 }
 
+// A new building can change the walk to an existing post. Refresh the
+// space the workers leave for Stan without sending him there again.
+void season_layout_changed(Game *g)
+{
+    Winter *w = &g->winter;
+    if (w->guided) w->entrance = walk_in(g,w->post);
+}
+
 // True once in every period, however many ticks a frame takes.
 static bool every(const Game *g, int ticks, int period, int shift)
 {

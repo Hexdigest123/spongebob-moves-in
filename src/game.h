@@ -585,6 +585,7 @@ void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
 void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
 // An event in the street: its calendar, its scenes, Stan and his shooter (story_season.c).
 void season_opened(Game *g);
+void season_layout_changed(Game *g);
 void season_live(Game *g, int ticks, bool waiting);
 void season_action(Game *g, Action action);
 bool season_became_ready(const FirstDay *before, const FirstDay *now);

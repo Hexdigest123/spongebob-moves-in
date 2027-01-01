@@ -155,12 +155,12 @@ static int lane_cost(const Game *g, const Seats *seats, Vector2 a, Vector2 b)
         if (near_step(a,b,post,74,80)) return -1;
         Vector2 start = project(w->entrance.x,w->entrance.y);
         if (near_step(a,b,start,48,55) || CheckCollisionPointLine(a,start,post,55) ||
-            CheckCollisionPointLine(b,start,post,55)) cost += 400;
+            CheckCollisionPointLine(b,start,post,55)) cost += 1600;
     }
     // Leave the most likely seat free first. Allow two or three tile
     // steps for alternatives around the corner and the nearest open seat.
     for (int i = 0; i < seats->count; ++i) {
-        if (near_step(a,b,seats->preferred[i],SEAT_X,SEAT_Y)) return cost+1000;
+        if (near_step(a,b,seats->preferred[i],SEAT_X,SEAT_Y)) return cost+2000;
         if (near_step(a,b,seats->corner[i],SEAT_X+64,SEAT_Y+32)) cost += 160;
         else if (near_step(a,b,seats->corner[i],SEAT_X+96,SEAT_Y+48)) cost += 60;
         if (near_step(a,b,seats->preferred[i],SEAT_X+96,SEAT_Y+48)) cost += 120;
@@ -168,18 +168,36 @@ static int lane_cost(const Game *g, const Seats *seats, Vector2 a, Vector2 b)
     return cost;
 }
 
-static bool obscured(const Game *g, Vector2 p)
+// Prefer a mark visible past the foreground even if it leaves less
+// room for a fallback seat. A lamp might hide an arm; a house can
+// hide the whole worker. Only use layout data, never loaded art.
+static int cover_cost(const Game *g, Vector2 p)
 {
-    if (walk_obscured(&g->town,p)) return true;
+    int cost = 0;
+    for (int i = 0; i < g->town.count; ++i) {
+        Object o = g->town.objects[i];
+        Footprint f = town_footprint(&g->town,footprints,i);
+        Vector2 q = project(o.x+(f.w-1)*.5f,o.y+(f.h-1)*.5f);
+        float half = catalog[o.kind].width*.5f;
+        if (q.y < p.y || !close_to(p,q,half+20,o.kind == GARDEN ? 30 : 170)) continue;
+        // Small cottages narrow toward the roof. Larger buildings can
+        // cover a worker almost to the edge of their footprint.
+        float across = f.w == 2 && f.h == 2 ? half*.5f : half-20;
+        if (f.w >= 2 && f.h >= 2 && close_to(p,q,across,110)) return 600;
+        cost = 120;
+    }
     size_t homes = city_home_count(g->city), total = homes+city_branch_count(g->city);
     for (size_t i = 0; i < total; ++i) {
         HomeSprite s = address(g->city,i,homes);
         Object o = home_sprite_object(s);
         Footprint f = oriented(footprints[o.kind],home_sprite_facing(s));
         Vector2 q = project(o.x+(f.w-1)*.5f,o.y+(f.h-1)*.5f);
-        if (q.y >= p.y && close_to(p,q,catalog[o.kind].width*.5f+20,185)) return true;
+        if (q.y < p.y) continue;
+        float half = catalog[o.kind].width*.5f;
+        if (close_to(p,q,half-20,110)) return 600;
+        if (close_to(p,q,half+20,185)) cost = 120;
     }
-    return false;
+    return cost;
 }
 
 // Approach along a single free tile edge, facing in toward the site.
@@ -209,7 +227,12 @@ static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
             if (cost >= best || !clear(g,c,sites,n,lanes,used)) continue;
             bool paved = town_inside(c) ? g->town.paths[c.y][c.x] : city_paved(g->city,c);
             if (paved) cost += 12;
-            if (obscured(g,p)) cost += 120;
+            int cover = cover_cost(g,p);
+            if (cover) cost += seats->count ? cover : 120;
+            // Don't back into pedestrians on the uphill road or disappear
+            // behind distant decorations just to clear a fallback seat.
+            if (seats->count && ((paved && dy < 0) || (cover && fabsf(dx) > 128))) cost += 208;
+            if (cost >= best) continue;
             Cell steps[] = {{c.x-(dx < 0),c.y-(dx > 0)},{c.x+(dx > 0),c.y+(dx < 0)}};
             Cell start = c;
             for (int k = 0; k < 2; ++k) {
@@ -218,7 +241,9 @@ static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
                 start = q;
                 break;
             }
-            if (start.x == c.x && start.y == c.y) cost += 24;
+            // A clear walk matters more than a distant fallback seat.
+            // Keep the usual standing penalty before Patrick moves in.
+            if (start.x == c.x && start.y == c.y) cost += seats->count ? 480 : 24;
             if (cost >= best) continue;
             best = cost;
             mark = c;

@@ -1318,8 +1318,8 @@ static void release_builder(Walker *w)
 }
 
 // Score in front-facing coordinates so even ties turn with the site.
-// With no lanes this is the workers' preview. Ignore pedestrians in that
-// case so a passing resident can't move a hammering worker.
+// The workers preview this search with lanes == NULL. Only the actual
+// dispatch checks traffic, so a passing resident can't move a worker.
 static bool builder_seat(const Game *g, Object site, Footprint f, int facing, Cell *seat,
                          const Rectangle *lanes, int n)
 {
@@ -1334,7 +1334,8 @@ static bool builder_seat(const Game *g, Object site, Footprint f, int facing, Ce
             if (facing & 1 ? dy : dx) ++cost;
             if (cost >= best) continue;
             Cell c = {site.x+(rear ? f.w-1-x : x),site.y+(rear ? f.h-1-y : y)};
-            if (lanes ? !clear_mark(g,PATRICK,c) : !walkable(g,c) || clearing(&g->day,c)) continue;
+            if (!walkable(g,c) || clearing(&g->day,c)) continue;
+            if (lanes && !clear_hop(g,PATRICK,c,c)) continue;
             Vector2 p = project(c.x,c.y);
             if (obscured(&g->town,p,rear ? site.kind : -1)) cost += 12;
             // If traffic forces Patrick onto a worker's lane, try the next
