@@ -64,6 +64,7 @@ static void restore_root(City *city, Cell c)
         if (parcel->at.x != p.x || parcel->at.y != p.y) continue;
         int x = c.x-p.x*DAY_EDGE, y = c.y-p.y*DAY_EDGE;
         parcel->edits[y*DAY_EDGE+x] &= ~CITY_CLEAR_0;
+        city->counter_resume = false;
         return;
     }
 }

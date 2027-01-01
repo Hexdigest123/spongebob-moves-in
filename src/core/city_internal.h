@@ -61,6 +61,7 @@ struct City {
     size_t branch_count, branch_capacity;
     CounterPortion counters[COUNTER_SHOPS][COUNTER_SIZE];
     int counter_retry; // Live ticks to next match. BBCR saves it for unclaimed portions.
+    bool counter_resume; // Unfinished route comparisons on this layout.
     CityPennant *pennants;
     size_t pennant_count, pennant_capacity;
     Festival festival;

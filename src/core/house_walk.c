@@ -137,6 +137,15 @@ static void toward_home(const City *city, CityHome *h)
     if (same(h->cell,h->next)) h->rest = 5*SIM_HZ;
 }
 
+// A large comparison can take longer than one stride. Finish the current
+// hop, then keep the starting tile until the comparison ends or goes stale.
+static bool comparing(const City *city, const CityHome *h)
+{
+    const CounterSearch *s = &h->search;
+    return city->counter_resume && s->started && s->offer == h->wish.offer &&
+           s->food == h->wish.food && same(s->from,h->cell) && civilian_hungry(h);
+}
+
 static void walk(const City *city, CityHome *h, int ticks)
 {
     while (ticks > 0) {
@@ -146,6 +155,7 @@ static void walk(const City *city, CityHome *h, int ticks)
             ticks -= used;
             continue;
         }
+        if (!h->elapsed && comparing(city,h)) return;
         if ((h->phase == HOUSE_STROLL || h->phase == HOUSE_RETURN) && same(h->cell,h->next)) {
             // Counter trips use the usual stride clock. At a stop, wait for
             // the live wish check before choosing a hop or eating.
@@ -170,7 +180,7 @@ static void walk(const City *city, CityHome *h, int ticks)
         else {
             Cell previous = h->cell;
             h->cell = h->next;
-            if (counter_assigned(city,h->fish)) return;
+            if (comparing(city,h) || counter_assigned(city,h->fish)) return;
             if (h->phase == HOUSE_RETURN) {
                 if (at_door(h)) cross_door(h,HOUSE_ENTER,h->cell,0);
             } else if (nearby(h,h->cell)) {

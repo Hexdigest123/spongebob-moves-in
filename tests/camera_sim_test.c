@@ -225,6 +225,20 @@ static void compare(int view)
     }
     if (homes) {
         SAME(city->counter_retry);
+        SAME(city->counter_resume);
+        if (a->city->counter_resume) {
+            for (size_t i = 0; i < homes; ++i) {
+                const CounterSearch *x = &a->city->homes[i].search, *y = &b->city->homes[i].search;
+                CHECK(x->offer == y->offer && x->food == y->food && x->started == y->started &&
+                      x->pending == y->pending && x->more == y->more &&
+                      x->failed == y->failed && x->skipped == y->skipped &&
+                      x->from.x == y->from.x && x->from.y == y->from.y);
+                for (int j = 0; j < COUNTER_CHOICES; ++j) {
+                    CounterPath p = x->paths[j], q = y->paths[j];
+                    CHECK(p.number == q.number && p.hops == q.hops && p.dx == q.dx && p.dy == q.dy);
+                }
+            }
+        }
         for (int i = 0; i < COUNTER_SHOPS; ++i)
             for (int j = 0; j < COUNTER_SIZE; ++j) {
                 CounterPortion x = a->city->counters[i][j], y = b->city->counters[i][j];

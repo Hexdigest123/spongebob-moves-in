@@ -257,6 +257,7 @@ bool counter_change(City *city, int index, int food, int delta)
     }
     *pantry -= delta;
     city->counter_retry = 0;
+    city->counter_resume = false;
     return true;
 }
 
@@ -269,5 +270,6 @@ void counter_release(City *city, CityId fish)
             if (p->fish != fish) continue;
             p->fish = p->offer = 0;
             city->counter_retry = 0;
+            city->counter_resume = false;
         }
 }

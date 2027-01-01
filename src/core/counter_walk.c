@@ -132,8 +132,7 @@ static Trip lower_bound(CityHome *h, const Front *front)
     return (Trip){h,stride+(int)nearest*HOUSE_STEP,0,0};
 }
 
-// Only the heap search needs to distinguish an allocation failure from
-// a blocked route and to mark other diners in the same component.
+// A failed allocation says nothing about reachability.
 typedef struct {
     CityRouteCosts *costs;
     CityBlockedFn blocked;
@@ -152,8 +151,6 @@ static Trip approach(const City *city, const Front *front, Trip bound, TripProbe
     int stride = h->elapsed ? HOUSE_STEP-h->elapsed : 0;
     int limit = (WISH_TICKS-1-h->wish.age-stride)/HOUSE_STEP;
     Cell start = trip_start(h);
-    TripProbe single = {0};
-    if (!probe) probe = &single;
     CityRoute route = city_route_candidate(city,start,front->address,probe->blocked,
                                            probe->context,probe->costs);
     probe->status = route.status;
@@ -183,30 +180,45 @@ static bool steer(City *city, CounterPortion *p, Trip trip, bool live)
     return false;
 }
 
-// Nearly all of the work is looking for routes. Up to as many portions as twelve
-// shops per chain hold, everybody gets a turn in every tick. A larger city stops
-// a tick's searches after this many cells, so a rush takes a few ticks instead of
-// one long one. Whoever is left waits at a stop, or ends a hop that is still legal.
-enum { SMALL_CITY = 5*12*COUNTER_SIZE, CELLS_PER_TICK = 200000 };
+// The first twelve shops in each chain retain the old timing. A larger
+// service area can spend several ticks comparing routes, even when only
+// one portion per address is stocked. Finish a search already in progress.
+enum { SMALL_CITY = COUNTER_SHOPS/BRANCH_LIMIT*COUNTER_CHOICES*COUNTER_SIZE, CELLS_PER_TICK = 200000 };
+
+typedef struct {
+    uint64_t cells;
+    CityRouteCosts costs;
+} Searches;
+
+static uint64_t search_budget(const City *city)
+{
+    for (int i = SMALL_CITY/COUNTER_SIZE+1; i <= COUNTER_SHOPS; ++i)
+        if (counter_count(city,i,-1)) return CELLS_PER_TICK;
+    return UINT64_MAX;
+}
 
 static void spend(uint64_t *cells, size_t visited)
 {
     *cells = visited < *cells ? *cells-visited : 0;
 }
 
-static bool follow(City *city, CounterPortion *p, int number, bool live, uint64_t *cells)
+static bool follow(City *city, CounterPortion *p, int number, bool live, Searches *searches)
 {
     const CityHome *home = city_address(city,p->fish);
     if (counter_claims(p,home)) {
-        if ((live && (home->elapsed || home->rest)) || !*cells) return false;
+        if ((live && (home->elapsed || home->rest)) || !searches->cells) return false;
         Front front;
         // An edit cannot serve a diner until at least the next live tick.
         if ((live || home->wish.age < WISH_TICKS-1) &&
             front_open(city,counter_location(city,number),&front)) {
             CityHome *h = city->homes+(home-city->homes);
-            TripProbe probe = {0};
+            TripProbe probe = {.costs=&searches->costs};
             Trip trip = approach(city,&front,lower_bound(h,&front),&probe);
-            spend(cells,probe.visited);
+            spend(&searches->cells,probe.visited);
+            if (probe.status == CITY_ROUTE_NO_MEMORY) {
+                if (!h->elapsed) h->next = h->cell;
+                return false;
+            }
             if (trip.home) return steer(city,p,trip,live);
         }
     }
@@ -214,20 +226,19 @@ static bool follow(City *city, CounterPortion *p, int number, bool live, uint64_
     return true;
 }
 
-// One line per dish and address, in counter and slot order. A diner compares
-// the nearest addresses only, as many as a chain of twelve has.
-enum { PORTIONS = COUNTER_SHOPS*COUNTER_SIZE, CHOICES = 12 };
+// One line per dish and address, in counter and slot order.
+enum { PORTIONS = COUNTER_SHOPS*COUNTER_SIZE, CHOICES = COUNTER_CHOICES };
+_Static_assert(BRANCH_LIMIT <= 64 && WISH_TICKS/HOUSE_STEP <= UINT16_MAX,
+               "Review counter search masks and hop counts");
 typedef struct {
     Front *front;
     CounterPortion *portions[COUNTER_SIZE];
-    int count, filled;
-    Trip *waiting;
-    int length, first;
+    int number, count, filled;
 } Line;
 
 typedef struct {
     Line *lines[BRANCH_LIMIT];
-    int count, stock;
+    int count;
 } Dish;
 
 typedef struct {
@@ -237,45 +248,41 @@ typedef struct {
     int count, portions;
 } Supply;
 
-static void consider(const City *city, CityHome *h, Line *line, int limit)
+static uint64_t bit(const Line *line)
 {
-    const Trip *last = line->length == limit ? &line->waiting[limit-1] : NULL;
-    if (last && h->wish.age < last->home->wish.age) return;
-    Trip bound = lower_bound(h,line->front);
-    if (!bound.home || (last && !earlier(bound,*last))) return;
-    Trip trip = approach(city,line->front,bound,NULL);
-    if (!trip.home) return;
-    int pos = line->length;
-    while (pos && earlier(trip,line->waiting[pos-1])) {
-        if (pos < limit) line->waiting[pos] = line->waiting[pos-1];
-        --pos;
-    }
-    if (pos < limit) line->waiting[pos] = trip;
-    if (line->length < limit) ++line->length;
+    return UINT64_C(1) << (line->number-1);
 }
 
-typedef struct { Trip trip; int line; bool exact, outside; } Candidate;
+typedef struct { Trip trip; int line; uint8_t rank; bool exact; } Candidate;
 
 typedef struct {
-    const Front *front;
-    const Line *lines;
+    const Dish *dish;
+    CityHome *home;
     Candidate *queue;
     size_t count;
 } Remaining;
 
-// The failed search already contains the diner's entire yard. Look up
-// other starts in that set, leaving all other shops and exact trips alone.
+// An exhausted search identifies a whole connected area. Check *every*
+// door before ruling out a shop: even one entrance on this side counts.
+// One search can prove that a whole district needs the farther counters.
 static void exclude_outside(const CitySearch *visited, size_t cells, void *context)
 {
     const Remaining *rest = context;
-    // Many separate one-cell yards can make repeated queue scans quadratic.
-    // Skip the scan when repeating a tiny search is cheaper. This only
-    // controls how many routes we can prove blocked ahead of time.
+    uint64_t outside = 0;
+    for (int i = 0; i < rest->dish->count; ++i) {
+        const Line *line = rest->dish->lines[i];
+        const Front *f = line->front;
+        int j = 0;
+        while (j < f->doors && !city_route_visited(visited,f->cells[j])) ++j;
+        if (j && j == f->doors) outside |= bit(line);
+    }
+    rest->home->search.failed |= outside;
+    // For many tiny yards the extra queue scan would be quadratic.
     if (cells < rest->count/32) return;
     for (size_t i = 0; i < rest->count; ++i) {
-        Candidate *c = rest->queue+i;
-        if (c->exact || c->outside || rest->lines[c->line].front != rest->front) continue;
-        c->outside = city_route_visited(visited,trip_start(c->trip.home));
+        CityHome *h = rest->queue[i].trip.home;
+        if (h->wish.food != rest->home->wish.food || (h->search.failed & outside) == outside) continue;
+        if (city_route_visited(visited,trip_start(h))) h->search.failed |= outside;
     }
 }
 
@@ -288,12 +295,12 @@ static bool before(const Candidate *a, const Candidate *b)
     return a->line < b->line;
 }
 
-static void sift(Candidate *q, size_t n, size_t i)
+static void sift(Candidate *q, size_t n, size_t i, bool reverse)
 {
     while (i < n/2) {
         size_t child = 2*i+1;
-        if (child+1 < n && before(q+child+1,q+child)) ++child;
-        if (!before(q+child,q+i)) break;
+        if (child+1 < n && before(q+child+1,q+child) != reverse) ++child;
+        if (before(q+child,q+i) == reverse) break;
         Candidate tmp = q[i];
         q[i] = q[child];
         q[child] = tmp;
@@ -301,52 +308,10 @@ static void sift(Candidate *q, size_t n, size_t i)
     }
 }
 
-// A route can only worsen its bound, so an exact heap minimum wins the
-// original merge. No winner can be beyond its line's first K: skipping K
-// different diners would already have consumed every portion of that dish.
-// Reserve winners locally: serving at a door can change a wish's age.
-// Once the cells are spent, the first seats end the tick. Its picks are final.
-static bool shortlist(const City *city, Line *lines, int portions, Candidate *q, size_t n, uint64_t *cells)
-{
-    if (!n) return true;
-    // No edits or service until the entire queue has been ranked. Discard
-    // this snapshot on every return, including a failed search and retry.
-    CityRouteCosts costs = {0};
-    CityHome *chosen[PORTIONS];
-    int picked = 0;
-    for (size_t i = n/2; i; --i) sift(q,n,i-1);
-    while (n && picked < portions && (*cells || !picked)) {
-        Line *line = lines+q->line;
-        CityHome *h = q->trip.home;
-        bool skip = q->outside || line->length == line->count;
-        for (int i = 0; !skip && i < picked; ++i) skip = chosen[i] == h;
-        if (!skip) {
-            if (q->exact) {
-                chosen[picked++] = h;
-                line->waiting[line->length++] = q->trip;
-            } else {
-                Remaining rest = {line->front,lines,q+1,n-1};
-                TripProbe probe = {&costs,exclude_outside,&rest,CITY_ROUTE_INVALID,0};
-                q->trip = approach(city,line->front,q->trip,&probe);
-                spend(cells,probe.visited);
-                if (probe.status == CITY_ROUTE_NO_MEMORY) return false;
-                if (q->trip.home) {
-                    q->exact = true;
-                    sift(q,n,0);
-                    continue;
-                }
-            }
-        }
-        q[0] = q[--n];
-        sift(q,n,0);
-    }
-    return true;
-}
-
 static const Dish *requested(const CityHome *h, const Dish *menu)
 {
     int food = h->wish.food;
-    if ((unsigned)food >= FOOD_COUNT || !menu[food].stock || !civilian_hungry(h) ||
+    if ((unsigned)food >= FOOD_COUNT || !menu[food].count || !civilian_hungry(h) ||
         h->wish.served == INT_MAX) return NULL;
     return &menu[food];
 }
@@ -356,106 +321,215 @@ static void check_yard(const City *city, Front *front)
     if (front->reach == UNCHECKED) front->reach = enclosed(city,front) ? ENCLOSED : BEYOND_LOCAL;
 }
 
-// The heap's order doesn't depend on the order in which candidates arrive.
-static size_t nearest(const City *city, CityHome *h, const Dish *dish, const Line *lines, Candidate *q)
+// Keep the first twelve choices, even if a more distant shop would have
+// a quicker road. Only a group without a single viable trip gives way to
+// the next twelve. Failed members still occupy their places on resumption.
+static size_t nearest(const City *city, CityHome *h, const Supply *supply, Candidate *q)
 {
+    const Dish *dish = &supply->menu[h->wish.food];
+    CounterSearch *search = &h->search;
     size_t n = 0;
+    search->more = false;
     for (int k = 0; k < dish->count; ++k) {
         const Line *line = dish->lines[k];
+        if (search->skipped & bit(line)) continue;
         check_yard(city,line->front);
-        Candidate c = {lower_bound(h,line->front),(int)(line-lines),false,false};
-        if (!c.trip.home || (n == CHOICES && !before(&c,q+n-1))) continue;
+        Candidate c = {lower_bound(h,line->front),(int)(line-supply->lines),0,false};
+        if (!c.trip.home) continue;
+        if (n == CHOICES) {
+            search->more = true;
+            if (!before(&c,q+n-1)) continue;
+        }
         size_t pos = n < CHOICES ? n++ : n-1;
         for (; pos && before(&c,q+pos-1); --pos) q[pos] = q[pos-1];
         q[pos] = c;
     }
+    size_t pending = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const Line *line = &supply->lines[q[i].line];
+        if (search->failed & bit(line)) continue;
+        q[i].rank = (uint8_t)i;
+        // Waiting can shorten a stride but never extends the wish. Recheck
+        // arrival against the live clock, even for an already proven route.
+        CounterPath path = search->paths[i];
+        if (path.number == line->number) {
+            int ticks = (h->elapsed ? HOUSE_STEP-h->elapsed : 0)+path.hops*HOUSE_STEP;
+            if (ticks >= WISH_TICKS-h->wish.age) {
+                search->failed |= bit(line);
+                continue;
+            }
+            q[i].trip = (Trip){h,ticks,path.dx,path.dy};
+            q[i].exact = true;
+        }
+        q[pending++] = q[i];
+    }
+    search->pending = (uint8_t)pending;
+    return pending;
+}
+
+static size_t choices(const City *city, CityHome *h, const Supply *supply, Candidate *batch)
+{
+    size_t n = nearest(city,h,supply,batch);
+    // A resumed batch may have expired or been ruled out by another probe.
+    if (!n && h->search.more) {
+        h->search.skipped = h->search.failed;
+        n = nearest(city,h,supply,batch);
+    }
     return n;
 }
 
-static bool rank_trips(const City *city, Supply *supply, Candidate *q, Trip *waiting, uint64_t *cells)
-{
-    // The heap saves only winners. On retry discard any partial picks and
-    // keep the first K trips per line, where K is the supply of that dish.
-    Line *lines = supply->lines;
-    for (int i = 0; i < supply->count; ++i) {
-        Line *line = &lines[i];
-        line->length = 0;
-        line->waiting = waiting;
-        waiting += q ? line->count : supply->menu[line->portions[0]->food].stock;
-    }
+// On allocation failure keep the earliest bounds that fit on the stack.
+// The earliest omitted bound stops this pass before it can affect a pick.
+typedef struct {
+    Candidate *q;
+    size_t count, capacity;
+    Candidate omitted;
+} Queue;
 
-    size_t n = 0;
+static void enqueue(Queue *queue, Candidate c)
+{
+    Candidate *q = queue->q;
+    size_t n = queue->count;
+    if (n < queue->capacity) {
+        q[queue->count++] = c;
+        return;
+    }
+    if (!queue->omitted.trip.home)
+        for (size_t i = n/2; i; --i) sift(q,n,i-1,true);
+    if (before(&c,q)) {
+        Candidate last = q[0];
+        q[0] = c;
+        sift(q,n,0,true);
+        c = last;
+    }
+    if (!queue->omitted.trip.home || before(&c,&queue->omitted)) queue->omitted = c;
+}
+
+static void rank_trips(const City *city, Supply *supply, Queue *queue)
+{
     for (size_t i = 0; i < city->home_count; ++i) {
         CityHome *h = city->homes+i;
-        const Dish *dish = requested(h,supply->menu);
-        if (!dish || counter_assigned(city,h->fish)) continue;
-        if (q) n += nearest(city,h,dish,lines,q+n);
-        else for (int k = 0; k < dish->count; ++k) {
-            check_yard(city,dish->lines[k]->front);
-            consider(city,h,dish->lines[k],dish->stock);
+        if (!requested(h,supply->menu) || counter_assigned(city,h->fish)) {
+            h->search.offer = 0;
+            continue;
+        }
+        Cell start = trip_start(h);
+        CounterSearch *s = &h->search;
+        if (!city->counter_resume || s->offer != h->wish.offer || s->food != h->wish.food ||
+            s->from.x != start.x || s->from.y != start.y)
+            *s = (CounterSearch){.offer=h->wish.offer,.food=h->wish.food,.from=start};
+        s->picked = false;
+        Candidate batch[CHOICES];
+        size_t n = choices(city,h,supply,batch);
+        for (size_t j = 0; j < n; ++j) enqueue(queue,batch[j]);
+    }
+    for (size_t i = queue->count/2; i; --i) sift(queue->q,queue->count,i-1,false);
+}
+
+static void insert(Candidate *q, size_t i, Candidate c)
+{
+    while (i && before(&c,q+(i-1)/2)) {
+        q[i] = q[(i-1)/2];
+        i = (i-1)/2;
+    }
+    q[i] = c;
+}
+
+static CityRouteStatus check_trip(City *city, Supply *supply, Candidate *q, size_t n, Searches *searches)
+{
+    CityHome *h = q->trip.home;
+    Line *line = &supply->lines[q->line];
+    Remaining rest = {&supply->menu[h->wish.food],h,q+1,n-1};
+    TripProbe probe = {&searches->costs,exclude_outside,&rest,CITY_ROUTE_INVALID,0};
+    Trip trip = approach(city,line->front,q->trip,&probe);
+    spend(&searches->cells,probe.visited);
+    h->search.started = true;
+    if (trip.home) {
+        h->search.paths[q->rank] = (CounterPath){line->number,trip.dx,trip.dy,trip.ticks/HOUSE_STEP};
+        q->trip = trip;
+        q->exact = true;
+    }
+    return probe.status;
+}
+
+// The next group can only have worse bounds than the one it replaces.
+// Resolve ties in the same heap, before anyone moves or collects food.
+static int shortlist(City *city, Supply *supply, Queue *queue, int limit, Searches *searches)
+{
+    Candidate *q = queue->q;
+    size_t n = queue->count;
+    struct { Trip trip; CounterPortion *portion; } winners[PORTIONS];
+    int picked = 0;
+    bool more = queue->omitted.trip.home != NULL;
+    while (n && picked < limit && searches->cells) {
+        if (queue->omitted.trip.home && !before(q,&queue->omitted)) break;
+        Line *line = &supply->lines[q->line];
+        CityHome *h = q->trip.home;
+        CounterSearch *s = &h->search;
+        bool extend = false;
+        if (!s->picked && line->filled < line->count) {
+            if (q->exact) {
+                s->picked = true;
+                winners[picked].trip = q->trip;
+                winners[picked++].portion = line->portions[line->filled++];
+            } else {
+                if (!(s->failed & bit(line)) &&
+                    check_trip(city,supply,q,n,searches) == CITY_ROUTE_NO_MEMORY) return -1;
+                if (q->exact) {
+                    sift(q,n,0,false);
+                    continue;
+                }
+                s->failed |= bit(line);
+                extend = !--s->pending && s->more;
+            }
+        }
+        q[0] = q[--n];
+        sift(q,n,0,false);
+        if (extend) {
+            s->skipped = s->failed;
+            Candidate batch[CHOICES];
+            size_t k = choices(city,h,supply,batch);
+            if (k > queue->capacity-n) {
+                more = true;
+                break;
+            }
+            for (size_t i = 0; i < k; ++i) insert(q,n++,batch[i]);
         }
     }
-    return !q || shortlist(city,lines,supply->portions,q,n,cells);
-}
-
-// Skip everybody who has found another counter since the ranking.
-static bool next_trip(const City *city, Line *line)
-{
-    for (; line->filled < line->count && line->first < line->length; ++line->first) {
-        const CityHome *h = line->waiting[line->first].home;
-        if (civilian_hungry(h) && !counter_assigned(city,h->fish)) return true;
-    }
-    return false;
-}
-
-static int fill_lines(City *city, Supply *supply)
-{
-    // Merge the lines in priority order. A fish can appear at several
-    // addresses; equal trips keep the first counter and slot in ID order.
-    Line *open[PORTIONS];
-    int count = 0, seated = 0;
-    for (int i = 0; i < supply->count; ++i)
-        if (next_trip(city,&supply->lines[i])) open[count++] = &supply->lines[i];
-    while (count) {
-        Line *best = open[0];
-        for (int i = 1; i < count; ++i)
-            if (earlier(open[i]->waiting[open[i]->first],best->waiting[best->first])) best = open[i];
-        Trip trip = best->waiting[best->first];
-        CounterPortion *p = best->portions[best->filled++];
+    more |= n && picked < supply->portions;
+    // A pick removes a serving. With no picks the same comparison can
+    // continue next tick, without paying for the same probes again.
+    city->counter_resume = more && !picked;
+    if (more) city->counter_retry = 0;
+    for (int i = 0; i < picked; ++i) {
+        Trip trip = winners[i].trip;
+        CounterPortion *p = winners[i].portion;
         p->fish = trip.home->fish;
         p->offer = trip.home->wish.offer;
         trip.home->rest = 0;
         steer(city,p,trip,true);
-        ++seated;
-        // Only lines led by this fish have to move on.
-        int left = 0;
-        for (int i = 0; i < count; ++i)
-            if (open[i]->waiting[open[i]->first].home != trip.home || next_trip(city,open[i]))
-                open[left++] = open[i];
-        count = left;
     }
-    return seated;
+    return picked;
 }
 
-static void gather(City *city, Supply *supply, int portions, int choices)
+static void gather(City *city, Supply *supply)
 {
     *supply = (Supply){0};
-    for (int i = 0; i < COUNTER_SHOPS && supply->portions < portions; ++i) {
+    for (int i = 0; i < COUNTER_SHOPS; ++i) {
         if (counter_count(city,i+1,-1) == counter_claimed(city,i+1,-1)) continue;
         Front *front = &supply->fronts[i];
         if (!front_open(city,counter_location(city,i+1),front)) continue;
-        for (int j = 0; j < COUNTER_SIZE && supply->portions < portions; ++j) {
+        for (int j = 0; j < COUNTER_SIZE; ++j) {
             CounterPortion *p = &city->counters[i][j];
             if (!p->food || p->fish || !counter_accepts(city->story,i+1,p->food)) continue;
             Dish *dish = &supply->menu[p->food];
             Line *line = dish->count ? dish->lines[dish->count-1] : NULL;
             if (!line || line->front != front) {
-                if (dish->count == choices) continue;
                 line = dish->lines[dish->count++] = &supply->lines[supply->count++];
                 line->front = front;
+                line->number = counter_number(i+1);
             }
             line->portions[line->count++] = p;
-            ++dish->stock;
             ++supply->portions;
         }
     }
@@ -465,63 +539,64 @@ static void gather(City *city, Supply *supply, int portions, int choices)
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-static int retry_lines(City *city, Supply *supply)
+static int retry_lines(City *city, Supply *supply, Searches *searches)
 {
-    // Each portion contributes one slot per address selling its dish. Only its
-    // own chain can sell it. A larger city offers just the first counters here.
-    Trip waiting[SMALL_CITY*CHOICES];
-    gather(city,supply,SMALL_CITY,CHOICES);
-    rank_trips(city,supply,NULL,waiting,NULL);
-    return fill_lines(city,supply);
+    Candidate bounded[SMALL_CITY*CHOICES];
+    Queue queue = {.q=bounded,.capacity=SMALL_CITY*CHOICES};
+    for (int i = 0; i < supply->count; ++i) supply->lines[i].filled = 0;
+    rank_trips(city,supply,&queue);
+    return shortlist(city,supply,&queue,SMALL_CITY,searches);
 }
 
-static int assign(City *city, uint64_t *cells)
+static int assign(City *city, Searches *searches)
 {
     Supply supply;
-    gather(city,&supply,PORTIONS,BRANCH_LIMIT);
+    gather(city,&supply);
     if (!supply.count) return 0;
 
     // At most one line per location in this dish's chain. Count the stocked
     // ones; the costlier claim and distance checks can only remove pairs.
-    if (city->home_count > SIZE_MAX/sizeof(Candidate)/CHOICES) return retry_lines(city,&supply);
+    if (city->home_count > SIZE_MAX/sizeof(Candidate)/CHOICES) return retry_lines(city,&supply,searches);
     size_t slots = 0;
     for (size_t i = 0; i < city->home_count; ++i) {
         const Dish *dish = requested(city->homes+i,supply.menu);
         if (dish) slots += dish->count < CHOICES ? dish->count : CHOICES;
     }
 
-    // Preserve allocation order even with no matches: either result of
-    // malloc(0) is safe since neither scan has a candidate to write.
-    // Free the heap before retrying a failed route, before committing picks.
+    if (!slots) return 0;
     Candidate *q = malloc(slots*sizeof *q);
     if (q) {
-        Trip winners[PORTIONS];
-        bool complete = rank_trips(city,&supply,q,winners,cells);
+        Queue queue = {.q=q,.capacity=slots};
+        rank_trips(city,&supply,&queue);
+        int seated = shortlist(city,&supply,&queue,supply.portions,searches);
         free(q);
-        if (complete) return fill_lines(city,&supply);
+        if (seated >= 0) return seated;
+        // The winners haven't claimed anything. Reuse only completed probes.
+        city->counter_resume = true;
     }
-    return retry_lines(city,&supply);
+    return retry_lines(city,&supply,searches);
 }
 
 static bool update(City *city, bool live)
 {
     bool changed = false;
-    uint64_t cells = counter_held(city,-1) > SMALL_CITY ? CELLS_PER_TICK : UINT64_MAX;
+    // Serving, releasing and assigning change no tiles. All probes in this
+    // call can share the same step costs, including after a road edit.
+    Searches searches = {.cells=search_budget(city)};
     int available = 0;
     for (int i = 0; i < COUNTER_SHOPS; ++i)
         for (int j = 0; j < COUNTER_SIZE; ++j) {
             CounterPortion *p = &city->counters[i][j];
-            if (p->fish) changed |= follow(city,p,i+1,live,&cells);
+            if (p->fish) changed |= follow(city,p,i+1,live,&searches);
             available += p->food && !p->fish;
         }
     if (!live || !available) return changed;
     if (city->counter_retry > 0) --city->counter_retry;
-    if (!city->counter_retry && cells) {
+    if (!city->counter_retry && searches.cells) {
         city->counter_retry = SIM_HZ;
-        int seated = assign(city,&cells);
+        int seated = assign(city,&searches);
         changed |= seated > 0;
-        // There can be more matches. Look for them in the next tick, not in a second.
-        if (!cells && seated && seated < available) city->counter_retry = 0;
+        if (city->counter_retry) city->counter_resume = false;
     }
     return changed;
 }
@@ -535,5 +610,6 @@ void counter_replan(City *city)
 {
     if (!city) return;
     update(city,false);
+    city->counter_resume = false;
     city->counter_retry = 0;
 }

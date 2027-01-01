@@ -1,5 +1,5 @@
 #include "core/day.h"
-#include "core/city.h"
+#include "core/city_internal.h"
 #include "core/city_clear.h"
 #include "core/city_stroke.h"
 #include "core/daily.h"
@@ -2054,6 +2054,7 @@ bool city_start_clearing(City *city, FirstDay *day, Cell cell, int part, Kind ki
         if (!finish_clearing(&next,city,cell,part,offer,&p)) return false;
     } else {
         next.clearing[slot] = (ClearingJob){cell,part,kind,offer.seconds * SIM_HZ};
+        if (city) city->counter_resume = false;
     }
     *day = next;
     if (paid) *paid = p;
@@ -2077,6 +2078,7 @@ bool city_collect_clearing(City *city, FirstDay *day, int index, Payout *paid)
     Payout p;
     if (!finish_clearing(&next,city,j.cell,j.part,offer,&p)) return false;
     next.clearing[index] = (ClearingJob){0};
+    if (city) city->counter_resume = false;
     *day = next;
     if (paid) *paid = p;
     return true;

@@ -1995,9 +1995,9 @@ bounds once per unchanged layout. Still check ownership, roads, scenery and
 other occupied cells outside those bounds. See `tests/housing_test.c`.
 `src/core/counter_walk.c` sizes its queue from stocked dishes matching
 active wishes. Hold the first step of each route as a cardinal offset.
-Rank the complete set before moving any diner. If allocation fails, retry
-with the same counter order and per-dish limit. Check priority, fenced
-entrances and interrupted strides in `tests/civilian_wishes_test.c`.
+Rank each pass before moving any diner. Keep priority on allocation
+failure (see Large counter queues below). Check fenced entrances and
+interrupted strides in `tests/civilian_wishes_test.c`.
 `src/core/{day.h,day.c,day_save.c}` rebuilds both paid pot masks from the
 same saved positions and facings. Unused bits remain invalid.
 `src/{city_menu.c,city_menu.h,game.h,story.c,restaurant.c,ui/neighborhood.c}`
@@ -2104,9 +2104,9 @@ tries a direct index for the bounding rectangle of all owned parcels plus
 a one-cell rim. Above 131,072 cells or on allocation failure, keep growing
 the ordinary index. Preserve the route queue and ties. Only walkable
 stops belong to the visited set. `src/core/counter_walk.c`
-shares step costs within one counter shortlist on an unchanged map. Cells
-outside the 288×288 window use the live parcels. Discard the costs before
-retrying or serving a winner. `tests/{city_route,branches,camera_sim}_test.c`
+shares step costs for one update, including existing claims and any queue
+retry on the same map. Cells outside the 288×288 window use live parcels.
+Discard the costs on return. `tests/{city_route,branches,camera_sim}_test.c`
 cover blocked streets, long detours, allocation failures, road edits and
 simultaneous wish expiry. `src/ui/pickups.c` also speeds up sweeps after
 the camera or a sign moves. Wave 72 keeps `BBCd`.
@@ -2267,22 +2267,34 @@ engineering writer refuses to replace Story files.
 | Shared building and clearing limit | `src/core/{elapsed.h,elapsed.c,day.h,day.c,housing.h,housing.c,house_walk.c,work.c}`, `src/{game.h,story.c,clearing.c,clear_brush.h,clear_brush.c,platform/input.c,platform/loop.c,render/town.c}`, `src/ui/{menus,neighborhood,housing,clearing,construction,pickups}.c`, `tests/{day,elapsed,housing,house_walk,house_save,camera_sim,civilian_wishes,clear_brush,outer_clear}_test.c` | HEX-599 · Recheck `city_work_slots` on confirmation. Story uses `city_begin_build` with the attached city. `WorkQueue` assigns existing paid work to two available workers. For each interval advance homes before clearing, and clearing before Story construction, so each uses the original deadlines. |
 | Story simulation baseline | `src/render/{walk.c,encounters.c,bubble_ride.c}`, `tests/{camera_sim,bubble_ride,good_deed}_test.c` | HEX-581 · `camera_sim_test` compares 18,000 ticks across three views at both speeds in three Story towns. Use `--repro` for the two-resident bubble case or `--benchmark` for timing. The full baseline has 23 Story residents and 16 parcels. The eight-parcel case follows Dave across zero while paving changes and a batch finishes. |
 | Stocked counter routing | `src/core/{counter_walk.c,city_route.c,city_route.h}`, `tests/{branches,civilian_wishes,city_route}_test.c` | HEX-581 · Rank by wish age, earliest possible arrival, fish ID and counter order. Confirm every winning route before assigning portions. Check split entrances, reopening a fenced shop, detours, crossed queues and wish expiry mid-stride. |
+| Large counter queues | `src/core/{counter_walk.c,counter.c,housing.h,house_walk.c,city_internal.h,city.c,city_stroke.c,day.c}`, `tests/{counter_reach,city_growth,camera_sim}_test.c`, `CMakeLists.txt` | HEX-581, HEX-594 · `counter_reach` cuts a signed district off from twelve nearer shops, then tries a long detour and a shortcut. It covers the last branch, exhausted searches, queue and route allocation failures, stale offers, two competing diners, and reopening a save before and after a claim. |
 | Camera replay | `tests/camera_sim_test.c` | HEX-581, HEX-594 · Run `camera_sim_test --city 64`, `--city 256` or `--city 1024` for ten minutes per view at each speed with 115, 500 or 2,000 civilian neighbors. The smallest has twelve of each shop, the others 50 with 250 stocked counters, 600 plots, 1,200 trees and 300 pots. Append `12` to compare with the previous build. Compare every tick across three views, including rent and wish expiry on tick 301, a road edit on tick 600 and periodic restocks. Measure simulation time separately from the equality checks with a monotonic clock. |
 
-`src/core/counter_walk.c` groups portions by dish and address. The normal
-queue reserves one winning trip per serving. Each diner considers up to
-twelve candidate addresses for the requested dish, ordered by minimum
-travel time. With more than 240 portions held, stop after searching
-200,000 route cells, finishing a search in progress and allowing a first
-winner. If more diners may match, continue next tick. If allocating the
-queue or a path fails, discard tentative assignments and retry with up to
-240 portions and twelve counters per dish.
+`src/core/counter_walk.c` groups portions by dish and address. Each diner
+compares the nearest twelve eligible addresses by minimum travel time.
+If every route fails, put the next group into the same priority queue.
+A viable trip in the first group keeps its preference even if a farther
+shop has a quicker road. Confirm winners by weighted routes. Apply them
+in order after ranking so serving a meal cannot change another comparison.
+
+Once any counter beyond location twelve holds food, each update stops
+starting routes after visiting 200,000 cells. Finish the last search even
+when nobody wins. Resume unfinished work next tick. A diner already being
+compared can finish a stride and wait at its endpoint while the wish ages.
+`CityHome.search` holds failed locations and confirmed first steps for the
+same start, dish and offer. Recheck arrival against expiry. Picks, stock
+changes, released claims and layout edits invalidate the comparison.
+Only real claims and the ordinary retry delay persist across saves.
+If the queue or a route allocation fails, discard tentative winners and
+retry within the remaining budget. The stack queue keeps the earliest
+2,880 candidates from all addresses, stops at the first omitted bound
+and awards at most 240 servings per pass.
+
 Keep the 81-cell search from the shop doors. After an expanded route
-exhausts a connected area without finding an entrance, `city_route_candidate`
-lets that shop rule out other starts in the same area. Only query
-`city_route_visited` during the callback. Skip the queue scan for tiny
-isolated yards. A partial search cannot exclude diners. Use weighted
-routes to decide the winners.
+exhausts a connected area, `city_route_candidate` can rule out every shop
+for this dish with all entrances outside the area, for diners starting
+inside it. Only query `city_route_visited` during the callback. Skip the
+queue scan for tiny isolated yards. A partial search cannot exclude diners.
 
 The original 4×4 mask produces one owned parcel per set bit. The central
 four are free. All later parcels are 9×9, indexed by signed coordinates,

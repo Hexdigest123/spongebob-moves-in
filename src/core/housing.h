@@ -25,6 +25,22 @@ typedef struct {
     int age, wait, served, eating;
     int shakes, shake_window, fur_ticks; // Lifetime shakes, then two clocks in active ticks.
 } CivilianWish;
+// Live routing scratch only. A paused comparison owns no City pointers and
+// no servings. Rebuild it on load, just like the routes themselves.
+enum { COUNTER_CHOICES = 12 };
+typedef struct {
+    uint8_t number;
+    int8_t dx, dy;
+    uint16_t hops;
+} CounterPath;
+typedef struct {
+    uint64_t offer, failed, skipped; // Location masks: all failures, then those before this batch.
+    Cell from;
+    int food;
+    uint8_t pending;
+    bool more, started, picked;
+    CounterPath paths[COUNTER_CHOICES];
+} CounterSearch;
 typedef struct {
     CityId id, fish;
     Cell at;
@@ -37,6 +53,7 @@ typedef struct {
     bool left;
     CivilianWish wish;
     uint8_t look; // Permanent visual ID, reserved even while the house is a site.
+    CounterSearch search;
 } CityHome;
 
 size_t city_home_count(const City *city);

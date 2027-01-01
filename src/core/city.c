@@ -120,6 +120,7 @@ static bool append_parcel(City *city, Cell at, bool planks)
         }
     }
     city->lookup[pos] = ++city->count;
+    city->counter_resume = false;
     if (planks) city->sections |= 1u << (boardwalk_section(city,at)-1);
     else if (boardwalk_ground(city,at) != GROUND_SAND) {
         // An older version sold this sand. Land is never given back, so the
@@ -436,6 +437,7 @@ bool city_pave(City *city, Cell c, bool paved)
     if (!p || p->planks || day_owned(city->story,c) || city_at(city,c) ||
         city_paved(city,c) == paved || (paved && city_obstacle(city,c))) return false;
     p->edits[local_cell(c)] ^= CITY_ROAD;
+    city->counter_resume = false;
     return true;
 }
 
@@ -475,6 +477,7 @@ bool city_undo_roads(City *city, size_t mark)
         Cell c = city->paving[--city->painted];
         CityParcel *p = parcel_at(city,city_parcel(c));
         p->edits[local_cell(c)] ^= CITY_ROAD;
+        city->counter_resume = false;
     }
     return true;
 }
@@ -485,6 +488,7 @@ bool city_clear(City *city, Cell c, int part)
     if (!p || (unsigned)part >= 2 || day_owned(city->story,c) || city_at(city,c) ||
         city_cleared(city,c,part)) return false;
     p->edits[local_cell(c)] |= CITY_CLEAR_0 << part;
+    city->counter_resume = false;
     return true;
 }
 
@@ -578,6 +582,7 @@ static bool append_record(City *city, CityRecord record)
 
 void city_occupy(City *city, Object o, Footprint size, CityId id)
 {
+    city->counter_resume = false;
     for (int y = 0; y < size.h; ++y)
         for (int x = 0; x < size.w; ++x) {
             Cell c = {o.x+x,o.y+y};
@@ -615,6 +620,7 @@ static CityId story_kitchen(Station station, int slot)
 void city_sync_roads(City *city, const Town *town)
 {
     if (!city || !town) return;
+    city->counter_resume = false;
     const FirstDay *day = city->story;
     for (int s = 0; s < 16; ++s) {
         if (!(day->sectors & (1 << s))) continue;
