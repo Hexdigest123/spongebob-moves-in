@@ -746,9 +746,14 @@ static void prize_codes(void)
         CHECK(get32(data+list+12+20*i) == 118u+i);
     reload();
     for (int i = 0; i < REWARDS; ++i) CHECK(day.prizes[i].kind == winter->rewards[i].kind);
-    put32(data+list+12,132);
-    sign(data,size);
-    CHECK(!day_decode(&day,data,size));
+    // Neither the review layout ID nor the future episode's PRIZ code is a gift yet.
+    CHECK(!prize_win(&day,NORTH_POLE) && !prize_count(&day,NORTH_POLE));
+    const uint32_t invalid[] = {132,NORTH_POLE,20075};
+    for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
+        put32(data+list+12,invalid[i]);
+        sign(data,size);
+        CHECK(!day_decode(&day,data,size) && day.prizes[0].kind == WINTER_PLANT_2);
+    }
 }
 
 // A busy holiday town can need all five parts at once. The tuxedo search

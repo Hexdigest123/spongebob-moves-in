@@ -1216,7 +1216,7 @@ static bool interactive(int kind)
 {
     // The Sandbox catalog omits Story-only homes, businesses, travel signs and prizes.
     if (catalog_placeable(kind) || orchard_kind(kind) || prize_kind(kind) ||
-        kind == BOTTLE_SHOOTER || toy_building(kind)) return true;
+        kind == BOTTLE_SHOOTER || toy_review(kind)) return true;
     for (int lot = 0; lot < LOT_COUNT; ++lot)
         if (lot_kinds[lot] == kind) return true;
     return false;

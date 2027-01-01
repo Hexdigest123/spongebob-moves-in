@@ -187,6 +187,7 @@ static const Pane panes[KIND_COUNT][PANES] = {
                           {20,151,9,11},{49,168,9,11},{90,194,6,14},
                           {114,175,4,4,BAUBLE_GOLD},{206,124,4,4,BAUBLE_GOLD}},
     [TOY_FACTORY_DOCK] = {PAD_LIGHTS,BULB(220,198,12,DOCK_BLUE)},
+    [NORTH_POLE]     = {{93,17,27,11.5f,BAUBLE_RED},{122,82,62,21,{255,226,84,255}}},
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -344,6 +345,18 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                 if (kind == TOY_FACTORY) strength = factory_glass(p,c,strength);
                 if (kind == MILK_COOKIE_CAFE) strength = cafe_glass(p,c);
                 if (kind == TOY_FACTORY_DOCK) strength = dock_bulb(p,c);
+                if (kind == NORTH_POLE) {
+                    if (j == 1) {
+                        // The name runs diagonally into opposite corners. Follow the
+                        // gold ink so the N and e stay as bright as the middle.
+                        float ink = smooth((c.r-c.b-70.f)/105)*smooth((c.g-c.b-80.f)/60);
+                        pixels[y*source.width+x] = Fade(p.color,c.a*ink/255);
+                        continue;
+                    }
+                    // Brighten the red lacquer without painting over its white reflection.
+                    pixels[y*source.width+x] = (Color){255,c.g,c.b,0};
+                    strength = smooth((c.r-115.f)/110);
+                }
                 if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
@@ -702,9 +715,11 @@ static void unmask_light(void)
     rlDisableDepthTest();
 }
 
-static void draw_treedome(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
+// A single visibility sample would switch off the entire garden or leave
+// letters shining through a neighbor. Clip these full-color masks per pixel.
+static void draw_masked_glass(const Game *g, const Art *art, const LightScene *scene, Sprite s, float brightness)
 {
-    Texture2D tex = (s.facing & 2) ? art->rear_glass[TREEDOME] : art->glass[TREEDOME];
+    Texture2D tex = (s.facing & 2) ? art->rear_glass[s.kind] : art->glass[s.kind];
     Rectangle b = s.box;
     if (!tex.id || !CheckCollisionRecs(b,view_bounds())) return;
     if (!s.preview) mask_light(g,art,b,s.town_index,scene->homes,scene->homes.count,0);
@@ -761,7 +776,7 @@ static float pool_radius(int k, float z)
     case TWIN_LIGHT: return 198*z;
     case TIKI_TORCH: case LANTERN: return 146*z;
     case HOLIDAY_TREE: case GARLAND_POLE: case SNOW_GLOBE: return 88*z;
-    case LAWN_REINDEER: return 60*z;
+    case LAWN_REINDEER: case NORTH_POLE: return 60*z;
     default: return z*(light_type(k) >= 0 ? 172 : fminf(188,108+.38f*catalog[k].width));
     }
 }
@@ -950,7 +965,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     Vector2 foot = ground_point(k,b,s.facing);
     if (k == TREEDOME) {
         Color garden = {255,203,72,255};
-        if (glass) draw_treedome(g,art,scene,s,brightness);
+        if (glass) draw_masked_glass(g,art,scene,s,brightness);
         else if (ground) ground_spill(art,foot,radius,garden,brightness*.86f);
         else {
             // A little reflected light reaches people walking along the rim.
@@ -970,6 +985,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (!lamp && thresholds[k].x)
         foot.y = fmaxf(foot.y,b.y+b.height*.92f)+radius*.12f;
     if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
+    else if (glass && k == NORTH_POLE) draw_masked_glass(g,art,scene,s,brightness*.88f);
     else if (glass) {
         unsigned visible = 0;
         int count = pane_count(row);
@@ -1043,13 +1059,14 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     EndBlendMode();
     unmask_light();
     // Reuse the foreground cutout until a ride or visitor changes sides.
-    // The Treedome's full garden exposure needs its own depth-ordered pass.
+    // The Treedome and the North Pole each use their own depth-ordered pass.
     const size_t none = SIZE_MAX;
     size_t masked = none;
     unsigned masked_visitors = 0;
     for (size_t i = first; i < count; ++i) {
         if (!source_sprite(&scene,i,&s) || s.preview || !CheckCollisionRecs(view,s.box)) continue;
-        size_t mask = g->mode == STORY && s.kind != TREEDOME ? ride_ahead(g,homes,s) : none;
+        bool separate = s.kind == TREEDOME || s.kind == NORTH_POLE;
+        size_t mask = g->mode == STORY && !separate ? ride_ahead(g,homes,s) : none;
         unsigned visitors = mask == none ? 0 : visitors_ahead(art,s.depth);
         if (mask != masked || visitors != masked_visitors) {
             if (masked != none) unmask_light();

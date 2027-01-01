@@ -64,6 +64,8 @@ static void check_catalog(void)
     CHECK(season_first(season_count) == sheets, "sheets of all seasons");
     for (int k = WINTER_PLANT_2; k <= BOTTLE_SHOOTER; k++)
         CHECK(listed[k] == (k != BOTTLE_SHOOTER), "winter page and kind %d", k);
+    CHECK(!listed[NORTH_POLE] && !prize_kind(NORTH_POLE), "North Pole review is public");
+    CHECK(!catalog_flippable(NORTH_POLE) && !catalog_rotatable(NORTH_POLE), "North Pole must face southeast");
     CHECK(!catalog_placeable(-1) && !catalog_placeable(KIND_COUNT), "invalid kind is placeable");
     CHECK(!catalog_flippable(-1) && !catalog_flippable(KIND_COUNT), "invalid kind can flip");
     for (int lot = 0; lot < LOT_COUNT; ++lot)

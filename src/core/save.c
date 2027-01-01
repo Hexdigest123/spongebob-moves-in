@@ -121,8 +121,8 @@ bool save_finish(FILE *file, bool written, char *tmp, const char *path)
 
 static bool valid_facing(int kind, int facing)
 {
-    // Review buildings have no public save ID, even in their original facing.
-    if (toy_building(kind)) return false;
+    // Review objects have no public save ID, even in their original facing.
+    if (toy_review(kind)) return false;
     return facing == 0 || (facing == 1 && catalog_flippable(kind)) ||
            ((facing == 2 || facing == 3) && catalog_rotatable(kind));
 }

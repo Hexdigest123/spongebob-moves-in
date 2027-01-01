@@ -116,7 +116,7 @@ const Footprint footprints[MAX_KINDS] = {
     [NUTCRACKER_2] = {1,1}, [NUTCRACKER_1] = {1,1}, [HOLIDAY_TREE] = {1,1}, [GIFT_STACK_3] = {2,2},
     [SNOW_GLOBE] = {2,2}, [NUTCRACKER_PLANKTON] = {1,1}, [BOTTLE_SHOOTER] = {1,1},
     [ELF_APARTMENTS] = {2,2}, [TOY_FACTORY] = {3,3}, [MILK_COOKIE_CAFE] = {3,3},
-    [TOY_FACTORY_DOCK] = {2,2},
+    [TOY_FACTORY_DOCK] = {2,2}, [NORTH_POLE] = {1,1},
     [APPLE_TREE] = {1,1}, [ORANGE_TREE] = {1,1}, [LEMON_TREE] = {1,1}, [LIME_TREE] = {1,1},
 };
 
@@ -224,6 +224,7 @@ const Definition catalog[KIND_COUNT] = {
                           192, 342.f/468, .40f},
     [TOY_FACTORY_DOCK] = {"Toy Factory Dock", "shared/frames/building/LoadingDock_Origin.png",
                           154.1f, .791f, .41f},
+    [NORTH_POLE] = {"North Pole", "shared/frames/debrisdeco/NorthPole.png", 46.4f, .957f, .18f, -.054f},
     [NET_STORE] = {"Jellyfish Net Store", "desktop/net-store.png", 132, .82f, .43f},
     [FIELDS_SIGN] = {"Jellyfish Fields", "desktop/fields-sign.png", 66, .96f, .17f},
     [TICKI_SIGN] = {"Ticki Tacka Town", "desktop/ticki-sign.png", 84, .94f, .19f},

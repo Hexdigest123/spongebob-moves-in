@@ -208,9 +208,11 @@ if(BUILD_TESTING)
         # after a cross-build on Linux.
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
+    # Replay the same route, camera and visitor poses with the sign in place.
+    add_test(NAME north_pole_render COMMAND "./toy_dock_render_test${CMAKE_EXECUTABLE_SUFFIX}" --north-pole)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render
         winter_render impostor_render fran_render elf_worker_render elf_crew_render elf_apartments_render
-        toy_factory_render toy_cafe_render toy_dock_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+        toy_factory_render toy_cafe_render toy_dock_render north_pole_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()

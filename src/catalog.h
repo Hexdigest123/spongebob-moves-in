@@ -29,13 +29,17 @@ typedef enum {
     WINTER_PLANT_2, WINTER_PLANT_5, CANDY_ARCH, GIFT_STACK_2, SNOW_SNORKELER, GARLAND_POLE,
     LAWN_REINDEER, SANTA_TRAP, NUTCRACKER_2, NUTCRACKER_1, HOLIDAY_TREE, GIFT_STACK_3,
     SNOW_GLOBE, NUTCRACKER_PLANKTON, BOTTLE_SHOOTER,
-    ELF_APARTMENTS, TOY_FACTORY, MILK_COOKIE_CAFE, TOY_FACTORY_DOCK, KIND_COUNT
+    ELF_APARTMENTS, TOY_FACTORY, MILK_COOKIE_CAFE, TOY_FACTORY_DOCK, NORTH_POLE, KIND_COUNT
 } Kind;
 // In-memory street reviews only. Keep their layout numbers out of public saves.
 static inline bool toy_building(int kind)
 {
     return kind == ELF_APARTMENTS || kind == TOY_FACTORY || kind == MILK_COOKIE_CAFE ||
            kind == TOY_FACTORY_DOCK;
+}
+static inline bool toy_review(int kind)
+{
+    return toy_building(kind) || kind == NORTH_POLE;
 }
 // Append new civilian elevations together; all share a 2x2 foundation.
 enum { CIVILIAN_LAST = CIVILIAN_PIER, CIVILIAN_STYLES = CIVILIAN_LAST-CIVILIAN_HOME+1 };

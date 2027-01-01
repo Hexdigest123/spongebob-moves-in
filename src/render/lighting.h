@@ -10,7 +10,7 @@ float dusk_amount(int sky_ticks);
 Color bubble_tint(int sky_ticks);
 void draw_lighting(const Game *g, const Art *art);
 void preview_light(const Game *g, const Art *art, Rectangle box);
-// Glass needs only the interaction layer; a dome also masks closer lots.
+// The Treedome and North Pole also mask closer lots, using the source's town index.
 enum { MASK_STREET = -1, MASK_FOREGROUND = -2 };
 void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int town_index);
 void draw_driving_mask(const Game *g, const Art *art, Object o, int size, int facing);
