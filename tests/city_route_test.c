@@ -290,7 +290,9 @@ static void randomized_costs(void)
                 if (d < entrance && street_at_entrance(local,shop,facing)) entrance = d;
                 if (d < edge && street_at_door_facing(local,shop,facing)) edge = d;
                 if (d < INF && step[y][x] == 1) street = true;
-                CityRoute route = city_route_cell(city,start,goal);
+                Probe exact = {.dist=dist};
+                CityRoute route = city_route_cell_probe(city,start,goal,check_component,&exact);
+                CHECK(exact.called == (d == INF && step[y][x]));
                 if (d == INF) {
                     CHECK(route.status == (step[y][x] ? CITY_ROUTE_BLOCKED : CITY_ROUTE_INVALID));
                     CHECK(!route.count && !route.hops);

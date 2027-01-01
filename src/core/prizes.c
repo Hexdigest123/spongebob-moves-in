@@ -1,4 +1,5 @@
 #include "core/prizes.h"
+#include "core/snow.h"
 
 int prize_from_code(int code)
 {
@@ -117,6 +118,7 @@ bool prize_place(FirstDay *day, Town *town, int slot, Object object, int facing)
         day->prizes[slot].placed || day_check_facing(day,town,object,-1,facing) != PLACE_OK) return false;
     FirstDay next = *day;
     next.prizes[slot] = (Prize){object.kind,object.x,object.y,facing,1};
+    snow_check_place(&next);
     if (!day_town(&next,town)) return false;
     *day = next;
     return true;

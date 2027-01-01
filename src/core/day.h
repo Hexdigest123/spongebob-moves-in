@@ -243,6 +243,19 @@ typedef struct {
     int64_t credited_until;   // Latest seasonal checkpoint if later than saved_at.
 } Season;
 
+// Snow Wars survives the end of a winter. The jobs and the Fort belong to SNOW.
+enum { FORT_NONE, FORT_STORED, FORT_PLACED };
+enum { SNOW_HANDS = 4 };
+typedef struct {
+    int task, ticks, travel; // Work left and travel left. A trip with no work left is the walk home.
+} SnowHand;
+typedef struct {
+    int step, told, done, eureka, farewell, owed;
+    SnowHand hands[SNOW_HANDS];
+    int fighters, fight_ticks, fight_pause;
+    int fort, x, y, facing, rent;
+} SnowWars;
+
 typedef struct {
     char name[NAME_SIZE];
     Kitchen kitchen;
@@ -344,6 +357,7 @@ typedef struct {
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
     Season season;
+    SnowWars snow;
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);

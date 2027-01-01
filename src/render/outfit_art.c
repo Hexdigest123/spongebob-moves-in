@@ -302,6 +302,19 @@ bool resident_hit(const Game *g, int who, Rectangle body, Vector2 point, float m
            (look && look->reach.width && inside(reach(who,look,body,facing_left(g,who)),point,margin));
 }
 
+bool street_hit(const Game *g, const Art *art, int who, Rectangle body, Vector2 point, float margin)
+{
+    if (!snow_busy(g,who) || !art->cast || !art->cast->snow_body[who].width)
+        return resident_hit(g,who,body,point,margin);
+    // Keep the ground mark for depth, shadows and timers. Test only the
+    // moving body and clothes, never the gap back down to the ground.
+    float z = actor_scale(who,body);
+    Vector2 p = {(point.x-body.x-body.width*.5f)/z,(point.y-body.y-body.height)/z};
+    if (encounter_left(g,who)) p.x = -p.x;
+    Rectangle extra = art->cast->snow_outfit[who];
+    return inside(art->cast->snow_body[who],p,margin/z) || (extra.width && inside(extra,p,margin/z));
+}
+
 static Texture2D picture(const Art *art, int outfit, Face face)
 {
     if (!art->cast) return (Texture2D){0};

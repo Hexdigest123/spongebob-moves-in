@@ -15,12 +15,12 @@
 // use. No file names a prize yet, but its range must not follow PRIZE_LIMIT either.
 enum {
     OPENING_ID = 1, LOT_ID = 256, PLOT_ID = 512, TREE_ID = 768,
-    LIGHT_ID = 1024, SEASON_ID = LIGHT_ID+LIGHT_LIMIT, MORE_TREES_ID = 1056, JOB_ID = 1280, PRIZE_ID = 3840,
+    LIGHT_ID = 1024, SEASON_ID = LIGHT_ID+LIGHT_LIMIT, FORT_ID, MORE_TREES_ID = 1056, JOB_ID = 1280, PRIZE_ID = 3840,
     FIRST_TREES = LIGHT_ID-TREE_ID,
-    STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+1+JOB_COUNT+PRIZE_LIMIT
+    STORY_RECORDS = DAY_OPENING+LOT_COUNT+EXTRA_PLOTS+TREE_LIMIT+LIGHT_LIMIT+2+JOB_COUNT+PRIZE_LIMIT
 };
 _Static_assert(OPENING_ID+DAY_OPENING <= LOT_ID && LOT_ID+LOT_COUNT <= PLOT_ID &&
-               PLOT_ID+EXTRA_PLOTS <= TREE_ID && SEASON_ID < MORE_TREES_ID &&
+               PLOT_ID+EXTRA_PLOTS <= TREE_ID && FORT_ID < MORE_TREES_ID &&
                MORE_TREES_ID+TREE_LIMIT-FIRST_TREES <= JOB_ID && JOB_ID+JOB_COUNT <= PRIZE_ID &&
                PRIZE_ID+PRIZE_LIMIT <= CITY_DYNAMIC,
                "Review reserved Story IDs before extending a category");
@@ -657,13 +657,15 @@ static bool story_records(City *city, const Town *town)
         if (!story_building(city,town,index++,PLOT_ID+i,0)) return false;
     // The town packs all trees together. Insert the lamps between the two
     // tree ranges here so records stay sorted for binary search.
-    int event = index+trees, prizes = event+day->season.placed, lights = prizes+prizes_placed(day);
+    int event = index+trees, fort = event+day->season.placed;
+    int prizes = fort+(day->snow.fort == FORT_PLACED), lights = prizes+prizes_placed(day);
     if (town->count-lights != day_lights(day)) return false;
     for (int i = 0; i < trees && i < FIRST_TREES; ++i)
         if (!story_building(city,town,index+i,TREE_ID+i,0)) return false;
     for (int i = 0; lights+i < town->count; ++i)
         if (!story_building(city,town,lights+i,LIGHT_ID+i,0)) return false;
     if (day->season.placed && !story_building(city,town,event,SEASON_ID,0)) return false;
+    if (day->snow.fort == FORT_PLACED && !story_building(city,town,fort,FORT_ID,0)) return false;
     for (int i = FIRST_TREES; i < trees; ++i)
         if (!story_building(city,town,index+i,MORE_TREES_ID+i-FIRST_TREES,0)) return false;
 

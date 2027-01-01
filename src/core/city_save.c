@@ -1287,6 +1287,7 @@ static bool keeps_growers(const City *city, const City *previous)
 // Prizes are won for good, and each keeps its slot.
 static bool keeps_prizes(const City *city, const City *previous)
 {
+    if (previous->story->snow.fort && !city->story->snow.fort) return false;
     for (int i = 0; i < PRIZE_LIMIT && previous->story->prizes[i].kind; ++i)
         if (city->story->prizes[i].kind != previous->story->prizes[i].kind) return false;
     return true;

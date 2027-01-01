@@ -239,6 +239,8 @@ static void back(Game *game)
             game->overview.page = game->overview.dish_page;
         } else game->panel = game->overview.parent;
         game->message_time = 0;
+    } else if (game->panel == OWED_PANEL) {
+        game->panel = BUILD_PANEL;
     } else if (game->panel == PENNANT_PANEL) {
         game->pennant_selected = 0;
         game->panel = NO_PANEL;
@@ -551,7 +553,20 @@ void editor_action(Game *game, Action action)
                 season_told(&game->day);
                 game->dirty = true;
             }
+            int owed = game->day.snow.owed;
+            if (game->talk_scene >= TALK_SNOW && game->talk_scene <= TALK_SNOW_FAREWELL &&
+                game->talk_scene == snow_scene(&game->day) && snow_told(&game->day,snow_dialogue(&game->day))) {
+                game->dirty = true;
+                int held = game->day.snow.owed & ~owed;
+                if (held) editor_message(game,TextFormat("Prize storage full. %s is still owed. You can continue.",
+                                                         held & 1 ? "Pink Coral Tree" : "Silver Tree"));
+            }
             game->panel = game->talk_return;
+            game->talk_pause = TALK_PAUSE;
+            if (game->panel == SNOW_PANEL) {
+                game->snow_pick = 0;
+                if (!snow_open(&game->day) || snow_dialogue(&game->day)) game->panel = NO_PANEL;
+            }
             game->cue = CUE_CLOSE;
         }
         return;

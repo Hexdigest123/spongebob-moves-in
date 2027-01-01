@@ -65,10 +65,13 @@ static void check_catalog(void)
     CHECK(season_first(season_count) == sheets, "sheets of all seasons");
     for (int k = WINTER_PLANT_2; k <= BOTTLE_SHOOTER; k++)
         CHECK(listed[k] == (k != BOTTLE_SHOOTER), "winter page and kind %d", k);
+    CHECK(listed[FORT_SQUIDWARD] && listed[PINK_CORAL_TREE] && listed[SILVER_TREE], "Snow Wars cards");
+    CHECK(prize_kind(PINK_CORAL_TREE) && prize_kind(SILVER_TREE) && !prize_kind(FORT_SQUIDWARD), "tree gifts");
+    CHECK(!catalog_flippable(FORT_SQUIDWARD) && !catalog_rotatable(FORT_SQUIDWARD), "fixed Fort");
     CHECK(!catalog_placeable(-1) && !catalog_placeable(KIND_COUNT), "invalid kind is placeable");
     CHECK(!catalog_flippable(-1) && !catalog_flippable(KIND_COUNT), "invalid kind can flip");
     for (int lot = 0; lot < LOT_COUNT; ++lot)
-        CHECK(catalog_flippable(lot_kinds[lot]), "Story lot %d cannot flip", lot);
+        CHECK(catalog_flippable(lot_kinds[lot]) == (lot_kinds[lot] != FORT_SQUIDWARD), "Story lot %d facing", lot);
     for (int light = 0; light < LIGHT_COUNT; ++light)
         CHECK(catalog_flippable(light_kinds[light]), "light %d cannot flip", light);
 
@@ -76,7 +79,7 @@ static void check_catalog(void)
         // The last Homes card cycles its architectural styles as houses are placed.
         bool selectable = listed[k] || (civilian_house_kind(k) && listed[CIVILIAN_HOME]);
         CHECK(selectable == catalog_placeable(k), "catalog and placement disagree for %d", k);
-        if (listed[k]) CHECK(catalog_flippable(k) == (k != GARDEN), "Sandbox facing for %d", k);
+        if (listed[k]) CHECK(catalog_flippable(k) == (k != GARDEN && k != FORT_SQUIDWARD), "Sandbox facing for %d", k);
         if ((k >= KELP && k <= SPROUT) || (k >= BLUE_WEED && k <= DRIFTWOOD))
             CHECK(!catalog_flippable(k), "scenery %d can flip", k);
         if (k >= WISHING_WELL && k <= JUKEBOX)
@@ -122,6 +125,10 @@ static void check_prizes(void)
 {
     CHECK(BILL_HOME == 118 && WINTER_PLANT_2 == 119 && NUTCRACKER_PLANKTON == 132 && BOTTLE_SHOOTER == 133,
           "winter layout IDs changed");
+    CHECK(FORT_SQUIDWARD == 134 && PINK_CORAL_TREE == 135 && SILVER_TREE == 136,
+          "Snow Wars layout IDs changed");
+    CHECK(prize_code(PINK_CORAL_TREE) == 20112 && prize_code(SILVER_TREE) == 20101,
+          "Snow Wars tree codes changed");
     CHECK(!prize_from_code(132) && !prize_from_code(20081) && !prize_from_code(20601),
           "accepted an alternate PRIZ code");
     for (int id = 1; id < SEASON_COUNT; ++id) {

@@ -43,6 +43,10 @@ CityRoute city_route_candidate(const City *city, Cell start, CityId building,
 // Route to an exact walkable cell. Success is CITY_ROUTE_ENTRANCE, including
 // a zero-hop route when already there. An isolated goal has no transfer.
 CityRoute city_route_cell(const City *city, Cell start, Cell goal);
+// On CITY_ROUTE_BLOCKED, expose the complete set of reachable alternatives
+// for the duration of the callback, as in city_route_probe.
+CityRoute city_route_cell_probe(const City *city, Cell start, Cell goal,
+                               CityBlockedFn blocked, void *context);
 void city_route_free(CityRoute *route);
 
 #endif

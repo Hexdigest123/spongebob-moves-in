@@ -188,7 +188,7 @@ static void sandbox_decor(void)
 static void sandbox_seasons(void)
 {
     const SeasonPage winter = season_pages[0];
-    CHECK(winter.count == 14 && season_sheets(0) == 2);
+    CHECK(winter.count == 17 && season_sheets(0) == 3);
     game_init(&game);
     game.town = (Town){0};
     editor_action(&game,(Action){ACT_BUILD,0});
@@ -196,11 +196,11 @@ static void sandbox_seasons(void)
     press(1040,158,ACT_BLOCK);
     press(225,660,ACT_BLOCK); // No sheet before the first.
     for (int i = 0; i < winter.count; ++i) {
-        if (i == 8) press(1055,660,ACT_SEASON_SHEET);
+        if (i && !(i%8)) press(1055,660,ACT_SEASON_SHEET);
         int slot = i%8, x = 277+242*(slot%4);
-        if (i >= 12) x += 242; // Two cards in the middle of the last row.
+        if (i == 16) x = 640; // Fort centered on its own sheet.
         press(x,slot < 4 ? 300 : 520,ACT_PICK);
-        if (i & 1) editor_action(&game,(Action){ACT_FLIP,0});
+        if ((i & 1) || i == 16) editor_action(&game,(Action){ACT_FLIP,0});
         place(winter.kinds[i],2*i,0);
         CHECK(game.town.count == i+1 && game.town.flipped[i] == (i & 1));
         editor_action(&game,(Action){ACT_BUILD,0});
@@ -208,8 +208,9 @@ static void sandbox_seasons(void)
     press(277,520,ACT_BLOCK);
     press(1055,660,ACT_BLOCK);
     press(225,660,ACT_SEASON_SHEET);
+    press(225,660,ACT_SEASON_SHEET);
     CHECK(!game.season_sheet);
-    editor_action(&game,(Action){ACT_SEASON_SHEET,2});
+    editor_action(&game,(Action){ACT_SEASON_SHEET,3});
     editor_action(&game,(Action){ACT_SEASON_SHEET,-1});
     CHECK(!game.season_sheet);
     editor_action(&game,(Action){ACT_PICK,BOTTLE_SHOOTER}); // It belongs to the event.

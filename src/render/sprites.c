@@ -73,6 +73,7 @@ static const char *const ui_paths[UI_COUNT] = {
     [UI_CASTLE] = "desktop/sand-castle.png",
     [UI_STADIUM] = "desktop/sand-stadium.png",
     [UI_KAREN] = "characters/karen/obb/portraits/Portrait_Karen.png",
+    [UI_TALKING_TUNA] = "characters/talking-tuna/obb/portraits/Portrait_TalkingTunaFish.png",
     [UI_TIMER] = "shared/frames/SpongebobUI/TimerIcon.png",
     [UI_INVENTORY] = "desktop/hud-pantry.png",
     [UI_WISH] = "shared/frames/SpongebobUI/wish_cloud.png",
@@ -618,6 +619,10 @@ static void load_cast(Art *art, LoadReport *report)
     load_texture(&art->stan_figure,NULL,"characters/stan/obb/portraits/Stan_Dialog_Origin.png",false,report);
     load_texture(&art->flake,NULL,"shared/effects/FX_snow_flake.png",false,report);
     load_texture(&cast->shooter_skin,NULL,"shared/obb/events/XmasListShooter.png",false,report);
+    load_texture(&cast->fort_parts,NULL,"shared/buildings/FortSquidward.png",false,report);
+    load_texture(&cast->snow_heap,NULL,"shared/frames/debrisdeco/PileOfSnow_Small.png",false,report);
+    cast->tower = art->objects[FORT_SQUIDWARD];
+    art->objects[FORT_SQUIDWARD] = cast->fort_sheet.texture;
     // The posed shooter is the picture of its kind from here on. The cast owns it.
     free_texture(&art->objects[BOTTLE_SHOOTER]);
     art->objects[BOTTLE_SHOOTER] = cast->shooter_sheet.texture;
@@ -938,6 +943,8 @@ void art_unload(Art *art)
     if (art->cast) {
         if (art->objects[BOTTLE_SHOOTER].id == art->cast->shooter_sheet.texture.id)
             art->objects[BOTTLE_SHOOTER] = (Texture2D){0};
+        if (art->objects[FORT_SQUIDWARD].id == art->cast->fort_sheet.texture.id)
+            art->objects[FORT_SQUIDWARD] = (Texture2D){0};
         cast_free(art->cast);
         free(art->cast);
         art->cast = NULL;
