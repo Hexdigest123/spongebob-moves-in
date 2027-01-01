@@ -783,6 +783,60 @@ static void introductions(const FirstDay *stages)
     CHECK(!snow_dialogue(day));
 }
 
+static Image notice_frame(void)
+{
+    BeginDrawing();
+    ClearBackground(BLACK);
+    menus(&game,&art,true);
+    rlDrawRenderBatchActive();
+    Image image = LoadImageFromScreen();
+    EndDrawing();
+    CHECK(image.width == VIEW_W && image.height == VIEW_H && image.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    return image;
+}
+
+// Level 24 on the first of two ready throws. The banner may change the header,
+// but the seven rows, any tree warning and the payout must look just as before.
+static void level_claim(FirstDay initial)
+{
+    if (initial.snow.step == 14) {
+        memset(initial.prizes,0,sizeof initial.prizes);
+        while (prize_count(&initial,-1) < PRIZE_LIMIT) CHECK(prize_win(&initial,HOLIDAY_TREE));
+        initial.snow.owed = 3;
+    }
+    initial.kitchen.xp = passport_xp(24)-11;
+    season_told(&initial);
+    start_town(initial);
+    send(0);
+    send(2);
+    CHECK(snow_run(day,120*SIM_HZ+2*SNOW_TRAVEL));
+    LevelProgress before = level_progress(day);
+    choose(ACT_SNOW_CLAIM,SQUIDWARD);
+    level_feedback(&game,before);
+    CHECK(game.panel == SNOW_PANEL && game.level_ticks == 4*SIM_HZ && game.message_time > 0);
+    CHECK(strstr(game.message,"Squidward") && strstr(game.message,"+2550 coins") && strstr(game.message,"+11 XP"));
+    float time = game.message_time;
+    game.message_time = 0;
+    Image banner = notice_frame();
+    game.message_time = time;
+    Image both = notice_frame();
+    game.level_ticks = 0;
+    Image claim = notice_frame();
+    game.level_ticks = 4*SIM_HZ;
+    const Color *a = both.data, *b = claim.data, *c = banner.data;
+    CHECK(!memcmp(a+106*VIEW_W,b+106*VIEW_W,(VIEW_H-106)*VIEW_W*sizeof(Color)));
+    // Sample the left end of the banner and the middle of the confirmation.
+    CHECK(memcmp(a+30*VIEW_W+240,b+30*VIEW_W+240,110*sizeof(Color)));
+    CHECK(memcmp(a+680*VIEW_W+500,c+680*VIEW_W+500,280*sizeof(Color)));
+    UnloadImage(banner);
+    UnloadImage(claim);
+    UnloadImage(both);
+    choose(ACT_SNOW_CLAIM,SPONGEBOB);
+    CHECK(game.panel == SNOW_PANEL && day->snow.done == 5 && strstr(game.message,"SpongeBob"));
+    CHECK(day->kitchen.coins == initial.kitchen.coins+2600 && day->kitchen.xp == before.xp+22 &&
+          day->jelly == initial.jelly+5 && day->snow.owed == initial.snow.owed);
+}
+
 static void boundaries(const FirstDay *stages)
 {
     for (int i = 1; i <= SNOW_STEPS; ++i) {
@@ -847,6 +901,8 @@ int snow_play(const FirstDay *stages, const char *folder, bool clip)
         competition(stages);
         stored_visits(stages);
         introductions(stages);
+        level_claim(stages[10]);
+        level_claim(stages[14]);
         boundaries(stages);
     }
     city_free(game.city);

@@ -528,11 +528,6 @@ void snow_panel(Ui *ui)
 {
     const FirstDay *d = &ui->game->day;
     ui_panel(ui,board);
-    ui_plank(ui,(Rectangle){356,16,568,82});
-    if (ui->draw) ui_image(ui,ui->art->ui[UI_SNOW_LIGHTS],(Rectangle){372,-2,536,60},WHITE,false);
-    label(ui,"Snow Wars",640,62,520,42,UI_CREAM);
-    if (season_running(d))
-        ui_bar_button(ui,UI_BLUE,(Rectangle){97,54,220,48},"Holidays",(Action){ACT_SEASON,0},true);
     ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1192,70},78,NULL,(Action){ACT_CLOSE,0},true);
     box(ui,(Rectangle){85,106,715,540},UI_TEAK,4);
     box(ui,(Rectangle){813,106,369,540},UI_TEAK,4);
@@ -543,4 +538,17 @@ void snow_panel(Ui *ui)
                             d->snow.owed == 1 ? "Pink Coral Tree" : "Silver Tree";
         label(ui,TextFormat("Prize storage full. Still owed: %s.",trees),443,630,659,21,UI_HONEY);
     }
+    if (ui->game->level_ticks) {
+        // The banner replaces the lights. Keep both lines above the flying rewards.
+        pickup_effects(ui);
+        level_banner(ui,30);
+        ui_plank(ui,(Rectangle){356,62,568,36});
+        label(ui,"Snow Wars",640,79,520,30,UI_CREAM);
+    } else {
+        ui_plank(ui,(Rectangle){356,16,568,82});
+        if (ui->draw) ui_image(ui,ui->art->ui[UI_SNOW_LIGHTS],(Rectangle){372,-2,536,60},WHITE,false);
+        label(ui,"Snow Wars",640,62,520,42,UI_CREAM);
+    }
+    if (season_running(d))
+        ui_bar_button(ui,UI_BLUE,(Rectangle){97,54,220,48},"Holidays",(Action){ACT_SEASON,0},true);
 }
