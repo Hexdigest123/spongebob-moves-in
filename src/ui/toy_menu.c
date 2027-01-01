@@ -20,13 +20,14 @@ static const char *guest(int unit)
     return "Mr. Krabs";
 }
 
+typedef struct { ToyButton button; Vector2 anchor; } PanelHit;
 typedef struct {
     Ui ui;
     const ToyQuests *q;
     const ToyWorld *w;
     ToyAccess order;
     ToyPendingOrders pending;
-    ToyButton hit;
+    PanelHit hit;
 } PanelView;
 
 static int count_bits(unsigned mask)
@@ -79,7 +80,8 @@ static void label(const Ui *ui, const char *s, float x, float y, float width, fl
 
 static void bar(PanelView *p, UiImage image, Rectangle r, const char *text, ToyButton b, bool enabled)
 {
-    if (ui_bar_button(&p->ui,image,r,text,(Action){ACT_BLOCK,0},enabled) && enabled) p->hit = b;
+    if (ui_bar_button(&p->ui,image,r,text,(Action){ACT_BLOCK,0},enabled) && enabled)
+        p->hit = (PanelHit){b,{r.x,r.y}};
 }
 
 static void header(PanelView *p)
@@ -522,8 +524,8 @@ static void shortcut(PanelView *p, const ToyMenu *m, ToyButton b)
     bar(p,UI_GREEN,(Rectangle){deliver ? 102 : 942,536,236,60},text,b,!ticks && afford);
 }
 
-ToyButton toy_menu_panel(const ToyMenu *m, const ToyQuests *q, const ToyWorld *w,
-                         const Game *g, const Art *art, bool draw)
+static PanelHit panel(const ToyMenu *m, const ToyQuests *q, const ToyWorld *w,
+                      const Game *g, const Art *art, bool draw)
 {
     PanelView p = {.ui={.art=art,.game=g,.draw=draw,.live=!w->covered},.q=q,.w=w};
     Ui *ui = &p.ui;
@@ -547,8 +549,9 @@ ToyButton toy_menu_panel(const ToyMenu *m, const ToyQuests *q, const ToyWorld *w
         label(ui,TextFormat("%d available",coins(w)),244,79,190,25,UI_CREAM);
         label(ui,TextFormat("Town %d×   Orders 1×",g->fast ? 20 : 1),1034,79,208,24,UI_CREAM);
     }
-    if (ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1192,68},76,NULL,(Action){ACT_BLOCK,0},true))
-        p.hit = (ToyButton){TM_CLOSE,0,0};
+    Vector2 close = {1192,68};
+    if (ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,close,76,NULL,(Action){ACT_BLOCK,0},true))
+        p.hit = (PanelHit){{TM_CLOSE,0,0},close};
     header(&p);
     if (m->page == TM_FINISH) finish(&p);
     else if (m->page == TM_BOOK) book(&p);
@@ -569,6 +572,12 @@ ToyButton toy_menu_panel(const ToyMenu *m, const ToyQuests *q, const ToyWorld *w
         TextFormat("Finish orders (%d)",count),(ToyButton){TM_FINISH,0,0},true);
     bar(&p,UI_BLUE,(Rectangle){960,611,232,56},"To town",(ToyButton){TM_CLOSE,0,0},true);
     return p.hit;
+}
+
+ToyButton toy_menu_panel(const ToyMenu *m, const ToyQuests *q, const ToyWorld *w,
+                         const Game *g, const Art *art, bool draw)
+{
+    return panel(m,q,w,g,art,draw).button;
 }
 
 static void release(ToyMenu *m, Game *g)
@@ -664,9 +673,11 @@ ToyReply toy_menu_update(ToyMenu *m, ToyQuests *q, const ToyWorld *w,
         if (!w->covered && m->open) *m = (ToyMenu){0};
         return (ToyReply){0};
     }
-    ToyButton hit = toy_menu_panel(m,q,w,g,art,false);
+    PanelHit target = panel(m,q,w,g,art,false);
+    ToyButton hit = target.button;
     if (input.press) {
         m->held = hit;
+        m->anchor = target.anchor;
         m->ticket = hit.control ? toy_press(q,w) : (ToyPress){0};
         m->revision = q->revision;
         m->coins = w->day->kitchen.coins;
@@ -679,7 +690,8 @@ ToyReply toy_menu_update(ToyMenu *m, ToyQuests *q, const ToyWorld *w,
     ToyPress ticket = m->ticket;
     // Drop a withdrawn control immediately, even if it returns before release.
     // Local navigation (e.g. Listen) can be available without a cooking ticket.
-    bool changed = b.control != hit.control || b.did != hit.did || b.unit != hit.unit;
+    bool changed = b.control != hit.control || b.did != hit.did || b.unit != hit.unit ||
+                   m->anchor.x != target.anchor.x || m->anchor.y != target.anchor.y;
     bool stale = ticket.revision && (ticket.readiness != q->readiness || ticket.serial != q->kitchen.serial);
     if (b.control >= TM_PREPARE && (m->coins != w->day->kitchen.coins || m->reserved != w->coins_held ||
         m->xp != w->day->kitchen.xp || m->jelly != w->day->jelly)) stale = true;

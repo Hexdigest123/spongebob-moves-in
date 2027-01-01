@@ -19,6 +19,7 @@ typedef struct {
     char receipt[144];
     int refund; // Refused cancellation; check readiness again before giving advice.
     ToyButton held;
+    Vector2 anchor; // Widget position in panel coordinates, independent of pointer movement
     ToyPress ticket;
     uint64_t revision;
     int coins, reserved, xp, jelly; // Wallet and holds at the start of the press

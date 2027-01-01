@@ -1927,6 +1927,8 @@ remain blocked; the kitchen keeps the batch or unpaid portion.
 
 Start with a zeroed `ToyMenu` per town. Use `toy_menu_panel` to draw or hit-test,
 `toy_menu_update` for pointer edges and Escape. Keep the active menu modal.
+Release on the original widget. The HEX-791 replay checks direct jumps
+between Listen, X and To town and between the three café Restore buttons.
 Call `toy_menu_interrupt` on focus, viewport, reservation or target changes.
 The host steps `toy_quest_step` once with unscaled ticks, keeping `free_map`
 false during the panel. `TM_FIND` returns an ordinary food DID. `TM_PLANT`

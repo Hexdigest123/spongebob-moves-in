@@ -319,6 +319,22 @@ static void restore(const Fork *f)
     probe = f->parent_probe;
 }
 
+// Jump directly between aliases without a frame in the gap. A small motion
+// within each original control must still deliver its unchanged action.
+static void aliases(ToyControl control, int did, const int at[3][2])
+{
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) {
+        Fork f = branch();
+        edge(at[i][0],at[i][1],true,false);
+        CHECK(menu.held.control == control && menu.held.did == did && !menu.held.unit);
+        ToyButton result = edge(at[j][0]+(i == j ? 12 : 0),at[j][1],false,true).button;
+        CHECK(!game.pressed && !menu.held.control && SAME(*day,f.day) && SAME(*k,f.quests.kitchen));
+        if (i == j) CHECK(!menu.open && result.control == control && result.did == did && !result.unit);
+        else CHECK(menu.open && !result.control && SAME(q,f.quests));
+        restore(&f);
+    }
+}
+
 static void blocked(void)
 {
     probe = true;
@@ -439,6 +455,7 @@ static void lessons(void)
     CHECK(!edge(1090,494,false,true).button.control && !toy_stock(k,TOY_CINNAMON));
     probe = false;
     use(2,TM_COLLECT,TOY_CINNAMON);
+    aliases(TM_CLOSE,0,(const int[][2]){{640,162},{1192,68},{1076,638}});
     exchange(2072);
     enter();
     cookie(true,TOY_FRAN);
@@ -515,6 +532,11 @@ static void debt(void)
     if (shot("finish-entry")) CHECK(says("Finish orders") == 1);
     click(640,654,TM_FINISH,0);
     CHECK(menu.open && k->batch[TOY_CAFE].ticks == 900);
+    Fork stored = branch();
+    edge(210,638,true,false);
+    CHECK(edge(210,638,false,true).button.control == TM_ORDER);
+    aliases(TM_RESTORE,TOY_CAFE_SITE,(const int[][2]){{1090,386},{1090,494},{292,492}});
+    restore(&stored);
     if (shot("retry")) {
         CHECK(says("Retry") == 1 && says("Restore") && says("Stored") && says("Ready!"));
         CHECK(says("Unclaimed:") == 1 && says(toy_recipe(owed.owed_recipe)->name) == 1);
