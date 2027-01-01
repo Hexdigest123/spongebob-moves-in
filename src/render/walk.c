@@ -1502,6 +1502,28 @@ static void cancel_retreat(Game *g)
     }
 }
 
+// An unrelated edit can make a commuter retry around the whole stage
+// while waiting to rejoin the street. Keep that last passing step and
+// its wait only if the musicians stay put and the street route matches.
+static bool resume_duel_pass(Game *g, int who)
+{
+    Walker *w = &g->walkers[who];
+    if (!g->duel.plan || w->phase != RETURN_HOME || w->elapsed || w->passing != 1 || !w->remaining ||
+        expanded(g) || who == PLANKTON || use_door_route(&g->day,who) ||
+        day_job(&g->day,who).phase != WORK_GOING) return false;
+
+    const Walker *host = &g->walkers[SQUIDWARD];
+    if (!host->spar_reserved || !duel_stays(g,host->spar_mark)) return false;
+    Walker before = *w;
+    commute(g,who);
+    if (w->remaining != before.remaining ||
+        memcmp(w->route,before.route,w->remaining*sizeof *w->route))
+        return false;
+    w->passing = before.passing;
+    w->rest = before.rest;
+    return true;
+}
+
 // A changed footprint invalidates future steps, not the position of every
 // pedestrian. Retain the current hop unless the new building covers it.
 void walk_layout_changed(Game *g, int changed_kind)
@@ -1566,6 +1588,7 @@ void walk_layout_changed(Game *g, int changed_kind)
                           .random=(g->walk_seed ^ (i+1)*0x9e3779b9u)|1u};
             continue;
         }
+        if (!moved_home && resume_duel_pass(g,i)) continue;
         interrupt(w,STROLL);
         if (w->elapsed) {
             Cell dest = w->route[0];

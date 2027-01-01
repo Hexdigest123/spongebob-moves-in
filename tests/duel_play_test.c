@@ -14,6 +14,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Exercise the road tool's press, hold and release without a window.
+static enum { UP, PRESS, HOLD, RELEASE } mouse;
+#define IsMouseButtonPressed(b)  ((b) == MOUSE_BUTTON_LEFT && mouse == PRESS)
+#define IsMouseButtonDown(b)     ((b) == MOUSE_BUTTON_LEFT && (mouse == PRESS || mouse == HOLD))
+#define IsMouseButtonReleased(b) ((b) == MOUSE_BUTTON_LEFT && mouse == RELEASE)
+#define IsKeyPressed(k) false
+#define IsKeyPressedRepeat(k) false
+#define IsKeyDown(k) false
+#define GetMouseWheelMove() 0
+#include "platform/input.c"
+
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
 } } while (0)
@@ -755,6 +766,21 @@ static void past_musician(int seed, bool fast, void (*step)(int))
     CHECK(detoured == (step != live || !fast)); // Only live 20x avoids the queue.
 }
 
+static void reload_town(const uint8_t *bytes, size_t size, bool fast, int seed)
+{
+    city_free(game.city);
+    game_init(&game);
+    CHECK(size && day_decode(day,bytes,size));
+    game.city = city_import(day,11);
+    CHECK(game.city && city_attach(game.city,day) && day_town(day,&game.town));
+    game.mode = STORY;
+    game.fast = fast;
+    game.walk_seed = seed*7919;
+    story_neighbors(&game);
+    story_camera(&game.camera);
+    city_wishes_init(game.city);
+}
+
 // In 2254 Patrick's other exits are blocked by Mr. Krabs, away from
 // the stage. Keep the two remaining steps through this ordinary queue.
 static void ordinary_queue(bool fast)
@@ -768,6 +794,16 @@ static void ordinary_queue(bool fast)
     Cell route[] = {w->route[0],w->route[1]};
     live(SIM_HZ);
     CHECK(w->remaining == 2 && !w->elapsed && !memcmp(route,w->route,sizeof route));
+    live(1157-1056-SIM_HZ);
+    uint8_t bytes[DAY_SAVE_BYTES];
+    size_t size = day_encode(day,bytes);
+    for (int reload = 0; reload < 2; ++reload) {
+        if (reload) reload_town(bytes,size,fast,777);
+        CHECK(day->work[SPONGEBOB].phase == WORK_GOING && day->work[SPONGEBOB].ticks == 899);
+        live(1);
+        CHECK(day->work[SPONGEBOB].phase == WORK_IDLE && !day->cooldown[SPONGEBOB]);
+        CHECK(!day_work_claim(day,SPONGEBOB,NULL) && day_valid(day));
+    }
 }
 
 // Seed 2230: leave two rewards unclaimed so Dave strolls past the show.
@@ -790,19 +826,25 @@ static size_t pending_rewards(uint8_t *bytes)
     return day_encode(day,bytes);
 }
 
+static void finish_jobs(void)
+{
+    bool danced = false, lifted = false;
+    for (int t = 0; !danced || !lifted || game.duel.plan; ++t) {
+        CHECK(t < 3000);
+        live(1);
+        CHECK(day->work[SPONGEBOB].phase != WORK_IDLE);
+        CHECK(day->work[PATRICK].phase != WORK_IDLE);
+        if (day->work[SPONGEBOB].phase == WORK_INSIDE && game.walkers[SPONGEBOB].at_work) danced = true;
+        if (day->work[PATRICK].phase == WORK_OUTSIDE && game.walkers[PATRICK].lifting) lifted = true;
+    }
+    CHECK(day->duel.phase == WORK_READY && day_valid(day));
+    CHECK(day->work[DAVE].phase == WORK_READY);
+}
+
+// At 527 the long detour cost SpongeBob his job. At 528 Patrick lost his.
 static void overlapping_jobs(const uint8_t *bytes, size_t size, bool fast, int delay)
 {
-    city_free(game.city);
-    game_init(&game);
-    CHECK(size && day_decode(day,bytes,size));
-    game.city = city_import(day,11);
-    CHECK(game.city && city_attach(game.city,day) && day_town(day,&game.town));
-    game.mode = STORY;
-    game.fast = fast;
-    game.walk_seed = 2230*7919;
-    story_neighbors(&game);
-    story_camera(&game.camera);
-    city_wishes_init(game.city);
+    reload_town(bytes,size,fast,2230);
     live(1400);
     send();
     for (int t = 0; t < 40*SIM_HZ && day->duel.phase == WORK_GOING; ++t) live(1);
@@ -816,18 +858,101 @@ static void overlapping_jobs(const uint8_t *bytes, size_t size, bool fast, int d
     press(ACT_WORK_START);
     CHECK(day->work[PATRICK].phase == WORK_GOING);
 
-    // At 527 the long detour cost SpongeBob his job. At 528 Patrick lost his.
-    bool danced = false, lifted = false;
-    for (int t = 0; !danced || !lifted || game.duel.plan; ++t) {
-        CHECK(t < 3000);
+    finish_jobs();
+    CHECK(day->work[KRABS].phase == WORK_READY);
+}
+
+// Selecting a walker pauses him until his panel opens. These eight ticks
+// put Dave in the crossing just as SpongeBob is about to rejoin the street.
+static void select_job(int who)
+{
+    act(ACT_RESIDENT,who);
+    CHECK(game.activity_open && game.focus_who == who);
+    live(8);
+    story_deselect(&game);
+    act(who == SQUILLIAM ? ACT_DUEL_PANEL : ACT_WORK_PANEL,who);
+    live(10);
+    press(who == SQUILLIAM ? ACT_DUEL_START : ACT_WORK_START);
+    CHECK(game.panel == NO_PANEL && day_working(day,who));
+}
+
+typedef enum { PAVE, ERASE, ERASE_SAND, TURN_HAMMOCK, MOVE_TOWER } Edit;
+
+// Erasing the second tile changes the route even though its first step
+// is still (15,19). Paving in the distance leaves all six.
+static void road_stroke(Edit edit)
+{
+    bool pave = edit == PAVE;
+    Cell c = edit == ERASE ? (Cell){14,19} : (Cell){4,26};
+    live(483-460);
+    act(ACT_ROADS,0);
+    if (!pave) act(ACT_ERASER,0);
+    live(497-483);
+    game.camera.center = project(c.x,c.y);
+    game.pointer = cell_screen(game.camera,c.x,c.y);
+    for (int t = 497; t < 500; ++t) {
+        mouse = t == 497 ? PRESS : HOLD;
+        editor_update(&game,&art,1.f/SIM_HZ);
+        CHECK(game.painting == (edit != ERASE_SAND) && game.town.paths[c.y][c.x] == pave);
         live(1);
-        CHECK(day->work[SPONGEBOB].phase != WORK_IDLE);
-        CHECK(day->work[PATRICK].phase != WORK_IDLE);
-        if (day->work[SPONGEBOB].phase == WORK_INSIDE && game.walkers[SPONGEBOB].at_work) danced = true;
-        if (day->work[PATRICK].phase == WORK_OUTSIDE && game.walkers[PATRICK].lifting) lifted = true;
     }
-    CHECK(day->duel.phase == WORK_READY && day_valid(day));
-    CHECK(day->work[KRABS].phase == WORK_READY && day->work[DAVE].phase == WORK_READY);
+    const Walker *w = &game.walkers[SPONGEBOB];
+    CHECK(!w->elapsed && w->passing == 1 && w->remaining == 6 && w->rest == 5);
+    CHECK(day->work[SPONGEBOB].ticks == 184);
+    mouse = RELEASE;
+    editor_update(&game,&art,1.f/SIM_HZ);
+    mouse = UP;
+    CHECK(!game.painting && !game.pressed && city_paved(game.city,c) == pave);
+    CHECK(day->work[SPONGEBOB].ticks == 184);
+}
+
+static void edited_pass(const uint8_t *bytes, size_t size, bool fast, bool collect, Edit edit)
+{
+    reload_town(bytes,size,fast,2230);
+    live(1400-18);
+    select_job(SQUILLIAM);
+    live(155+180-18);
+    select_job(SPONGEBOB);
+    CHECK(game.duel.tick == 180);
+    live(315);
+    if (collect) act(ACT_WORK_CLAIM,KRABS);
+    live(460-315-18);
+    select_job(PATRICK);
+    const Walker *w = &game.walkers[SPONGEBOB];
+    if (edit == MOVE_TOWER) {
+        live(500-460);
+        Cell mark = host->spar_mark;
+        int tower = day_lot_index(day,SQUILLIAM_LOT);
+        CHECK(w->passing == 1 && !w->elapsed && host->spar_reserved);
+        CHECK(day_move_facing(day,&game.town,tower,(Cell){26,28},2) && story_layout_changed(&game,TOWER_HOME));
+        CHECK(host->spar_reserved && (host->spar_mark.x != mark.x || host->spar_mark.y != mark.y));
+        CHECK(!w->passing && !w->rest && day->work[SPONGEBOB].ticks == 184);
+    } else if (edit == TURN_HAMMOCK) {
+        live(503-460);
+        int index = day_lot_index(day,HAMMOCK_LOT);
+        CHECK(index >= 0 && !game.town.flipped[index]);
+        game.hovered = index;
+        act(ACT_FLIP,0);
+        CHECK(game.tool == PLACE && game.pinned);
+        live(10);
+        act(ACT_CONFIRM,0);
+        CHECK(game.tool == BROWSE && game.town.flipped[index] == 1);
+    } else {
+        road_stroke(edit);
+    }
+    live(1);
+    if (edit == ERASE) CHECK(!w->passing && w->remaining != 6);
+    else if (edit != MOVE_TOWER) {
+        CHECK(!w->elapsed && w->cell.x == 15 && w->cell.y == 18);
+        CHECK(w->passing == 1 && w->remaining == 6 && w->route[5].x == 15 && w->route[5].y == 19);
+        if (edit != TURN_HAMMOCK) CHECK(w->rest == 4 && day->work[SPONGEBOB].ticks == 185);
+    }
+    if (game.tool == ROADS) {
+        live(14);
+        act(ACT_ROADS,0);
+    }
+    finish_jobs();
+    CHECK(day->work[KRABS].phase == (collect ? WORK_IDLE : WORK_READY));
 }
 
 // With two passing steps left Mr. Krabs still needs the detour.
@@ -930,8 +1055,13 @@ int main(void)
     uint8_t bytes[DAY_SAVE_BYTES];
     size_t size = pending_rewards(bytes);
     for (int fast = 0; fast < 2; ++fast) {
-        overlapping_jobs(bytes,size,fast,527);
-        overlapping_jobs(bytes,size,fast,528);
+        for (int delay = 527; delay <= 531; ++delay) overlapping_jobs(bytes,size,fast,delay);
+        edited_pass(bytes,size,fast,false,PAVE);
+        edited_pass(bytes,size,fast,true,PAVE);
+        edited_pass(bytes,size,fast,false,ERASE_SAND);
+        edited_pass(bytes,size,fast,false,ERASE);
+        edited_pass(bytes,size,fast,true,TURN_HAMMOCK);
+        edited_pass(bytes,size,fast,false,MOVE_TOWER);
         past_stage(fast);
         past_queue(fast,true);
         past_queue(fast,false);
