@@ -204,6 +204,11 @@ if(BUILD_TESTING)
         # after a cross-build on Linux.
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
+    # HEX-791: the cooking menu and its street entry point stay in the trial.
+    add_executable(toy_menu_test tests/toy_menu_test.c src/ui/toy_menu.c)
+    target_link_libraries(toy_menu_test PRIVATE town_play)
+    add_test(NAME toy_menu COMMAND "./toy_menu_test${CMAKE_EXECUTABLE_SUFFIX}")
+    set_tests_properties(toy_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)

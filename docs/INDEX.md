@@ -1725,7 +1725,7 @@ individually if integrated. No part or tag has been allocated.
 Run `ctest -R '^toy_(quests|kitchen)$'` in the build. For an action ledger,
 run `./toy_quests_test --trace` or `./toy_quests_test --interruptions`.
 The TSV goes to stdout and the summaries to stderr. Tests start with a
-valid disposable town and an empty holiday pantry. Only the test calls the
+valid disposable town and an empty holiday pantry. Only the trials call the
 controller. There is no calendar registration, scene in the live game,
 map kind, art import or save change.
 
@@ -1869,12 +1869,9 @@ also proves first service at level 8. The kitchen counts include 177/202
 starts (including planting), 177/202 collections, 42/47 deliveries and two
 handoffs. Add nine other placements, four building completions, three taps
 and 131 page acknowledgements. With handoffs automatic, that is 543/598
-player confirmations before menu navigation or journal entry. Measure
-actual clicks in the panel later. The collection alone after 2090 takes
-296/351 kitchen actions. Show progress out of eleven, the pending order,
-missing ingredients and pickup times. Keep the next order and station
-shortcuts in reach, especially the Seed Shop and café. Keep retry and
-stored-site recovery visible.
+player confirmations before menu navigation or journal entry. The collection
+alone after 2090 takes 296/351 kitchen actions. See the menu trial below for
+the corresponding pointer counts.
 
 **Optional-state estimate only.** The controller adds 26 field bytes:
 opening and goal 8, two rows 4, three site masks and build ticks 8,
@@ -1885,6 +1882,50 @@ rent clocks, an 8-byte clock checkpoint, one version byte and one 8-byte
 part header, budget **276 bytes**. This leaves 573 of the projected 849.
 Recheck the shared capacity and map IDs before integration. No native
 struct dump, new part or bytes in an untouched town.
+
+### Holiday kitchen menu · isolated trial (HEX-791)
+
+`src/ui/toy_menu.{h,c}`, `tests/toy_menu_test.c`, `CMakeLists.txt`. Built only
+into `toy_menu_test`. Run `ctest -R '^toy_menu$'` in the build. With a display,
+`./toy_menu_test --pictures FOLDER` writes examples to an existing directory
+using hidden Town windows. `./toy_menu_test --trace` writes a TSV of menu
+clicks to stdout. No audio, saves, new media or live Story entry point.
+
+The trial button opens **Holiday kitchen** after admission and the café
+lesson. The top strip follows the current order on every page. **Current
+order** shows the dish and its inputs. Start and collect each separately;
+only a running batch can be canceled. The kitchen uses the real holiday
+clock at either town speed. **Recipe book** separates learning all eleven
+from cooking them. **Finish orders** includes stored stations and shows
+the same single Retry for an unpaid delivery. Restore requests the original
+café (9044). The five visitors are Fran and Elf 1–4 (3046/3047/3048/3050).
+The trial uses the first eligible recipient unless the player selects an
+irritable visitor. A pending delivery always keeps its original recipient.
+
+Start with a zeroed `ToyMenu` per town. Use `toy_menu_panel` to draw or hit-test,
+`toy_menu_update` for pointer edges and Escape. Keep the active menu modal.
+Call `toy_menu_interrupt` on focus, viewport, reservation or target changes.
+The host steps `toy_quest_step` once with unscaled ticks, keeping `free_map`
+false during the panel. `TM_FIND` returns an ordinary food DID. `TM_PLANT`
+and `TM_RESTORE` leave the menu for placement. Validate a legal site and
+capture a fresh `ToyPress` for that confirmation. Returning to the trial
+button resumes unfinished orders after restoration. The test supplies
+placement, exchange and mood callbacks separately from cooking input.
+
+The 640×360, 960×540 and 1280×720 replays use integer screen positions at
+1× and 20×. For each run, count `probe=0`, `goal=2092`, `line=0` after the
+introductory exchange: one entry plus 296/351 actions gives **297/352
+presses** for seeds 165/192. Each repeat stays open through service. The
+first Brittle serving and one overlapping peanut start belong to 2090.
+Goal 2092 takes 108/128 simulated minutes. Seed 74 also serves the first
+Brittle while still level 8 and learns all eleven in 26 servings.
+
+Through the first berry pickup the menu counts are **422/477** for 165/192.
+These include navigation and placement requests. Exclude map confirmations,
+dialogue, scripted handoffs, interrupted presses and optional checks. The
+quiet gap before each conversation can run only on the free map: keeping
+the menu open through production adds 50 seconds to the controller timings
+above. The trial stops before the chase.
 
 ### Infinity City · Story land and engineering checks
 
