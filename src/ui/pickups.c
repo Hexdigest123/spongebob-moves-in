@@ -43,8 +43,7 @@ typedef struct {
 
 // Toast, tray, Build, discovery, activity menu and the worker overflow strip.
 // Each stationary meal also needs one slot, including on the compact grid.
-static const int posts[] = {KEVIN,REG};
-enum { MAX_RESERVED = 6+sizeof posts/sizeof *posts+POST_ROOFS+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
+enum { MAX_RESERVED = 6+POST_COUNT+POST_ROOFS+FIND_COUNT+BRANCH_LIMIT*STATION_COUNT };
 typedef struct {
     Rectangle area;
     Marker markers[PICKUP_CAPACITY];
@@ -789,14 +788,15 @@ static void gather_markers(Layout *layout, const Ui *ui)
         Rectangle b = g->activity_box; // Include the popup's three-pixel hit margin.
         layout->reserved[layout->occupied++] = (Rectangle){b.x-3,b.y-3,b.width+6,b.height+6};
     }
-    layout->occupied += post_roofs(g,layout->reserved+layout->occupied);
+    PostLayout local;
+    const PostLayout *posts = post_positions(ui,&local);
+    for (int i = 0; i < posts->count; ++i) layout->reserved[layout->occupied++] = posts->roofs[i];
     // Reserve both posts for the shift, including while full: feeding
     // either worker must not move a coin between taps. Passing pedestrians
     // still yield to pickups until the player drags a meal.
-    for (size_t i = 0; i < sizeof posts/sizeof *posts; ++i) {
-        int who = posts[i];
+    for (int who = KEVIN; who <= REG; ++who) {
         if (!at_post(g,who) || !resident_available(g,who)) continue;
-        Rectangle b = meal_clearance(meal_cloud_box(g,who));
+        Rectangle b = meal_clearance(posts->orders[who-KEVIN]);
         // Placement tests a circle (at most r=38). Also clear the corners
         // of the square returned to the activity HUD (half-width r+1).
         layout->reserved[layout->occupied++] = (Rectangle){b.x-13,b.y-13,b.width+26,b.height+26};
@@ -856,8 +856,14 @@ static void gather_markers(Layout *layout, const Ui *ui)
             // The tower and Reg's board often reach the HUD. Step aside as at the Flower Shop.
             if (o.kind == TOWER_HOME || o.kind == SALTY_SPITOON)
                 target = slot_target(layout,roof,catalog[o.kind].width*z,1,0);
-            if (!day_rent_left(&g->day,day_tenant(lot)))
+            int who = day_tenant(lot);
+            if (!day_rent_left(&g->day,who))
                 add_marker(layout,roof,target,ACT_RENT,lot,-1);
+            else if (at_post(g,who)) {
+                // Keep the worker's timer and nearby coins still on the
+                // rent tick. Only a due rent draws or accepts a click.
+                add_marker(layout,roof,target,ACT_NONE,lot,-1);
+            }
             continue;
         }
         // Reserve position zero for home rent.
@@ -1036,13 +1042,21 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
     if (ui->draw)
         for (int i = 0; i < layout.count; ++i) {
             Marker m = layout.markers[i];
-            trail(ui,m.source,m.center,m.radius,tint);
+            if (m.action.type != ACT_NONE) trail(ui,m.source,m.center,m.radius,tint);
         }
     float time = (float)fmod(seconds(ui->game), 120*PI);
+    int visible = 0;
+    ui->pending_count = 0;
     for (int i = 0; i < layout.count; ++i) {
         Marker m = layout.markers[i];
         float r = m.radius;
-        if (bounds) bounds[i] = square(m.center,r+7);
+        if (m.action.type == ACT_NONE) {
+            ui->pending_rent[ui->pending_count++] = square(m.center,r+7);
+            continue;
+        }
+        if (bounds) bounds[visible] = square(m.center,r+7);
+        ++visible;
+        if (!ui->live && !ui->draw) continue;
         bool hot = ui_hover_circle(ui,m.center,r+5);
         if (hot) ui->act = m.action;
         if (!ui->draw) continue;
@@ -1104,7 +1118,7 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
             ui_text(ui,ui->art->title,"!",shine,compact ? badge*1.9f : 21,UI_HONEY);
         } else sparkle(shine,hot ? badge : fminf(badge,3+6*powf(fmaxf(0,cosf(phase)),6)),tint);
     }
-    return layout.count;
+    return visible;
 }
 
 static void begin(Game *g, Vector2 origin, int food, Payout paid)

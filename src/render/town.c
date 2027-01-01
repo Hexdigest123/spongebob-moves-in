@@ -1798,7 +1798,7 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
     return false;
 }
 
-static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t lot, bool *fish)
+static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t lot, bool *fish, bool *rent)
 {
     // Include the sign overhang at minimum zoom and the bubble above the roof.
     Rectangle area = {point.x-68,point.y-68,136,140};
@@ -1807,7 +1807,9 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
     HomeSprite hit = {0};
     for (size_t i = near.count; i > 0; --i) {
         HomeSprite s = near.items[i-1];
-        if (rent_hit(g,near,s,point) || (s.foreground && home_sprite_hit(g,art,s,point))) {
+        bool coin = rent_hit(g,near,s,point);
+        if (coin || (s.foreground && home_sprite_hit(g,art,s,point))) {
+            if (rent) *rent = coin;
             hit = s;
             break;
         }
@@ -1819,20 +1821,26 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
     return home_sprite_id(hit);
 }
 
-CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
+CityId pick_house_target(const Game *g, const Art *art, Vector2 point, bool *fish, bool *rent)
 {
     if (fish) *fish = false;
+    if (rent) *rent = false;
     if (!has_city_sprites(g) || !isfinite(point.x) || !isfinite(point.y) ||
         (point.x == -1 && point.y == -1)) return 0;
     int64_t depth;
     pick_lot(g,art,point,&depth);
-    return pick_address(g,art,point,depth,fish);
+    return pick_address(g,art,point,depth,fish,rent);
+}
+
+CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
+{
+    return pick_house_target(g,art,point,fish,NULL);
 }
 
 int pick_object(const Game *g, const Art *art, Vector2 point)
 {
     int64_t depth;
     int i = pick_lot(g,art,point,&depth);
-    if (i >= 0 && has_city_sprites(g) && pick_address(g,art,point,depth,NULL)) return -1;
+    if (i >= 0 && has_city_sprites(g) && pick_address(g,art,point,depth,NULL,NULL)) return -1;
     return i;
 }

@@ -324,7 +324,7 @@ static void scrolling(void)
     float scale = zoom_scale(game.camera.zoom);
     game.camera.center.x += (cloud.x+cloud.width/2-game.pointer.x)/scale;
     game.camera.center.y += (cloud.y+cloud.height/2-game.pointer.y)/scale;
-    Ui map = {&game,&art,false,true,{0}};
+    Ui map = {.game=&game,.art=&art,.live=true};
     wish_markers(&map);
     CHECK(map.act.type == ACT_RESIDENT && map.act.value == KRABS);
     editor_action(&game,tray(JELLY_PATTY));

@@ -32,7 +32,7 @@ static void check_placement(void)
     act(ACT_GUIDE,0);
     CHECK(game.panel == TASK_PANEL && game.tool == BROWSE && game.town.count == DAY_OPENING);
     game.pointer = (Vector2){980,289};
-    Ui ui = {&game,&art,false,true,{0}};
+    Ui ui = {.game=&game,.art=&art,.live=true};
     task_panel(&ui);
     editor_action(&game,ui.act);
     CHECK(game.tool == PLACE && !game.pinned && game.preview.kind == PINEAPPLE);
@@ -85,7 +85,7 @@ static void check_parcels(void)
     int coins = d->kitchen.coins, xp = d->kitchen.xp;
     act(ACT_LAND,0);
     game.pointer = (Vector2){548,325};
-    Ui ui = {&game,&art,false,true,{0}};
+    Ui ui = {.game=&game,.art=&art,.live=true};
     land_panel(&ui);
     editor_action(&game,ui.act);
     CHECK(game.panel == LAND_PANEL && game.parcel == 1 && day_expansions(d) == 0);
@@ -121,7 +121,7 @@ static void check_bubbles(void)
     game.camera.zoom = ZOOM_MIN;
     // At low zoom all nine targets must be individually hittable, including
     // all three oven jobs. Scan in design units without assuming a layout.
-    Ui ui = {&game,&art,false,true,{0}};
+    Ui ui = {.game=&game,.art=&art,.live=true};
     Vector2 targets[START_JOBS+1] = {0};
     for (int y = 124; y < 570; y += 20) {
         for (int x = 10; x < VIEW_W; x += 20) {
@@ -162,7 +162,7 @@ static void check_stations(void)
     story_click(&game,game.find_index);
     CHECK(game.panel == PRODUCTION_PANEL && game.station == GRILL);
     // Clicks on the former tab row must not switch buildings.
-    Ui ui = {&game,&art,false,true,{ACT_BLOCK,0}};
+    Ui ui = {.game=&game,.art=&art,.live=true,.act={ACT_BLOCK,0}};
     game.pointer = (Vector2){196,119};
     production_panel(&ui);
     CHECK(ui.act.type == ACT_BLOCK);
@@ -205,7 +205,7 @@ static void check_serving(void)
     act(ACT_MEAL,meal);
     story_drop(&game,-1);
     CHECK(game.drag_food < 0 && !memcmp(d,&before,sizeof before));
-    Ui ui = {&game,&art,false,true,{0}};
+    Ui ui = {.game=&game,.art=&art,.live=true};
     if (meal_center(&game,meal).x < 0) tray_reveal(&game,meal);
     game.pointer = meal_center(&game,meal);
     meal_tray(&ui);

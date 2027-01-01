@@ -95,6 +95,10 @@ static void locator(Ui *ui)
 PickupHud story_hud(Ui *ui)
 {
     const Game *g = ui->game;
+    PostLayout posts;
+    post_layout(g,&posts);
+    ui->posts = &posts;
+    ui->pending_count = 0;
     Rectangle view = view_bounds();
     locator(ui);
     wish_markers(ui);
@@ -119,6 +123,8 @@ PickupHud story_hud(Ui *ui)
     ui_icon_button(ui,UI_INVENTORY,GLYPH_NONE,(Vector2){1044-view.x,635-view.y},102,"Pantry",(Action){ACT_PANTRY,0},true);
     ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1180-view.x,624-view.y},126,"Build",(Action){ACT_BUILD,0},true);
     activity_hud_avoiding(ui,pickups,count);
+    ui->posts = NULL;
+    ui->pending_count = 0;
     return hud;
 }
 

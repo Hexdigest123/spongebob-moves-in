@@ -777,7 +777,7 @@ static void discovery(Ui *ui, bool compact)
 
 Action menus(const Game *game, const Art *art, bool draw)
 {
-    Ui ui = {game, art, draw, game->panel == NO_PANEL, ACT(ACT_NONE, 0)};
+    Ui ui = {.game=game,.art=art,.draw=draw,.live=game->panel == NO_PANEL,.act=ACT(ACT_NONE,0)};
 
     if (game->panel == TITLE_PANEL || game->panel == NAME_PANEL || game->panel == DELETE_PANEL ||
         (game->panel == SOUND_PANEL && game->sound_return == TITLE_PANEL)) {

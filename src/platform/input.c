@@ -451,6 +451,7 @@ void editor_update(Game *game, const Art *art, float dt)
     bool click = released && !game->panning && game->over_world;
     if (game->mode == STORY && game->panel == NO_PANEL && !game->panning &&
         (game->tool == BROWSE || game->tool == RELOCATE) && has_city_sprites(game)) {
+        bool rent = false;
         if (hit.type == ACT_CIVILIAN) {
             const CityHome *home = city_home(game->city,(size_t)hit.value);
             if (home) {
@@ -458,25 +459,17 @@ void editor_update(Game *game, const Art *art, float dt)
                 game->fish_hover = true;
             }
         } else if (hit.type == ACT_NONE && game->over_world) {
-            game->house_hover = pick_house(game,art,game->pointer,&game->fish_hover);
+            game->house_hover = pick_house_target(game,art,game->pointer,&game->fish_hover,&rent);
             if (game->tool == RELOCATE) {
                 CityId tile = city_sprite_at(game->city,game->hover_cell);
                 if (tile) game->house_hover = tile;
             }
         }
         if (button == MOUSE_BUTTON_LEFT && IsMouseButtonPressed(button)) {
+            // Capture the exact coin that won the pick. Rebuilding the entire
+            // street here would repeat the roof and HUD placement on press.
             game->house_press = game->house_hover;
-            if (game->house_press && !game->fish_hover && game->tool == BROWSE) {
-                HomeView view = scene_homes(game,art);
-                for (size_t i = 0; i < view.count; ++i) {
-                    HomeSprite s = view.items[i];
-                    if (s.home && s.home->id == game->house_press && rent_hit(game,view,s,game->pointer)) {
-                        game->rent_press = true;
-                        break;
-                    }
-                }
-                free_home_view(view);
-            }
+            game->rent_press = rent;
         }
         if (game->house_press || (game->house_hover && !game->pressed)) {
             if (click && button == MOUSE_BUTTON_LEFT) {

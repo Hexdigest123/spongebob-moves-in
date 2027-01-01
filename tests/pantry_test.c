@@ -3803,6 +3803,33 @@ static void sand_pickups(void)
     memset(&art,0,sizeof art);
 }
 
+// At maximum harvest the street and HUD must share the packed grid.
+// Making both rents due changes the actions, not the packing problem.
+static void harvest_at_posts(int targets)
+{
+    static Game saved;
+    saved = game;
+    for (int who = KEVIN; who <= REG; ++who) {
+        game.day.visits[who] = 0; // Back from the rent visit.
+        CHECK(day_work_start(&game.day,who) && day_work_enter(&game.day,who));
+        game.day.household_rent[who-FRANK] = 1;
+    }
+    story_neighbors(&game);
+    CHECK(day_valid(&game.day));
+    Ui ui = {.game=&game,.art=&art,.live=true};
+    Rectangle before[POST_CONTROLS], after[POST_CONTROLS];
+    CHECK(pickup_targets(&ui,NULL) == targets-2 && ui.pending_count == 2);
+    placement_checks = 0;
+    int n = post_controls(&game,&art,before);
+    CHECK(n > targets && n <= POST_CONTROLS);
+    for (int who = KEVIN; who <= REG; ++who) game.day.household_rent[who-FRANK] = 0;
+    CHECK(pickup_targets(&ui,after) == targets && !ui.pending_count);
+    CHECK(post_controls(&game,&art,after) == n);
+    CHECK(!memcmp(before+targets,after+targets,(n-targets)*sizeof *after));
+    CHECK(!placement_checks);
+    game = saved;
+}
+
 static void seven_pickups(SevenTown size)
 {
     game_init(&game);
@@ -3816,6 +3843,7 @@ static void seven_pickups(SevenTown size)
     if (size.locations >= 8) story_neighbors(&game);
     seven_limits(game.city,size);
     city_houses_away(game.city,86400*SIM_HZ,false);
+    if (size.homes) harvest_at_posts(size.targets);
     Ui ui = {.game=&game,.art=&art,.live=true};
     Rectangle boxes[PICKUP_CAPACITY];
     Action hits[PICKUP_CAPACITY];

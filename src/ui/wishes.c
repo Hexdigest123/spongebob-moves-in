@@ -290,7 +290,7 @@ int post_roofs(const Game *g, Rectangle roofs[POST_ROOFS])
             int64_t x = (int64_t)stand.x+2*i-4, y = (int64_t)stand.y+2*j-4;
             if (x < INT_MIN || x > INT_MAX || y < INT_MIN || y > INT_MAX) continue;
             CityId id = city_at(g->city,(Cell){(int)x,(int)y});
-            const CityHome *home = city_address(g->city,id);
+            const CityHome *home = id ? city_address(g->city,id) : NULL;
             if (home && !home->construction) roofs[count++] = roof_rent_box(g,home);
         }
     return count;
@@ -355,18 +355,28 @@ static Rectangle beside_roofs(const Game *g, int who, Rectangle box, Rectangle g
     return box;
 }
 
+// Work from the nominal roof positions only. Neither ordering the meals
+// nor reserving them for pickups may trigger another street layout.
+void post_layout(const Game *g, PostLayout *posts)
+{
+    posts->count = post_roofs(g,posts->roofs);
+    Rectangle guard = {0};
+    for (int i = REG; i >= KEVIN; --i) {
+        if (!at_post(g,i)) continue;
+        Rectangle box = initial_wish_box(g,i);
+        if (guard.width) box = stand_order(g,box,guard);
+        box = beside_roofs(g,i,box,guard,posts->roofs,posts->count);
+        posts->orders[i-KEVIN] = box;
+        if (i == REG && resident_available(g,i)) guard = meal_clearance(box);
+    }
+}
+
 Rectangle wish_box(const Game *g, int who)
 {
-    Rectangle box = initial_wish_box(g,who);
-    if (!at_post(g,who) || lagoon_tray(g)) return box;
-    Rectangle roofs[POST_ROOFS], guard = {0};
-    int count = post_roofs(g,roofs);
-    if (who == KEVIN && at_post(g,REG) && resident_available(g,REG)) {
-        Rectangle order = initial_wish_box(g,REG);
-        guard = meal_clearance(beside_roofs(g,REG,order,guard,roofs,count));
-        box = stand_order(g,box,guard);
-    }
-    return beside_roofs(g,who,box,guard,roofs,count);
+    if (!at_post(g,who) || lagoon_tray(g)) return initial_wish_box(g,who);
+    PostLayout posts;
+    post_layout(g,&posts);
+    return posts.orders[who-KEVIN];
 }
 
 static bool visible_body(const Ui *ui, Rectangle b)
@@ -402,15 +412,19 @@ static int shown_gift(const Game *g, int who)
     return gift_target(g,who,CAPSIZE) ? CAPSIZE : -1;
 }
 
-Rectangle meal_cloud_box(const Game *g, int who)
+static Rectangle beside_gift(const Game *g, int who, Rectangle box)
 {
-    Rectangle box = wish_box(g,who);
     if ((showing_gifts(g) && shown_gift(g,who) >= 0) || g->receiving[who].left) {
         float shift = box.width+8;
         if (g->receiving[who].left) shift = fmaxf(shift,50+49*zoom_scale(g->camera.zoom));
         box.x += box.x+shift+box.width < VIEW_W-view_bounds().x ? shift : -shift;
     }
     return box;
+}
+
+Rectangle meal_cloud_box(const Game *g, int who)
+{
+    return beside_gift(g,who,wish_box(g,who));
 }
 
 static float center_distance(const Game *g, Rectangle box)
@@ -533,6 +547,8 @@ void wish_markers(Ui *ui)
     int body = -1, cloud = -1, recipient = -1, heart = -1;
     float depth = -INFINITY, nearest = INFINITY;
     float closest_meal = INFINITY;
+    PostLayout local;
+    const PostLayout *posts = shore ? NULL : post_positions(ui,&local);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (shore ? !meal_target(g,i) : !resident_available(g,i)) continue;
         Rectangle b = shore ? lagoon_box(g,g->destination.views[LAGOON],NULL) : resident_box(g,i);
@@ -549,8 +565,8 @@ void wish_markers(Ui *ui)
         bool gifts = showing_gifts(g);
         int gift = gifts ? shown_gift(g,i) : -1;
         bool hungry = day_hungry(&g->day,i);
-        Rectangle box = wish_box(g,i);
-        Rectangle meal = meal_cloud_box(g,i);
+        Rectangle box = posts && at_post(g,i) ? posts->orders[i-KEVIN] : initial_wish_box(g,i);
+        Rectangle meal = beside_gift(g,i,box);
         bool over_meal = hungry && ui_hover(ui,meal);
         bool matches = carrying && !g->receiving[i].left &&
                        (gifts ? gift == g->drag_food : hungry && g->day.wishes[i].food == g->drag_food);

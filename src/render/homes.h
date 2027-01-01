@@ -9,6 +9,7 @@
 
 // Return the permanent home, branch or pennant ID. Pedestrians select their home.
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish);
+CityId pick_house_target(const Game *g, const Art *art, Vector2 point, bool *fish, bool *rent);
 Vector2 civilian_position(const CityHome *home);
 
 static inline bool has_city_sprites(const Game *g)

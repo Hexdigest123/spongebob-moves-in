@@ -147,8 +147,14 @@ static bool clear_rent(RentPoint p, float r, const RentPlate *plates, int count)
 
 // Include originals whose other addresses are offscreen.
 enum { MAX_NUMBERS = BRANCH_LIMIT*STATION_COUNT, MAX_PLATES = MAX_NUMBERS+POST_CONTROLS, RENT_PASSES = 3 };
-static int rent_obstacles(const Game *g, const Art *art, Rectangle area, Vector2 step, RentPlate *plates)
+typedef struct {
+    RentPlate plates[MAX_PLATES];
+    int numbers, count;
+} RentObstacles;
+
+static void rent_obstacles(const Game *g, const Art *art, Rectangle area, Vector2 step, RentObstacles *obstacles)
 {
+    RentPlate *plates = obstacles->plates;
     bool numbered[KIND_COUNT] = {0};
     int count = 0;
     size_t branches = city_branch_count(g->city);
@@ -169,6 +175,7 @@ static int rent_obstacles(const Game *g, const Art *art, Rectangle area, Vector2
     }
     // The HUD has already made space for the natural roof positions. Keep
     // its actual controls clear throughout both searches for a new position.
+    obstacles->numbers = count;
     Rectangle bounds[POST_CONTROLS];
     int controls = g->post_controls ? g->post_controls(g,art,bounds) : 0;
     double z = zoom_scale(g->camera.zoom);
@@ -177,7 +184,7 @@ static int rent_obstacles(const Game *g, const Art *art, Rectangle area, Vector2
         Rectangle b = bounds[i];
         plates[count++] = (RentPlate){dx+b.x,dy+b.y,b.width,b.height};
     }
-    return count;
+    obstacles->count = count;
 }
 
 typedef struct {
@@ -220,25 +227,29 @@ static double clearance(const RentCoin *coin, RentPoint p, float touch, RentPoin
 
 // Retain the original six-pixel search for numbers. For colliding coins
 // try finer steps and stay near the roof, even in a tightly packed block.
-static void shift_rent(const RentCoin *coin, float r, const RentPlate *plates, int count,
-                       RentPoint *near, size_t total)
+static void shift_rent(const RentCoin *coin, float r, const RentObstacles *obstacles, RentPoint *near, size_t total)
 {
     HomeSprite *s = coin->sprite;
     RentPoint p = coin->roof;
     RentPlate nearby[MAX_PLATES];
     int n = 0;
     float down = near ? fminf(RENT_RISE,s->box.height) : s->box.height;
-    float reach = s->box.width*.5f+r+6;
-    for (int j = 0; j < count; ++j) {
-        RentPlate b = plates[j];
+    // Near the posts let the rim touch the side of the house. Otherwise a
+    // row of controls can force a coin all the way down into the street.
+    float half = s->box.width*.5f, side = half, reach = half+2*r+6;
+    for (int j = 0; j < obstacles->count; ++j) {
+        RentPlate b = obstacles->plates[j];
         if (b.x <= p.x+reach && b.x+b.width >= p.x-reach &&
-            b.y <= p.y+down+r+6 && b.y+b.height >= p.y-RENT_RISE-r-6) nearby[n++] = b;
+            b.y <= p.y+down+r+6 && b.y+b.height >= p.y-RENT_RISE-r-6) {
+            nearby[n++] = b;
+            if (j >= obstacles->numbers) side = half+r;
+        }
     }
     float step = near ? 3 : 6;
     float limit = INFINITY, best = INFINITY;
     double space = 0;
     for (float dy = 0; dy <= down && dy*dy < limit; dy += step) {
-        for (float dx = 0; dx <= s->box.width*.5f && dx*dx+dy*dy < limit; dx += step) {
+        for (float dx = 0; dx <= side && dx*dx+dy*dy < limit; dx += step) {
             Vector2 offsets[] = {{dx,dy},{-dx,dy},{dx,-dy},{-dx,-dy}};
             for (int k = 0; k < 4; ++k) {
                 Vector2 d = offsets[k];
@@ -260,7 +271,7 @@ static void shift_rent(const RentCoin *coin, float r, const RentPlate *plates, i
 
 // Freeze centers for one pass, so a change can travel only one neighbor
 // at a time. Sorting by x limits each search to the columns it can reach.
-static bool separate_rents(RentCoin *coins, RentPoint *near, size_t n, float r, const RentPlate *plates, int count,
+static bool separate_rents(RentCoin *coins, RentPoint *near, size_t n, float r, const RentObstacles *obstacles,
                            bool reverse)
 {
     for (size_t i = 0; i < n; ++i) {
@@ -285,7 +296,7 @@ static bool separate_rents(RentCoin *coins, RentPoint *near, size_t n, float r, 
     }
     for (size_t i = 0; i < n; ++i) {
         if (!coins[i].move) continue;
-        float reach = coins[i].sprite->box.width*.5f+gap;
+        float reach = coins[i].sprite->box.width*.5f+r+gap;
         size_t a = i, b = i+1;
         while (a && coins[a-1].center.x >= coins[i].roof.x-reach) --a;
         while (b < n && coins[b].center.x <= coins[i].roof.x+reach) ++b;
@@ -293,15 +304,14 @@ static bool separate_rents(RentCoin *coins, RentPoint *near, size_t n, float r, 
         size_t m = 0;
         for (size_t j = a; j < b; ++j)
             if (j != i && fabs(coins[j].center.y-coins[i].roof.y) <= RENT_RISE+gap) near[m++] = coins[j].center;
-        shift_rent(&coins[i],r,plates,count,near,m);
+        shift_rent(&coins[i],r,obstacles,near,m);
     }
     return conflict;
 }
 
 static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle area)
 {
-    RentPlate plates[MAX_PLATES];
-    int count = -1;
+    RentObstacles obstacles;
     float r = rent_radius(g);
     Vector2 step = project(zoom_scale(g->camera.zoom),0);
     RentCoin *coins = NULL;
@@ -310,19 +320,20 @@ static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle 
     for (size_t i = 0; i < view.count; ++i) {
         HomeSprite *s = &view.items[i];
         if (s->fish || s->home->rent || s->home->construction) continue;
-        if (count < 0) {
-            count = rent_obstacles(g,art,area,step,plates);
+        if (!n) {
+            rent_obstacles(g,art,area,step,&obstacles);
             coins = malloc(view.count*sizeof *coins);
             near = malloc(view.count*sizeof *near);
         }
         RentCoin c = {.sprite=s,.roof=roof_top(home_object(s->home),s->home->facing,s->box,step)};
         c.roof.y -= r+8;
-        c.constrained = !clear_rent(c.roof,r+6,plates,count);
-        if (c.constrained) shift_rent(&c,r,plates,count,NULL,0);
-        if (coins) coins[n++] = c;
+        c.constrained = !clear_rent(c.roof,r+6,obstacles.plates,obstacles.count);
+        if (c.constrained) shift_rent(&c,r,&obstacles,NULL,0);
+        if (coins) coins[n] = c;
+        ++n;
     }
-    for (int pass = 0; near && n > 1 && pass < RENT_PASSES; ++pass)
-        if (!separate_rents(coins,near,n,r,plates,count,pass & 1)) break;
+    for (int pass = 0; coins && near && n > 1 && pass < RENT_PASSES; ++pass)
+        if (!separate_rents(coins,near,n,r,&obstacles,pass & 1)) break;
     free(near);
     free(coins);
 }
@@ -345,11 +356,11 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
         max_height = fmaxf(max_height,box.height);
     }
     // Each pass needs one neighbor beyond the previous bounds, even for
-    // a pointer query that barely touches a house. All offsets stay within
-    // the house width and [-RENT_RISE,height] relative to the roof marker.
+    // a pointer query that barely touches a house. Each coin can reach one
+    // radius past the side and [-RENT_RISE,height] from the roof marker.
     // The marker's r+8 lift plus r+6 plate clearance also covers both rims.
     bool rents = g->tool == BROWSE && city_branch_count(g->city);
-    float gap = 2*rent_radius(g)+14, pad = max_width+gap, rise = max_height+RENT_RISE+gap;
+    float r = rent_radius(g), gap = 2*r+14, pad = max_width+2*r+gap, rise = max_height+RENT_RISE+gap;
     Rectangle roofs = expanded(area,RENT_PASSES*pad,RENT_PASSES*rise);
     for (size_t i = 0; i < count; ++i) {
         const CityHome *h = city_home(g->city,i);
@@ -378,7 +389,15 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     }
     count = city_branch_count(g->city);
     if (rents && view.count) {
-        place_rents(g,art,view,expanded(roofs,pad,rise));
+        // A street or pointer query may contain only the extra neighbors.
+        // Skip the HUD and rent searches if none of those coins can be used.
+        for (size_t i = 0; i < view.count; ++i) {
+            HomeSprite s = view.items[i];
+            if (!s.fish && !s.home->rent && !s.home->construction && CheckCollisionRecs(s.box,area)) {
+                place_rents(g,art,view,expanded(roofs,pad,rise));
+                break;
+            }
+        }
         // Extra neighbors affect placement only, never drawing or picking.
         size_t n = 0;
         for (size_t i = 0; i < view.count; ++i)

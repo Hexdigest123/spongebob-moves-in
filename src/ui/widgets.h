@@ -8,12 +8,21 @@
 #include "game.h"
 #include "render/hunt.h"
 
+enum { POST_SIDE = 9, POST_ROOFS = POST_SIDE*POST_SIDE, POST_COUNT = REG-KEVIN+1 };
+typedef struct {
+    Rectangle roofs[POST_ROOFS], orders[POST_COUNT];
+    int count;
+} PostLayout;
+
 typedef struct {
     const Game *game;
     const Art *art;
     bool draw;
     bool live;      // False while a modal covers this layer: widgets draw but never hit.
     Action act;
+    const PostLayout *posts; // Shared only for the current HUD pass.
+    Rectangle pending_rent[POST_COUNT]; // Space held for timers, never a pickup target.
+    int pending_count;
 } Ui;
 
 #define UI_INK    (Color){44, 24, 12, 255}
@@ -154,6 +163,7 @@ void leash_portrait(const Ui *ui, int kind, Vector2 center, float size, Color ti
 void decor_panel(Ui *ui);
 void sky_clock(Ui *ui);
 void pickup_bubbles(Ui *ui);
+// Returns visible targets. The same Ui carries pending rent slots into activity placement.
 int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY]);
 int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud);
 void pickup_effects(Ui *ui);
@@ -174,8 +184,14 @@ static inline bool at_post(const Game *g, int who)
 {
     return (who == KEVIN || who == REG) && g->day.work[who].phase == WORK_OUTSIDE;
 }
-enum { POST_SIDE = 9, POST_ROOFS = POST_SIDE*POST_SIDE };
 int post_roofs(const Game *g, Rectangle roofs[POST_ROOFS]);
+void post_layout(const Game *g, PostLayout *posts);
+static inline const PostLayout *post_positions(const Ui *ui, PostLayout *local)
+{
+    if (ui->posts) return ui->posts;
+    post_layout(ui->game,local);
+    return local;
+}
 Rectangle wish_box(const Game *g, int who);
 Rectangle meal_cloud_box(const Game *g, int who);
 Rectangle meal_clearance(Rectangle cloud);

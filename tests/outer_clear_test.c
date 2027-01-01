@@ -64,7 +64,7 @@ static void select_root(Cell c)
 
 static Action button(ActionType type)
 {
-    Ui ui = {&game,&art,false,true,{0}};
+    Ui ui = {.game=&game,.art=&art,.live=true};
     for (int y = 150; y < 570; y += 20) {
         for (int x = 10; x < VIEW_W; x += 20) {
             game.pointer = (Vector2){x,y};
@@ -178,7 +178,7 @@ static void first_outside(void)
     CHECK(!city_collect_clearing(game.city,d,1,NULL) && city_obstacle(game.city,coral));
     d->kitchen.xp = 60;
     game.camera = (TownCamera){project(coral.x,coral.y),ZOOM_HOME};
-    Ui ui = {&game,&art,false,true,{0}};
+    Ui ui = {.game=&game,.art=&art,.live=true};
     Rectangle bounds[PICKUP_CAPACITY];
     CHECK(pickup_targets(&ui,bounds) == 1);
     game.pointer = (Vector2){bounds[0].x+bounds[0].width/2,bounds[0].y+bounds[0].height/2};

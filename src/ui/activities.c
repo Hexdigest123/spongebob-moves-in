@@ -332,10 +332,9 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
     Vector2 p = center(box);
     Rectangle pill = around(p,106*scale,44*scale);
     bool hot = ui_hover(ui,box);
-    // Let a passing wish show through the clear corners and margins. Test
+    // A passing wish can show through the clear corners and margins. Test
     // the resting outline; the extra hover stroke must not capture a click.
-    if (hot && act.type == ACT_WORK_PANEL && at_post(ui->game,act.value) &&
-        (ui->act.type == ACT_RESIDENT || ui->act.type == ACT_CIVILIAN)) {
+    if (hot && act.type == ACT_WORK_PANEL && at_post(ui->game,act.value)) {
         Vector2 q = ui->game->pointer;
         float straight = (pill.width-pill.height)/2;
         Vector2 closest = {fminf(p.x+straight,fmaxf(p.x-straight,q.x)),p.y};
@@ -392,6 +391,7 @@ static void activity(Ui *ui, Layout *layout, Rectangle anchor, Activity item)
         return;
     }
     layout->placed[layout->used++] = box;
+    if (!ui->live && !ui->draw) return; // Geometry only, for civilian rent.
     if (item.timed) timer_at(ui,box,item.act,item.ticks,item.total);
     else reward_at(ui,box,item.act,false);
 }
@@ -825,12 +825,15 @@ void activity_hud(Ui *ui)
     activity_hud_avoiding(ui,NULL,0);
 }
 
-// Like rent, these timers stay put when a pedestrian passes behind them.
-// Reserve both orders before placing either timer, even during a meal.
-static int post_timers(Ui *ui, Layout *layout)
+// Lay out the fixed controls before looking at passing pedestrians.
+// Include pending rents so the timers stay put when the coins appear.
+static int post_timers(Ui *ui, Layout *layout, const Rectangle *pickups, int count)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
+    for (int i = 0; i < count; ++i) layout->placed[layout->used++] = pickups[i];
+    for (int i = 0; i < ui->pending_count; ++i) layout->placed[layout->used++] = ui->pending_rent[i];
+    layout->pickups = layout->used;
     for (int i = 0; i < FIND_COUNT; ++i)
         if (d->finds.item[i].tile) layout->placed[layout->used++] = ground_find_box(g,i);
     layout->finds = layout->used-layout->pickups;
@@ -843,12 +846,15 @@ static int post_timers(Ui *ui, Layout *layout)
     reserve_stations(layout,g);
     if (d->work[PATRICK].phase == WORK_OUTSIDE)
         layout->placed[layout->used++] = building(g,PATRICK_LOT);
-    Rectangle anchors[REG-KEVIN+1] = {0};
-    layout->used += post_roofs(g,layout->placed+layout->used);
+    Rectangle anchors[POST_COUNT] = {0};
+    PostLayout local;
+    const PostLayout *posts = post_positions(ui,&local);
+    for (int i = 0; i < posts->count; ++i) layout->placed[layout->used++] = posts->roofs[i];
+    // Reserve both orders before placing either timer, even during a meal.
     int first = layout->used;
     for (int i = KEVIN; i <= REG; ++i) {
         if (!at_post(g,i) || !resident_available(g,i)) continue;
-        Rectangle body = performance_box(g,i), meal = meal_cloud_box(g,i);
+        Rectangle body = performance_box(g,i), meal = posts->orders[i-KEVIN];
         layout->placed[layout->used++] = body;
         layout->placed[layout->used++] = meal_clearance(meal);
         anchors[i-KEVIN] = CheckCollisionRecs(meal,view_bounds()) ? meal : body;
@@ -865,11 +871,13 @@ static int post_timers(Ui *ui, Layout *layout)
 int post_controls(const Game *g, const Art *art, Rectangle bounds[POST_CONTROLS])
 {
     if (!at_post(g,KEVIN) && !at_post(g,REG)) return 0;
-    Ui ui = {.game=g,.art=art};
+    PostLayout posts;
+    post_layout(g,&posts);
+    Ui ui = {.game=g,.art=art,.posts=&posts};
     int n = pickup_targets(&ui,bounds);
-    Layout layout = {.pickups=n};
-    for (int i = 0; i < n; ++i) layout.placed[layout.used++] = bounds[i];
-    int first = post_timers(&ui,&layout);
+    Layout layout = {0};
+    int first = post_timers(&ui,&layout,bounds,n);
+    for (; n < layout.pickups; ++n) bounds[n] = layout.placed[n];
     for (int i = first; i < layout.used; ++i) bounds[n++] = layout.placed[i];
     if (layout.pending) {
         Rectangle v = view_bounds();
@@ -890,10 +898,9 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
                   d->leash.kind || d->tiki.phase != TIKI_HOME || d->trips[0].members || d->trips[1].members;
     for (int i = 0; i < RESIDENT_COUNT && !active; ++i) active = day_job(d,i).phase != WORK_IDLE;
     if (!active) return;
-    Layout layout = {.pickups=count};
-    for (int i = 0; i < count; ++i) layout.placed[layout.used++] = pickups[i];
+    Layout layout = {0};
     bool open = g->activity_open && g->focus_left > 0 && resident_available(g,g->focus_who);
-    post_timers(ui,&layout);
+    post_timers(ui,&layout,pickups,count);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {
             if (lagoon_gate(g,i) > 0) layout.placed[layout.used++] = resident_shape(g,i,resident_box(g,i));

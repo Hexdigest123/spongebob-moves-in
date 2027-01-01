@@ -997,7 +997,7 @@ static void draw_all(void)
 static void draw_badges(void)
 {
     draw_world();
-    Ui ui = {&game,&art,true,true,{0}};
+    Ui ui = {.game=&game,.art=&art,.draw=true,.live=true};
     Rectangle taken[] = {{0,0,VIEW_W,560},{0,560,515,160},{760,560,520,160}};
     activity_hud_avoiding(&ui,taken,3);
 }
