@@ -611,6 +611,7 @@ static void load_cast(Art *art, LoadReport *report)
     load_bot_skins(cast,report);
     load_officers(cast,report);
     load_texture(&cast->gary_skin,NULL,"characters/gary/obb/parts/Gary_Body.png",false,report);
+    load_texture(&cast->worker_skin,NULL,"characters/worker/parts/Worker_Body.png",false,report);
     load_texture(&art->gary_portrait,NULL,"characters/gary/portraits/Gary_Portrait.png",false,report);
     load_texture(&cast->stan_skin,NULL,"characters/stan/obb/parts/ChristmasStan.png",false,report);
     load_texture(&art->stan_portrait,NULL,"characters/stan/obb/portraits/StanPortrait.png",false,report);

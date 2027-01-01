@@ -43,7 +43,7 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/routines.c src/render/rig_data.c src/render/rig_mood.c src/render/actors.c src/render/school.c
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
-    src/render/rides.c src/render/rides_state.c src/render/outfit_art.c src/render/winter.c)
+    src/render/rides.c src/render/rides_state.c src/render/outfit_art.c src/render/winter.c src/render/site_worker.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
 add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
@@ -150,7 +150,7 @@ foreach(i RANGE 0 9)
     town_asset("assets/desktop/civilian-crowd-${i}.png")
 endforeach()
 foreach(actor krabs spongebob dave patrick squidward sandy judy harry plankton larry puff toasterbot officer neptune pearl gene manray
-              frank tommy bill squilliam gary ferris-wheel rollercoaster stan bottle-shooter
+              frank tommy bill squilliam gary worker-walk worker-work ferris-wheel rollercoaster stan bottle-shooter
               krabs-outfits spongebob-outfits patrick-outfits squidward-outfits)
     town_asset("assets/desktop/rigs/${actor}.rig")
 endforeach()
@@ -187,11 +187,11 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
-                  prizes prizes_play prizes_render wardrobe outfit_render winter_render season season_play season_debt)
+                  prizes prizes_play prizes_render wardrobe outfit_render winter_render season season_play season_debt site_worker)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|save_fault|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|save_loop|winter_recovery)$")
+        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|save_loop|winter_recovery|site_worker)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|save_capacity|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -209,5 +209,5 @@ if(BUILD_TESTING)
     set_tests_properties(save_fault PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     set_tests_properties(save_loop PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play winter_recovery PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render winter_render season_play winter_recovery site_worker PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
