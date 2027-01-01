@@ -132,7 +132,8 @@ static void place(int x, int facing, bool buying)
         CHECK(d->construction[CHUM_LOT] == 1 && !d->karen_line);
         story_build_step(&game,1);
         CHECK(game.arrivals == (1u<<PLANKTON) && d->karen_line == 1 && d->kitchen.xp == xp+10);
-        game.arrivals = 0; // Consumed by the desktop loop.
+        CHECK(d->pending_movies == game.arrivals);
+        d->pending_movies = game.arrivals = 0; // The desktop loop finished the short.
         story_build_step(&game,1);
         CHECK(!game.arrivals && d->kitchen.xp == xp+10);
     }

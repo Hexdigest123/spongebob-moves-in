@@ -86,6 +86,15 @@ A replay returns to the gallery without
 restarting a conversation or paying a reward. M toggles mute. Skip, Space,
 Enter and Esc end playback. A video-disabled build still tracks unlocked cards.
 
+Automatic move-in shorts wait for a free map and a successful town save.
+Each slot keeps its own queue across town switches and window closes, even
+if you close during a short. Homes that finish while you're away join the
+same queue. Waiting shorts play in order: Patrick, Squidward, Sandy, Plankton.
+After Plankton, the Chum Bucket welcome takes priority over a suspended
+conversation, which resumes on its saved page. Skip ends just the current
+short. Missing media and video-disabled builds continue to the next short
+or conversation. Gallery replays leave the queue alone.
+
 **Conversations:** Next or Enter advances a line; Skip or Escape
 returns to the town or the active kitchen. The town clock continues while
 reading. A new town, first Pineapple, first Krabby Patty on the grill,
@@ -166,7 +175,7 @@ The new-town clock starts after the intro. A missing timestamp starts a fresh
 clock; a backward adjustment resets the baseline without undoing progress.
 
 Construction opens buildings in deadline order, starts rent at opening and
-queues move-in films after saving. Patrick doubles building speed only if
+saves move-in invitations with the opening. Patrick doubles building speed only if
 already on site. Crops, batches, trees, clearing, rent, fishing, running
 activities, lab work, destination jobs and cooldowns advance. School and
 beach trips first use up their fixed travel delay at 1×. Pickups wait for
@@ -507,9 +516,9 @@ three-quarter-second boom follows the Effects slider and softens during speech.
 **New neighbors:** after opening the Bakery, expanding and clearing one piece, Q or B offers both
 new homes in either order. Patrick’s Rock costs 800 coins and pays 70 coins
 and 6 XP every 12 production hours. Squidward’s Easter Island house costs
-1,200 coins and pays 30 coins and 2 XP every hour. Each gives 10 XP, plays
-one skippable move-in movie and starts a new wish. A free move or reload
-does not play the movie again.
+1,200 coins and pays 30 coins and 2 XP every hour. Each gives 10 XP, queues
+one skippable move-in movie and starts a new wish. Moving a home or reloading
+the town never queues a finished or skipped movie again.
 
 **Town progress:** click the XP star for the level, population, next goal
 and current capacity. The arrows beside the resident list turn the page
@@ -1562,9 +1571,9 @@ is the largest image, `DAY_SAVE_BYTES` the largest file without a City.
 The builder, beach guest or order can name someone whose home appears
 only in a part. `day_read_image` reads the fields; `day_loaded_valid`
 checks the whole town once, after all parts have been read.
-The order is `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `TALK`, `HOME`. Omit each unused
-part. `DAY_PART_BYTES` allows 8,192 bytes including all wrapper overhead.
-`tests/homes_test.c` exercises the six parts together with eight `HOME`
+The order is `OUTF`, `TUXE`, `CRIT`, `PRIZ`, `TALK`, `HOME`, `FILM`. Omit each
+unused part. `DAY_PART_BYTES` allows 8,192 bytes including all wrapper overhead.
+`tests/homes_test.c` exercises the seven parts together with eight `HOME`
 rows. An active 416 or 426 offer is invalid if the corresponding site
 appears in the later `HOME` part.
 
@@ -1627,7 +1636,18 @@ wrapper adds 576 bytes, for 7,491 including the 6,915-byte `BBEF` image.
 With twelve-byte `OUTF`, `TUXE`, `CRIT`, all 256 prizes and all eight
 homes, the wrapper adds 5,728 of 8,192 bytes, for a total of 12,643.
 Adding `TALK` brings that total to 12,655 when idle or 12,663 while
-reading. The City envelope is separate.
+reading. A pending `FILM` adds 12 bytes to the wrapper, bringing the
+largest Story file to 12,675 bytes. The City envelope is separate.
+
+`FILM` is one nonzero LE32 mask of pending automatic invitations. Bits 3, 4,
+5 and 8 identify Patrick, Squidward, Sandy and Plankton by resident number.
+Each home must be open. Plankton also requires Karen's first line. Only
+`open_building()` adds bits. An absent part means an empty queue, including
+in older towns with unlocked cards or an unfinished conversation. The last
+completion or Skip removes the part. Older readers refuse a slot while this
+part is present. `tests/move_in_test.c` uses the hidden loop with movie and
+mixer doubles; `tests/speakers_test.c` checks offline arrivals, valid masks
+and byte-for-byte compatibility when no film is waiting.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the
@@ -2428,7 +2448,7 @@ engineering writer refuses to replace Story files.
 | Kevin and Reg: arrivals, rent, food and outdoor work | `src/core/{day.h,day.c,preferences.c,work.c}`, `src/{catalog.h,catalog.c,story.c}`, `src/render/{actors,encounters,lighting,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,pickups,tasks,wishes,work}.c`, `src/ui/widgets.h`, `tests/homes_test.c`, `docs/runtime-assets.tsv` | HEX-146, HEX-295 · Building/unit 1012/3012 and 1014/3015, wish tables 18 and 21, tasks 150 and 133. `stand_markers` checks Kevin’s own rent. `neighboring_workers` checks both wishes, tray drags and rent after reload. `posts_at_edges` pans a short screen. `end_of_roster` checks the Requests button for Lenny and Bob using the full 64-bit `request_guests`. Portraits: `assets/moves-in/characters/kevin/obb/portraits/Portrait_Kevin.png` and `assets/moves-in/characters/reg/obb/portraits/Portrait_Reg.png`. |
 | Later homes, saved part `HOME` and roster pages | `src/core/{day_codec.h,day_parts.c,day_save.c}`, `src/{game.h,story.c}`, `src/ui/{level,neighborhood,school,widgets}.c`, `tests/homes_test.c`, `CMakeLists.txt` | HEX-146, HEX-295, HEX-299 · `homes` checks Story and City files, doors and paths, visits, jobs, rent, wishes, unlocks and menus. Two pages each: 17 Homes cards (9+8), 33 Level entries (25+8), 21 pupils (15+6). |
 | Houses of John, Susie, Tyler, Sophie, Lenny and Bob | `assets/moves-in/shared/frames/building_accents/FishHouse{3_Purple,3_Orange,4_LightBlue,2_Gray,3_Yellow,5_LightBlue}.png`, `tools/civilian_rears.py` → `assets/desktop/{john,susie,tyler,sophie,lenny,bob}-house-rear.png`, `src/{catalog.h,catalog.c,render/lighting.c,render/walk.c,render/sprites.c,ui/pickups.c}`, `tests/fish_houses_test.c` | HEX-299 · `JOHN_HOME` to `BOB_HOME`, in that order. `python tools/civilian_rears.py john` rebuilds one back alone. John's, Susie's and Lenny's have the Civilian House's shape and recolor `civilian-house-rear.svg`; their fronts are cropped two source pixels closer. Tyler's follows Harry's house, Sophie's Frank's and Bob's Tommy's. Susie, Tyler and Lenny have their supplied color. Civilian houses already use the supplied colors of the other three, so John, Sophie and Bob have the fronts of supplied rental houses instead. The test compares Dave's house and every `FishHouse` front in the catalog with each other, so a later house that looks like another one fails. |
-| Six households after Tommy | `src/core/{day.h,day.c,day_save.c,gifts.c,preferences.c,work.c}`, `src/story.c`, `src/render/{actors,destination_land,encounters,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,school,tasks,title,work}.c`, `tests/{homes,camera_sim,pantry}_test.c` | HEX-299 · `shared_models` checks independent meals, work, rent and moves for each pair. `last_opening` tests Bob at lot 64, resident 32. `last_requests` accepts and completes both Lenny's and Bob's lunches with Reg. `all_parts` fills all six parts. `class_and_customer` resumes 3004 in a signed City with Lenny and Bob in class and their paired order pending (HEX-789). `three_slots` keeps three different job timers. |
+| Six households after Tommy | `src/core/{day.h,day.c,day_save.c,gifts.c,preferences.c,work.c}`, `src/story.c`, `src/render/{actors,destination_land,encounters,meal,mood,rig_mood,school,sprites,town,walk}.c`, `src/ui/{activities,dialogue,lagoon,neighborhood,passport,school,tasks,title,work}.c`, `tests/{homes,camera_sim,pantry}_test.c` | HEX-299 · `shared_models` checks independent meals, work, rent and moves for each pair. `last_opening` tests Bob at lot 64, resident 32. `last_requests` accepts and completes both Lenny's and Bob's lunches with Reg. `all_parts` fills all seven parts, including the four pending move-in films (HEX-355). `class_and_customer` resumes 3004 in a signed City with Lenny and Bob in class and their paired order pending (HEX-789). `three_slots` keeps three different job timers. |
 | Full house eligibility, purchase and address book | `src/core/level.{c,h}`, `src/{game.h,story.c,editor.h,editor.c,platform/input.c,ui/level.c,ui/menus.c,ui/neighborhood.c,ui/passport.c,ui/story.c,ui/housing.c,ui/widgets.h}`, `tests/passport_test.c`, `packaging/controls.txt` | HEX-575, HEX-582 · The claimed level 35 stamp requires 17 Story residents. Occupied civilian homes are counted separately. |
 | Persistent households, rent and walking | `src/core/{housing.h,housing.c,house_walk.c,city.c,city_internal.h,city_route.c,city_save.c}`, `src/platform/loop.c`, `tests/{housing,house_walk,house_save,camera_sim}_test.c` | HEX-577, HEX-581, HEX-582 · One ID pair per address. The session owns the array; never retain an element pointer across purchases or slot changes. |
 | Civilian fish and houses on the street | `assets/desktop/civilian-{fred,yellow,spotted,salmon}.{aseprite,png}`, `src/render/{art.h,sprites.c,civilian.h,civilian.c,homes.h,homes.c,town.c,lighting.c,shadows.c,walk.c,gary.c,bubble_ride.c,encounters.c}`, `tests/{civilian_art,house_render}_test.c`, `CMakeLists.txt` | HEX-578, HEX-582 · Look IDs 0–3 use individual sheets in the listed order. Export 18 columns of untrimmed 112×160 cells, tags Idle/Walk/Eat/Sip. Use the same cell for painting and alpha picking. `civilian_art_test --render` checks both directions in a hidden window. |
@@ -2665,7 +2685,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Plankton's drum, two mallets and parade | `tools/rigs/export.py`, `src/core/{day.h,work.c,day_save.c}`, `src/render/{walk,actors,routines,sprites}.c`, `src/ui/{activities,work}.c`, `src/platform/{loop.c,mixer.c,mixer.h}`, `tests/{drumming,rig_data,day_save}_test.c`. `assets/moves-in/characters/plankton/obb/props/Plankton_props.png`, `assets/moves-in/characters/plankton/animations/Plankton_S_{WalkDrum,DrumWalk}.json`. Synthesized hits follow frames 0, 8, 20, 30, 41 and 50; the first of four bars is accented. | HEX-110, HEX-336, HEX-352 |
 | Active grill and alternate facing | `assets/moves-in/characters/mr-krabs/frames/building/KrustyKrab{,_producing}.png`, `src/render/{art.h,sprites.c,town.c,signage.c}`, `tests/picking_test.c`. Four frames at 3 fps. Source stride 686×568, visible 682×546, width 244, anchor .72, 3×5 footprint. | HEX-16 |
 | Garden states at the Seed Shop | `assets/moves-in/shared/frames/debrisdeco/GardenPlot_{PreOpen,Blank}.png`, `{Lettuce,Tomato,Onion}_{Seeded,HalfGrown,FullGrown}.png` in the same folder. `src/render/{art.h,sprites.c,town.c}`, `tests/picking_test.c`. Before Pineapple placement show the closed sign. All stages share a 64-wide base, anchor .50 and one cell. | HEX-19 |
-| Film Collection, unlocks, playback and media staging | `src/ui/{films,menus}.c`, `src/ui/widgets.h`, `src/{game.h,story.c,editor.c}`, `src/platform/{input.c,loop.c,mixer.c,intro.h,intro.c}`, `CMakeLists.txt`, `tests/films_test.c`. Source `assets/moves-in/characters/{mr-krabs/video/5_krabs,spongebob/video/7_spongebob,plankton/video/3_plankton}.m4v` | HEX-269, HEX-353–355 |
+| Film Collection, unlocks, pending move-ins, playback and media staging | `src/core/{day.h,day.c,day_parts.c}`, `src/ui/{films,menus}.c`, `src/ui/widgets.h`, `src/{game.h,story.c,editor.c}`, `src/platform/{input.c,loop.c,mixer.c,intro.h,intro.c}`, `CMakeLists.txt`, `tests/{films,move_in,speakers,story,plankton}_test.c`. Source `assets/moves-in/characters/{mr-krabs/video/5_krabs,spongebob/video/7_spongebob,plankton/video/3_plankton}.m4v` | HEX-269, HEX-353–355, HEX-789 |
 | Larry, welcome quest, Gym, solo workout, Lagoon and BBDL | `src/core/{day.h,day.c,day_save.c,preferences.c,work.c}`, `src/{game.h,story.c,destination.c}`, `src/ui/{tasks,widgets,level,neighborhood,activities,work,pickups,beach,destination}.c`, `src/render/{town,walk,lighting,meal,mood,rig_mood,actors,sprites}.c`, `tests/{larry,commute,day_save,plankton,mood,rig_data}_test.c`. Supplied `assets/moves-in/characters/larry/{frames/building/Gym.png,obb/portraits/Portrait_Larry.png,animations/}`. CharacterBuildings 1009, unit 3013, wish table 19; Tasks 100, 102 and 87. The two barbells use the original shoulder and elbow chains. | HEX-42, HEX-111, HEX-143, HEX-327, HEX-341, HEX-345, HEX-403–404 |
 | Larry's rescue ring | `src/render/{actors.c,art.h,life_ring.c}`, `src/ui/beach.c`, `CMakeLists.txt`. The raised right claw holds the top grab loop, suspending the shaded 3D float and red bindings underneath. Inspired by `assets/moves-in/shared/frames/debrisdeco/LifePreserver.png`. | HEX-539 |
 | Lagoon surf | `src/render/{art.h,sprites.c,destination_land.c}`, `src/destination.c`. Three background swimmers reuse `assets/moves-in/characters/{sophie,tyler,martha}/portraits/Portrait_{Sophie,Tyler,Martha}.png` respectively. Each leaves the water once their house opens. | HEX-541, HEX-297, HEX-299 |

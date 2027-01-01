@@ -217,14 +217,19 @@ enum { NUMBER, AT_X, AT_Y, FACING, FLAGS, BUILD_LEFT, RENT_LEFT, FOOD, WAIT, SER
        WORK_PHASE, WORK_LEFT, WORK_DONE, WORK_REST, WORDS, RECORD = 4*WORDS };
 enum { AT_SEAM = 1, IN_CLASS = 2 };
 
-// Where the records begin. HOME is the last part, and it fills the file up to the checksum.
+// Only FILM can follow the last home before the checksum.
 static size_t records(const uint8_t *data, size_t size, int *count)
 {
     CHECK(!memcmp(data,"BBF1",4));
     size_t at = 8+get32(data+4);
     uint32_t parts = get32(data+at);
     for (at += 4; memcmp(data+at,"HOME",4); at += 8+get32(data+at+4)) CHECK(--parts);
-    CHECK(parts == 1 && at+8+get32(data+at+4)+4 == size && !(get32(data+at+4)%RECORD));
+    size_t end = at+8+get32(data+at+4);
+    CHECK(!(get32(data+at+4)%RECORD));
+    if (parts == 2) {
+        CHECK(end+12+4 == size && !memcmp(data+end,"FILM",4) && get32(data+end+4) == 4);
+        CHECK(get32(data+end+8));
+    } else CHECK(parts == 1 && end+4 == size);
     if (count) *count = (int)(get32(data+at+4)/RECORD);
     return at+8;
 }
@@ -240,6 +245,7 @@ static bool same(const FirstDay *a, const FirstDay *b)
            !memcmp(a->visits,b->visits,sizeof a->visits) && !memcmp(a->work,b->work,sizeof a->work) &&
            !memcmp(a->work_done,b->work_done,sizeof a->work_done) &&
            a->talks == b->talks && a->talk_moment == b->talk_moment && a->talk_page == b->talk_page &&
+           a->pending_movies == b->pending_movies && a->karen_line == b->karen_line &&
            !memcmp(a->cooldown,b->cooldown,sizeof a->cooldown) && a->school.members == b->school.members &&
            !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
            !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
@@ -261,7 +267,7 @@ static void reload(FirstDay *d)
 {
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
-    bool parts = placed(d) || d->talks || d->outfits || d->tuxedo.phase ||
+    bool parts = placed(d) || d->talks || d->pending_movies || d->outfits || d->tuxedo.phase ||
                  d->critic.phase || d->critic.done || d->prizes[0].kind;
     CHECK(size && (memcmp(before,"BBF1",4) == 0) == parts);
     if (placed(d)) {
@@ -690,7 +696,7 @@ static void old_bytes(void)
 
 static void format(FirstDay d)
 {
-    CHECK(DAY_PART_BYTES == 8192 && DAY_PART_BYTES >= 16+5*8+12+8+16+4+256*20+RECORD*HOMES);
+    CHECK(DAY_PART_BYTES == 8192 && DAY_PART_BYTES >= 16+7*8+12+8+16+4+256*20+12+RECORD*HOMES+4);
     Town t;
     CHECK(day_town(&d,&t));
     for (int i = 0; i < HOMES; ++i) {
@@ -1074,6 +1080,31 @@ static void all_parts(void)
     CHECK((d.talks & (3u<<12)) == (3u<<12) && get32(bytes+talk+16) == 1);
     refuse_word(bytes,n,talk+12,talk_bit(TALK_JELLYSPOTTERS));
     refuse_word(bytes,n,talk+12,talk_bit(TALK_SPITOON));
+
+    // Fill the seventh part while Bob is in class and both pending flags
+    // share TALK with a suspended page. Clearing FILM leaves them intact.
+    FirstDay queued = d;
+    queued.talks &= ~(talk_bit(TALK_JELLYSPOTTERS) | talk_bit(TALK_SPITOON) | talk_bit(TALK_TOAST));
+    queued.talks |= TALK_HOME_PENDING | TALK_BUN_PENDING;
+    queued.talk_page = 5;
+    queued.karen_line = 1;
+    queued.pending_movies = MOVE_IN_FILMS;
+    reload(&queued);
+    settle(queued);
+    turn(BOB_LOT,(Cell){-5,-5},3);
+    resume("BBC3","BBF1");
+    const uint8_t *image = saved+HEADER;
+    CHECK(story == n+12 && story == 12675 && get32(image+8+DAY_IMAGE_BYTES) == 7);
+    CHECK(records(image,story,NULL) == home+8 && get32(image+home+4) == 8*64);
+    CHECK(get32(image+story-8) == 0x138 && school_busy(&day,BOB));
+    CHECK(get32(image+talk+8) == queued.talks && talk_resume(&day) == TALK_CUSTOMER && day.talk_page == 5);
+    reject_word(HEADER+story-8,0);
+    reject_word(HEADER+home+8+7*RECORD,LENNY);
+    day.pending_movies = 0;
+    resume("BBC3","BBF1");
+    CHECK(story == n && day.talks == queued.talks && day.talk_page == 5 && day.karen_line == 1);
+    leave();
+
     d.talk_moment = d.talk_page = 0;
     CHECK(day_encode(&d,bytes) == n-8 && get32(bytes+talk+4) == 4 && !memcmp(bytes+talk+12,"HOME",4));
 
@@ -1421,7 +1452,8 @@ static FirstDay last_opening(void)
     reload(&game.day);
     int xp = game.day.kitchen.xp;
     story_build_step(&game,1);
-    CHECK(!strcmp(game.message,"Bob moved in!") && !game.arrivals && resident_available(&game,BOB));
+    CHECK(!strcmp(game.message,"Bob moved in!") && !game.arrivals && !game.day.pending_movies);
+    CHECK(resident_available(&game,BOB));
     CHECK(day_population(&game.day) == 33 && day_lot_facing(&game.day,BOB_LOT) == 3);
     reload(&game.day);
     story_build_step(&game,1);

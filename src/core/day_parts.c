@@ -50,7 +50,7 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 enum { OUTFITS_BYTES = 8, OWNER_BYTES = 4, TUXEDO_BYTES = 8, CRITIC_BYTES = 16,
        PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES,
-       TALK_BYTES = 4, TALK_READING_BYTES = 12 };
+       TALK_BYTES = 4, TALK_READING_BYTES = 12, FILM_BYTES = 4 };
 
 // OUTF: owned and worn use Outfit numbers. The optional third LE32 uses
 // resident numbers. The fixed image always carries the ordinary meal.
@@ -234,6 +234,21 @@ static bool read_talk(FirstDay *day, const uint8_t *data, size_t size)
     return day->talks != 0;
 }
 
+// FILM: one LE32 resident mask. Gallery unlocks still come from milestones.
+static size_t write_films(const FirstDay *day, uint8_t *data)
+{
+    if (!day->pending_movies) return 0;
+    put32(data,day->pending_movies);
+    return FILM_BYTES;
+}
+
+static bool read_films(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != FILM_BYTES) return false;
+    day->pending_movies = get32(data);
+    return day->pending_movies != 0;
+}
+
 typedef struct {
     char tag[5];
     // Returns the number of bytes, or zero when there's nothing to keep.
@@ -248,11 +263,12 @@ static const DayPart parts[] = {
     {"CRIT", write_critic, read_critic},
     {"PRIZ", write_prizes, read_prizes},
     {"TALK", write_talk, read_talk},
-    {"HOME", write_homes, read_homes}
+    {"HOME", write_homes, read_homes},
+    {"FILM", write_films, read_films}
 };
 enum { PART_COUNT = (int)(sizeof parts / sizeof *parts),
        PART_ROOM = OUTFITS_BYTES + OWNER_BYTES + TUXEDO_BYTES + CRITIC_BYTES +
-                   PRIZES_BYTES + TALK_READING_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES };
+                   PRIZES_BYTES + TALK_READING_BYTES + (RESIDENT_COUNT - KEVIN) * HOME_BYTES + FILM_BYTES };
 _Static_assert(IMAGE_AT + 4 + PART_COUNT * PART_HEADER + PART_ROOM + 4 <= DAY_PART_BYTES,
                "Make room for every part");
 

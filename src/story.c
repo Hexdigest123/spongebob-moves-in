@@ -49,7 +49,7 @@ static void first_page(Game *g, int scene)
 
 void story_talk(Game *g, int scene)
 {
-    if (g->mode != STORY || g->tool != BROWSE || !story_line(scene,0) ||
+    if (g->mode != STORY || g->tool != BROWSE || g->day.pending_movies || !story_line(scene,0) ||
         (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
     if (g->talk_pause) {
         if (scene == TALK_KAREN && day_built(&g->day,CHUM_LOT)) {
@@ -101,7 +101,7 @@ void story_talk(Game *g, int scene)
 static bool can_listen(const Game *g)
 {
     return g->tool == BROWSE && !g->activity_open &&
-           !g->pressed && !g->panning && g->drag_food < 0 && !g->arrivals;
+           !g->pressed && !g->panning && g->drag_food < 0 && !g->day.pending_movies;
 }
 
 void story_talk_step(Game *g, int ticks)
@@ -592,8 +592,10 @@ static void open_building(Game *g, int lot)
     AudioCue action = g->cue;
     if (g->panel == CONSTRUCTION_PANEL && g->construction_lot == lot) g->panel = NO_PANEL;
     int who = day_tenant(lot);
-    if (who == PATRICK || who == SQUIDWARD || who == SANDY || who == PLANKTON)
+    if (who >= 0 && (MOVE_IN_FILMS & resident_bit(who))) {
         g->arrivals |= 1u << who;
+        g->day.pending_movies |= 1u << who;
+    }
     if (who == PLANKTON) {
         g->day.karen_line = 1;
         editor_message(g,"Plankton opened the Chum Bucket!   +10 XP");
@@ -2631,7 +2633,7 @@ void story_action(Game *g, Action action)
         break;
     }
     case ACT_KAREN:
-        if (g->panel == NO_PANEL && !g->arrivals && g->drag_food < 0) story_talk(g,TALK_KAREN);
+        if (g->panel == NO_PANEL && g->drag_food < 0) story_talk(g,TALK_KAREN);
         break;
     case ACT_PANTRY_PAGE: case ACT_BOOK_PAGE: case ACT_BOOK_LINK: case ACT_BOOK_BACK:
     case ACT_RECIPES: case ACT_BOOK_SELECT: case ACT_SELL_MODE: case ACT_SALE_OPEN:

@@ -251,7 +251,7 @@ static void rivalry(void)
     CHECK(day_begin_build(day,&game.town,(Object){CHUM_BUCKET,13,5},0));
     story_build_step(&game,build_ticks(CHUM_LOT));
     CHECK(game.arrivals && day->karen_line == 1 && game.panel == NO_PANEL);
-    game.arrivals = 0;
+    game.arrivals = day->pending_movies = 0;
     frame();
     CHECK(game.panel == NO_PANEL);
     story_talk(&game,TALK_KAREN); // Film just ended, still inside the live pause.
@@ -503,10 +503,11 @@ static void interrupted_welcome(void)
     story_build_step(&game,MAX_BUILD_TICKS);
     CHECK(game.arrivals && day->karen_line == 1 && talk_resume(day) == TALK_POLICE);
     reload();
-    game.arrivals = resident_bit(PLANKTON);
+    CHECK(!game.arrivals && day->pending_movies == resident_bit(PLANKTON));
+    story_talk(&game,TALK_KAREN);
     frame();
     CHECK(game.panel == NO_PANEL);
-    game.arrivals = 0;
+    day->pending_movies = 0;
     story_talk(&game,TALK_KAREN);
     act(ACT_TALK_NEXT,0);
     reload();
@@ -534,6 +535,99 @@ static void interrupted_welcome(void)
     read_scene(TALK_CRICKET,9);
     wait();
     CHECK(game.panel == NO_PANEL && day->construction[POLICE_LOT]);
+}
+
+// Plankton is already waiting when the player leaves. Sandy finishes while
+// away. Both invitations must survive another save before either can play.
+static void offline_arrival(void)
+{
+    net_store();
+    CHECK(day_expand(day,2));
+    place(TREEDOME);
+    place(CHUM_BUCKET);
+    day->construction[CHUM_LOT] = 1;
+    day->construction[SANDY_LOT] = 2;
+    day->kitchen.xp = 475;
+    wait();
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_POLICE);
+    story_build_step(&game,1);
+    reload();
+    CHECK(day->pending_movies == resident_bit(PLANKTON) && day->kitchen.xp == 485);
+
+    LevelProgress before = level_progress(day);
+    int stage = story_stage(day);
+    LotMask opened = day_elapsed(day,day->saved_at+SIM_HZ);
+    CHECK(opened == lot_bit(SANDY_LOT));
+    story_build_feedback(&game,opened,before,stage);
+    CHECK(game.arrivals == resident_bit(SANDY) && game.panel == NO_PANEL);
+    reload();
+    frame();
+    CHECK(game.panel == NO_PANEL && day->kitchen.xp == 495);
+    CHECK(day->pending_movies == (resident_bit(SANDY) | resident_bit(PLANKTON)));
+    CHECK(day->karen_line == 1 && talk_resume(day) == TALK_POLICE && day->talk_page == 1);
+    CHECK(!day_elapsed(day,day->saved_at+SIM_HZ) && day->kitchen.xp == 495);
+}
+
+static void film_saves(void)
+{
+    net_store();
+    CHECK(day_expand(day,2));
+    place(TREEDOME);
+    place(CHUM_BUCKET);
+    game.panel = TASK_PANEL;
+    day->kitchen.xp = INT_MAX;
+    story_build_step(&game,MAX_BUILD_TICKS);
+    CHECK(!day->pending_movies && !day->karen_line && !game.arrivals);
+    CHECK(day->construction[SANDY_LOT] == 1 && day->construction[CHUM_LOT] == 1);
+    FirstDay sites = *day;
+    day->kitchen.xp = 455;
+    story_build_step(&game,1);
+    CHECK(game.panel == TASK_PANEL && day->kitchen.xp == 475);
+    CHECK(day->pending_movies == (resident_bit(SANDY) | resident_bit(PLANKTON)));
+    story_talk_step(&game,TALK_PAUSE);
+    CHECK(game.talk_pause == TALK_PAUSE);
+    uint8_t bytes[DAY_SAVE_BYTES], old[DAY_SAVE_BYTES];
+    FirstDay restored, complete = *day;
+    complete.pending_movies = 0;
+    // Both a bare image and a town already carrying TALK keep their bytes.
+    for (int bare = 0; bare <= 1; ++bare) {
+        if (bare) complete.talks = 0;
+        size_t n = day_encode(&complete,old);
+        CHECK(n && day_decode(&restored,old,n) && !restored.pending_movies);
+        CHECK(day_encode(&restored,bytes) == n && !memcmp(old,bytes,n));
+        for (unsigned mask = MOVE_IN_FILMS; mask; mask = (mask-1) & MOVE_IN_FILMS) {
+            restored.pending_movies = mask;
+            size_t len = day_encode(&restored,bytes);
+            CHECK(len == n+(bare ? 28 : 12) && !memcmp(bytes+len-16,"FILM\4\0\0\0",8));
+            CHECK(day_decode(&restored,bytes,len) && restored.pending_movies == mask);
+            restored.pending_movies = 0;
+            CHECK(day_encode(&restored,bytes) == n && !memcmp(old,bytes,n));
+        }
+    }
+
+    // Correct the envelope checksum so invalid payloads reach the reader.
+    size_t n = day_encode(day,bytes);
+    CHECK(n > 16);
+    for (int bit = -1; bit < 32; ++bit) {
+        unsigned mask = bit < 0 ? 0 : 1u<<bit;
+        if (mask & MOVE_IN_FILMS) continue;
+        put32(bytes+n-8,mask);
+        uint32_t hash = 2166136261u;
+        for (size_t j = 0; j < n-4; ++j) hash = (hash ^ bytes[j])*16777619u;
+        put32(bytes+n-4,hash);
+        restored = complete;
+        CHECK(!day_decode(&restored,bytes,n) && !memcmp(&restored,&complete,sizeof complete));
+        restored.pending_movies = mask;
+        if (mask) CHECK(!day_encode(&restored,bytes));
+    }
+    sites.kitchen.xp = 455;
+    CHECK(day_valid(&sites));
+    sites.pending_movies = resident_bit(SANDY);
+    CHECK(!day_encode(&sites,bytes));
+    for (int line = 0; line <= KAREN_LINES; ++line) {
+        day->karen_line = line;
+        CHECK(day_valid(day) == (line == 1));
+    }
 }
 
 static void first_queue(void)
@@ -610,6 +704,8 @@ int main(void)
     home_offers();
     page_saves();
     interrupted_welcome();
+    offline_arrival();
+    film_saves();
     first_queue();
     return 0;
 }
