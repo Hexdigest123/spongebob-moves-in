@@ -973,11 +973,12 @@ it take pointer hits within their rounded outlines. Activity rewards and
 timers make room for the second line while it is showing. The production
 grid stays fixed. A reward can move under a stationary click; if a banner
 covers the release, the reward stays unclaimed. During a level-up,
-`fitted_toast` in `src/ui/menus.c` fits a colliding meal hint beside the
-pinned resident menu within `level_notice_box`. `tests/wardrobe_test.c`
-checks ordinary work, task 225 and both ends of SpongeBob's ten-row menu
-after task 12 at 640×360 and 1280×720. Try the wish cloud and the Special
-Wish announcement, including a press held as each message fades.
+`fitted_toast` in `src/ui/menus.c` fits messages beside the pinned resident
+menu within `level_notice_box`, including a new notice when a wish expires.
+`tests/wardrobe_test.c` checks ordinary work, task 225 and SpongeBob's
+ten-row menu after task 12 at 640×360 and 1280×720. Try the wish cloud
+and the Special Wish announcement. `expiry_menu` checks Town fishing and
+Jellyfish Fields on expiry, a second later and with the button held across it.
 
 **Karate:** after Sandy moves in, click Sandy → Karate practice → Solo or
 With SpongeBob. SpongeBob → Karate with Sandy opens the duo preview. Sandy

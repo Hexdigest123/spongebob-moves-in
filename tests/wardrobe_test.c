@@ -907,8 +907,7 @@ static void banner_font(void)
     art.body = (Font){.baseSize=28,.texture.id=1,.glyphCount=95,.glyphs=glyphs,.recs=recs};
 }
 
-// Task 12 takes SpongeBob to level 19 with all ten menu rows unlocked.
-static void menu_overlap(int width, bool announcement)
+static void ten_actions(int width)
 {
     dressed(true);
     game.display_width = width;
@@ -924,6 +923,12 @@ static void menu_overlap(int width, bool announcement)
     CHECK(day_welcome_neptune(day));
     story_neighbors(&game);
     live(30);
+}
+
+// Task 12 takes SpongeBob to level 19 with all ten menu rows unlocked.
+static void menu_overlap(int width, bool announcement)
+{
+    ten_actions(width);
     int job = job_row(12);
     day->kitchen.xp = passport_xp(19)-1;
     CHECK(day_outfit_job_start(day,job) && work_step(day,outfit_job_defs[job].ticks));
@@ -968,6 +973,71 @@ static void menu_overlap(int width, bool announcement)
             frame(row,RELEASE);
             CHECK(game.panel == (last ? WARDROBE_PANEL : FISH_PANEL) && !game.activity_open);
             CHECK(!memcmp(day,&ready.day,sizeof *day));
+        }
+    }
+}
+
+// A wish can expire between pressing a pinned button and releasing it.
+static void expiry_menu(int width, bool special, bool fast)
+{
+    ten_actions(width);
+    game.fast = fast;
+    int job = job_row(12);
+    day->kitchen.xp = passport_xp(19)-1;
+    day->kitchen.stock[BANANA_BREAD] = day->kitchen.stock[SEA_SIR_SALAD] = 1;
+    day->wishes[SPONGEBOB] = (Wish){.food=SALAD,.served=1};
+    day->wish_age[SPONGEBOB] = WISH_TICKS-1;
+    day->random = 42;
+    CHECK(day_outfit_job_start(day,job) && work_step(day,outfit_job_defs[job].ticks));
+    CHECK(day_wish_step(day,1) == (1u<<SPONGEBOB) && day->usual_wish[SPONGEBOB] == BANANA_BREAD+1);
+    if (!special) CHECK(outfit_wear(day,SPONGEBOB,-1));
+    day->wish_age[SPONGEBOB] = WISH_TICKS-25;
+    story_outfits(&game);
+    look_at_place(JOB_WANDER,SPONGEBOB);
+    game.camera.center.x += 128;
+    LevelProgress prev = level_progress(day);
+    choose(ACT_OUTFIT_JOB_CLAIM,job);
+    level_feedback(&game,prev);
+    Rectangle cloud = meal_cloud_box(&game,SPONGEBOB);
+    click((Vector2){cloud.x+cloud.width/2,cloud.y+cloud.height/2});
+    Rectangle b = game.activity_box;
+    CHECK(game.level_ticks && game.focus_hint && game.activity_open && b.height == 370);
+    static Game pinned;
+    pinned = game;
+    for (int fields = 0; fields <= 1; ++fields) {
+        for (int pass = 0; pass < 3; ++pass) {
+            game = pinned;
+            Vector2 at = {b.x+b.width/2+(special ? 90 : 0),b.y+49+33*fields};
+            if (!pass) frame(at,PRESS);
+            CHECK(day_wish_step(day,25) == (1u<<SPONGEBOB));
+            int food = day->wishes[SPONGEBOB].food;
+            CHECK(food == (special ? BANANA_BREAD : BURGER));
+            tray_reveal(&game,food);
+            editor_message(&game,TextFormat("Wish expired. SpongeBob now wants %s.",recipes[food].name));
+            CHECK(!game.focus_hint);
+            if (pass == 2) {
+                live(SIM_HZ);
+                game.message_time -= 1;
+                game.level_ticks -= SIM_HZ;
+            }
+            CHECK(game.activity_open && !memcmp(&b,&game.activity_box,sizeof b));
+            game.pointer = pixel((Vector2){special ? 745 : 420,203});
+            CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+            game.pointer = pixel((Vector2){b.x+b.width/2,b.y+17});
+            CHECK(menus(&game,&art,false).type == ACT_POPUP);
+            for (int i = 0; i < 10; ++i) {
+                game.pointer = pinned.pointer = pixel((Vector2){b.x+b.width/2,b.y+49+33*i});
+                Action before = menus(&pinned,&art,false), after = menus(&game,&art,false);
+                CHECK(before.type != ACT_BLOCK && after.type == before.type && after.value == before.value);
+            }
+            if (pass) frame(at,PRESS);
+            CHECK(game.pressed_action.type == (fields ? ACT_FIELDS : ACT_FISH_PANEL));
+            if (!pass) frame(at,HOLD);
+            frame(at,RELEASE);
+            CHECK(!game.activity_open && game.fisher == SPONGEBOB);
+            CHECK(fields ? game.panel == DESTINATION_PANEL && game.destination.mode == DEST_FISH &&
+                           game.destination.map == MEADOW : game.panel == FISH_PANEL);
+            CHECK(day->kitchen.xp == prev.xp+5 && day->kitchen.coins == pinned.day.kitchen.coins);
         }
     }
 }
@@ -1068,6 +1138,10 @@ int main(void)
         payout_overlap(width,true);
         menu_overlap(width,false);
         menu_overlap(width,true);
+        for (int fast = 0; fast <= 1; ++fast) {
+            expiry_menu(width,false,fast);
+            expiry_menu(width,true,fast);
+        }
     }
     puts("Wardrobe passed.");
     return 0;

@@ -767,9 +767,9 @@ static void fitted_toast(Ui *ui, float y, float width)
     Vector2 m = ui_measure(bf, g->message, ts);
     Rectangle r = {640 - m.x / 2 - TOAST_PAD, y, m.x + 2*TOAST_PAD, m.y + 20};
     bool wrap = false;
-    if (g->panel == NO_PANEL && g->level_ticks && g->focus_hint && g->activity_open) {
-        // Keep the pinned menu still. Fit only its hint on the wider side
-        // of the second line, leaving room for both outlines.
+    if (g->panel == NO_PANEL && g->level_ticks && g->activity_open) {
+        // The menu stays pinned when a new message replaces the meal hint,
+        // even between a press and release. Keep both outlines clear.
         Rectangle b = g->activity_box;
         const float gap = 9;
         Rectangle menu = {b.x-gap,b.y-gap,b.width+2*gap,b.height+2*gap};
