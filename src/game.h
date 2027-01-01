@@ -609,6 +609,7 @@ void draw_gary(const Art *art, Rectangle box, bool left, Color tint);
 void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
 // An event in the street: its calendar, its scenes, Stan and his shooter (story_season.c).
 void season_opened(Game *g);
+void season_layout_changed(Game *g);
 void season_live(Game *g, int ticks, bool waiting);
 void season_action(Game *g, Action action);
 void story_place_snow(Game *g, int kind);
@@ -625,6 +626,7 @@ void draw_bottle(const Game *g, const Art *art, Rectangle shooter, int facing);
 void draw_snow(const Game *g, const Art *art);
 void pose_winter(const Game *g, const Art *art);
 void site_started(Game *g, CityId id);
+int site_clearance(const Game *g, Rectangle lanes[TOWN_WORK_LIMIT]); // Projected worker lanes before dispatch.
 int site_poses(const Game *g, SitePose out[TOWN_WORK_LIMIT]);
 void draw_site_worker(const Art *art, int index, Vector2 feet, float zoom, bool mask);
 void gary_reset(Game *g);
@@ -686,6 +688,7 @@ Rectangle resident_box(const Game *g, int who);
 Rectangle object_box(const Game *g, const Art *art, Object object, int flipped);
 const Image *object_mask(const Game *g, const Art *art, Object object, int facing);
 Vector2 building_door(Object house, int facing);
+bool builder_preferred_seat(const Game *g, Object site, Footprint size, int facing, Cell *seat);
 void walk_reset(Game *g);
 void walk_layout_changed(Game *g, int changed_kind);
 void walk_home_arrival(Game *g, int who);

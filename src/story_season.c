@@ -125,6 +125,14 @@ static Vector2 walk_in(const Game *g, Vector2 post)
     return from;
 }
 
+// A new building can change the walk to an existing post. Refresh the
+// space the workers leave for Stan without sending him there again.
+void season_layout_changed(Game *g)
+{
+    Winter *w = &g->winter;
+    if (w->guided) w->entrance = walk_in(g,w->post);
+}
+
 // True once in every period, however many ticks a frame takes.
 static bool every(const Game *g, int ticks, int period, int shift)
 {
@@ -146,7 +154,10 @@ static void street(Game *g, int ticks)
     if (index < 0 || !find_post(g,g->town.objects[index],&post)) w->leaving = w->visitor;
     else if (!w->visitor || w->leaving || post.at.x != w->post.x || post.at.y != w->post.y) {
         bool walks = w->visitor && !w->leaving && open_way(g,w->position,post.at);
-        stan_send(w,walks ? w->position : walk_in(g,post.at),post.at,post.left);
+        // Keep the worker placement independent of the previous shooter
+        // location. On reload Stan is already at the end of this walk.
+        w->entrance = walk_in(g,post.at);
+        stan_send(w,walks ? w->position : w->entrance,post.at,post.left);
     }
     if (index >= 0 && every(g,ticks,12*SIM_HZ,0) && (!w->loading || season_gift_ready(g))) stan_act(w,STAN_WISH);
 

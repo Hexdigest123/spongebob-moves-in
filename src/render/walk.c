@@ -1334,6 +1334,44 @@ static void release_builder(Walker *w)
 }
 
 // Score in front-facing coordinates so even ties turn with the site.
+// The workers preview this search with lanes == NULL. Only the actual
+// dispatch checks traffic, so a passing resident can't move a worker.
+static bool builder_seat(const Game *g, Object site, Footprint f, int facing, Cell *seat,
+                         const Rectangle *lanes, int n)
+{
+    int best = INT_MAX;
+    bool rear = facing & 2;
+    for (int y = -2; y <= f.h+1; ++y) {
+        for (int x = -2; x <= f.w+1; ++x) {
+            int dx = f.w-x, dy = f.h-y;
+            int cost = 4*(dx*dx+dy*dy);
+            if (dx && dy) cost += 8;
+            if (!dx && !dy) cost += 6;
+            if (facing & 1 ? dy : dx) ++cost;
+            if (cost >= best) continue;
+            Cell c = {site.x+(rear ? f.w-1-x : x),site.y+(rear ? f.h-1-y : y)};
+            if (!walkable(g,c) || clearing(&g->day,c)) continue;
+            if (lanes && !clear_hop(g,PATRICK,c,c)) continue;
+            Vector2 p = project(c.x,c.y);
+            if (obscured(&g->town,p,rear ? site.kind : -1)) cost += 12;
+            // If traffic forces Patrick onto a worker's lane, try the next
+            // free seat. Keep even a shared landing ahead of cancellation.
+            for (int i = 0; i < n; ++i)
+                if (CheckCollisionPointRec(p,lanes[i])) cost += 1000;
+            if (cost < best) {
+                best = cost;
+                *seat = c;
+            }
+        }
+    }
+    return best != INT_MAX;
+}
+
+bool builder_preferred_seat(const Game *g, Object site, Footprint size, int facing, Cell *seat)
+{
+    return builder_seat(g,site,size,facing,seat,NULL,0);
+}
+
 static void stage_builder(Game *g)
 {
     Walker *w = &g->walkers[PATRICK];
@@ -1348,32 +1386,19 @@ static void stage_builder(Game *g)
     }
     Cell origin = branch ? branch->at : g->day.lots[lot];
     int facing = branch ? branch->facing : day_lot_facing(&g->day,lot);
-    bool rear = facing & 2;
     int kind = branch ? chain_kind(branch->station) : lot_kinds[lot];
     Footprint f = branch ? oriented(footprints[kind],facing) :
                            town_footprint(&g->town,footprints,day_lot_index(&g->day,lot));
-    int best = INT_MAX;
-    for (int y = -2; y <= f.h+1; ++y) {
-        for (int x = -2; x <= f.w+1; ++x) {
-            int u = rear ? f.w-1-x : x, v = rear ? f.h-1-y : y;
-            Cell c = {origin.x+u,origin.y+v};
-            if (!clear_mark(g,PATRICK,c)) continue;
-            int dx = f.w-x, dy = f.h-y;
-            int cost = 4*(dx*dx+dy*dy);
-            if (dx && dy) cost += 8;
-            if (!dx && !dy) cost += 6;
-            if (facing & 1 ? dy : dx) ++cost;
-            if (obscured(&g->town,project(c.x,c.y),rear ? kind : -1)) cost += 12;
-            if (cost < best) {
-                best = cost;
-                w->build_mark = c;
-                w->build_left = 2*(u-v) > f.w-f.h;
-            }
-        }
-    }
+    Rectangle lanes[TOWN_WORK_LIMIT];
+    int n = site_clearance(g,lanes);
+    Cell seat;
+    bool found = builder_seat(g,(Object){kind,origin.x,origin.y},f,facing,&seat,lanes,n);
     interrupt(w,STROLL);
     w->doorway = w->approach = 0;
-    if (best == INT_MAX) {
+    if (found) {
+        w->build_mark = seat;
+        w->build_left = 2*((seat.x-origin.x)-(seat.y-origin.y)) > f.w-f.h;
+    } else {
         // No safe landing even by transfer. Construction can continue alone.
         g->day.builder = 0;
         g->dirty = true;

@@ -4,6 +4,8 @@
 #include "core/city_internal.h"
 #include "core/day_codec.h"
 #include "core/level.h"
+#include "core/outfits.h"
+#include "core/prizes.h"
 #include "render/boardwalk.h"
 #include "render/civilian.h"
 #include "render/homes.h"
@@ -70,7 +72,7 @@ static void tick(int n)
 
 // Use Conch Street's roads and the real Story unlocks, two paid sites and
 // Patrick's normal walk. Both purchases must survive a save round-trip.
-static void neighborhood(void)
+static void conch_street(void)
 {
     reset();
     Town plan;
@@ -104,6 +106,11 @@ static void neighborhood(void)
     game.city = city_import(day,11);
     CHECK(game.city && city_attach(game.city,day));
     story_neighbors(&game);
+}
+
+static void neighborhood(void)
+{
+    conch_street();
     start((Object){CHUM_BUCKET,15,23},1);
     start((Object){MARKET,22,17},1);
     CHECK(!city_work_slots(game.city,day) && day_valid(day));
@@ -114,6 +121,203 @@ static bool same(SitePose a, SitePose b)
 {
     return a.position.x == b.position.x && a.position.y == b.position.y &&
            a.left == b.left && a.walking == b.walking && a.frame == b.frame;
+}
+
+static void check_pair(const SitePose ref[2])
+{
+    CHECK(site_poses(&game,poses) == 2);
+    const Walker *p = &game.walkers[PATRICK];
+    for (int i = 0; i < 2; ++i) {
+        CHECK(same(poses[i],ref[i]));
+        Vector2 v = poses[i].position;
+        if (day->builder && day->builder == p->build_site) {
+            Vector2 d = project(v.x-p->build_mark.x,v.y-p->build_mark.y);
+            CHECK(fabsf(d.x) >= 92 || fabsf(d.y) >= 90);
+        }
+        if (game.winter.guided) {
+            Vector2 d = project(v.x-game.winter.post.x,v.y-game.winter.post.y);
+            CHECK(fabsf(d.x) >= 74 || fabsf(d.y) >= 80);
+        }
+    }
+}
+
+static void toggle_builder(int lot)
+{
+    story_click(&game,day_lot_index(day,lot));
+    CHECK(game.panel == CONSTRUCTION_PANEL && game.construction_lot == lot);
+    editor_action(&game,(Action){ACT_BUILDER,lot});
+    CHECK(game.panel == NO_PANEL);
+}
+
+static void hammering(const SitePose ref[2])
+{
+    SitePose current[2] = {ref[0],ref[1]};
+    const int lots[] = {MARKET_LOT,CHUM_LOT};
+    for (int i = 0; i < 2; ++i)
+        current[i].frame = (game.clock.ticks+37*(lots[i]+1))%WORKER_HAMMER;
+    check_pair(current);
+}
+
+static void reload(void)
+{
+    uint8_t bytes[DAY_SAVE_BYTES];
+    size_t n = day_encode(day,bytes);
+    CHECK(n && day_decode(day,bytes,n) && day_town(day,&game.town));
+    game.clock.ticks = 0;
+    game.winter = (Winter){0};
+    story_neighbors(&game);
+    season_opened(&game);
+}
+
+static void place_shooter(void)
+{
+    day->season.goal = 7;
+    day->season.told = 1;
+    CHECK(season_place(day,&game.town,(Object){BOTTLE_SHOOTER,19,22}));
+    CHECK(story_layout_changed(&game,BOTTLE_SHOOTER));
+    season_opened(&game);
+    day->season.told = 1;
+    CHECK(game.winter.guided && stan_ready(&game.winter));
+}
+
+// The Market worker used to jump 224 projected pixels on tick 77, then
+// jump back on tick 78. Exercise both buttons and a second, longer trip.
+static void dispatch(bool fast, bool shooter)
+{
+    conch_street();
+    game.local_date = 20261223;
+    season_opened(&game);
+    game.neighbors[PATRICK] = (Cell){24,22};
+    walk_reset(&game);
+    // Building the Chum Bucket after the shooter changes Stan's usual
+    // approach even though his post stays put. Test both purchase orders.
+    if (shooter && fast) place_shooter();
+    start((Object){MARKET,22,17},1);
+    tick(6);
+    start((Object){CHUM_BUCKET,15,23},1);
+    if (shooter && !fast) place_shooter();
+    game.fast = fast;
+    tick(70);
+    SitePose ref[2];
+    CHECK(game.clock.ticks == 76 && site_poses(&game,ref) == 2);
+    CHECK(!ref[0].walking && !ref[1].walking && ref[0].frame == 203 && ref[1].frame == 140);
+    int left = day->construction[MARKET_LOT], jelly = day->jelly;
+    toggle_builder(MARKET_LOT);
+    tick(1);
+    CHECK(day->builder == -(MARKET_LOT+1) && game.walkers[PATRICK].build_site == day->builder);
+    hammering(ref);
+    toggle_builder(MARKET_LOT);
+    hammering(ref); // Recall can precede release of the walker's reservation.
+    tick(1);
+    CHECK(!day->builder && day->jelly == jelly && day->construction[MARKET_LOT] == left-(fast ? 40 : 2));
+    hammering(ref);
+
+    game.fast = false;
+    toggle_builder(MARKET_LOT);
+    tick(2);
+    CHECK(day->builder < 0);
+    reload();
+    CHECK(game.winter.guided == shooter);
+    hammering(ref);
+    for (int i = 0; day->builder < 0 && i < 30*SIM_HZ; ++i) {
+        tick(1);
+        hammering(ref);
+    }
+    CHECK(day->builder == MARKET_LOT+1);
+    reload();
+    CHECK(game.winter.guided == shooter && game.walkers[PATRICK].build_site == MARKET_LOT+1);
+    hammering(ref);
+    left = day->construction[MARKET_LOT];
+    tick(30);
+    CHECK(day->construction[MARKET_LOT] == left-60);
+    hammering(ref);
+    toggle_builder(MARKET_LOT);
+    tick(1);
+    CHECK(!day->builder);
+    hammering(ref);
+}
+
+// Compare the same animation ticks with no helper, with a reservation at
+// either address and after recall. Include the interior of the walk edge.
+static void check_lanes(void)
+{
+    SitePose ref[WORKER_WALK+1][2];
+    for (int t = 0; t <= WORKER_WALK; ++t) {
+        game.clock.ticks = t;
+        CHECK(site_poses(&game,ref[t]) == 2);
+    }
+    const int lots[] = {MARKET_LOT,CHUM_LOT};
+    for (int i = 0; i < 2; ++i) {
+        walk_reset(&game);
+        toggle_builder(lots[i]);
+        walk_step(&game,1);
+        CHECK(day->builder && day->builder == game.walkers[PATRICK].build_site);
+        for (int t = 0; t <= WORKER_WALK; ++t) {
+            game.clock.ticks = t;
+            check_pair(ref[t]);
+        }
+        toggle_builder(lots[i]);
+        CHECK(!day->builder);
+        check_pair(ref[WORKER_WALK]);
+    }
+}
+
+static void tight_sites(void)
+{
+    // At the rear-facing corner Patrick has to use the other side of
+    // the site. At (21,22) only the middle of the approach was lost.
+    const struct { Cell at; int facing; } edits[] = {
+        {{0,0},2},{{0,0},3},{{15,5},0},{{7,22},0},{{14,15},1},{{21,22},1},{{12,11},3}
+    };
+    neighborhood();
+    int index = day_lot_index(day,MARKET_LOT);
+    for (size_t i = 0; i < sizeof edits/sizeof edits[0]; ++i) {
+        CHECK(day_move_facing(day,&game.town,index,edits[i].at,edits[i].facing));
+        CHECK(story_layout_changed(&game,MARKET));
+        check_lanes();
+    }
+
+    // Let pedestrians take the usual seat and the nearby alternatives.
+    // Even the other site's worker has to keep the same hammering spot.
+    const struct { Cell at; int facing, wait, lot; } waits[] = {
+        {{14,11},1,108,MARKET_LOT},{{12,31},2,1200,CHUM_LOT},{{25,1},0,1800,MARKET_LOT},
+        {{16,13},3,76,MARKET_LOT}
+    };
+    for (size_t i = 0; i < sizeof waits/sizeof waits[0]; ++i) {
+        CHECK(day_move_facing(day,&game.town,index,waits[i].at,waits[i].facing));
+        CHECK(story_layout_changed(&game,MARKET));
+        walk_reset(&game);
+        game.clock.ticks = 0;
+        walk_step(&game,waits[i].wait);
+        game.clock.ticks = waits[i].wait;
+        SitePose before[2];
+        CHECK(site_poses(&game,before) == 2);
+        toggle_builder(waits[i].lot);
+        walk_step(&game,1);
+        CHECK(day->builder && day->builder == game.walkers[PATRICK].build_site);
+        check_pair(before);
+        toggle_builder(waits[i].lot);
+        CHECK(!day->builder);
+        check_pair(before);
+    }
+
+    // Include the full trip, seated work and the first tick after recall.
+    neighborhood();
+    CHECK(day_move_facing(day,&game.town,index,(Cell){1,6},0));
+    CHECK(story_layout_changed(&game,MARKET));
+    walk_reset(&game);
+    tick(60*SIM_HZ);
+    SitePose ref[2];
+    CHECK(site_poses(&game,ref) == 2);
+    toggle_builder(CHUM_LOT);
+    for (int i = 0; i < 10*SIM_HZ; ++i) {
+        tick(1);
+        hammering(ref);
+    }
+    CHECK(day->builder == CHUM_LOT+1);
+    toggle_builder(CHUM_LOT);
+    tick(1);
+    hammering(ref);
 }
 
 static void first_site(void)
@@ -174,34 +378,60 @@ static void crowded(void)
     CHECK(site_poses(&game,poses) == 1 && same(planted,poses[0]));
 }
 
-// At this shooter position Stan takes the usual Chum Bucket hammering spot.
-// Keep both workers clear of his post even while he's walking up to it.
+// Try every legal shooter position around this pair of sites. Begin each
+// walk outside the scene, as on first placement, with no previous post.
 static void winter_post(void)
 {
     neighborhood();
     game.local_date = 20261224;
     season_opened(&game);
-    day->season.goal = 7; // Place the Bottle Shooter
-    day->season.told = 1;
-    CHECK(season_place(day,&game.town,(Object){BOTTLE_SHOOTER,19,22}));
-    CHECK(story_layout_changed(&game,BOTTLE_SHOOTER));
-    season_live(&game,1,false);
-    CHECK(game.winter.visitor && !stan_ready(&game.winter));
-    Vector2 post = game.winter.post;
-    for (int step = 0; step <= WORKER_WALK; ++step) {
-        CHECK(site_poses(&game,poses) == 2);
-        for (int i = 0; i < 2; ++i) {
-            Vector2 v = project(poses[i].position.x-post.x,poses[i].position.y-post.y);
-            CHECK(fabsf(v.x) >= 48 || fabsf(v.y) >= 73);
+    place_shooter();
+    int index = season_index(day,&game.town), legal = 0;
+    for (int y = 14; y <= 29; ++y) {
+        for (int x = 11; x <= 28; ++x) {
+            if (!day_move_facing(day,&game.town,index,(Cell){x,y},0)) continue;
+            ++legal;
+            CHECK(story_layout_changed(&game,BOTTLE_SHOOTER));
+            game.winter = (Winter){0};
+            season_live(&game,1,true);
+            CHECK(game.winter.visitor && game.winter.guided);
+            if (x == 19 && y == 22) CHECK(!stan_ready(&game.winter));
+            game.clock.ticks = 0;
+            CHECK(site_poses(&game,poses) == 2 && poses[0].walking && poses[1].walking);
+            check_lanes();
+            SitePose ref[2] = {poses[0],poses[1]};
+            // Start the walks together, then hold the last worker frame
+            // while Stan finishes his longer approach.
+            for (int t = 1; t <= 250 && !stan_ready(&game.winter); ++t) {
+                winter_step(&game.winter);
+                if (t <= WORKER_WALK) {
+                    game.clock.ticks = t;
+                    CHECK(site_poses(&game,poses) == 2);
+                }
+                if (t % SIM_HZ == 0) check_pair(ref);
+                if (game.winter.faint) continue;
+                for (int i = 0; i < 2; ++i) {
+                    Vector2 v = poses[i].position, s = game.winter.position;
+                    Vector2 d = project(v.x-s.x,v.y-s.y);
+                    CHECK(fabsf(d.x) >= 48 || fabsf(d.y) >= 73);
+                }
+            }
+            CHECK(stan_ready(&game.winter));
+            check_pair(ref);
         }
-        tick(1);
     }
+    CHECK(legal == 185);
 }
 
 static void checks(void)
 {
     first_site();
     crowded();
+    dispatch(false,false);
+    dispatch(true,false);
+    dispatch(false,true);
+    dispatch(true,true);
+    tight_sites();
     winter_post();
     neighborhood();
     CHECK(poses[0].walking && poses[1].walking);
@@ -328,6 +558,122 @@ static Image picture(void)
     return street();
 }
 
+// Compare the painted bodies above their shadows, with the same lighting
+// and pedestrians. A worker can have a valid pose and still be hidden.
+static void check_painted(Image img, Image ref, bool walking)
+{
+    const Cast *cast = art.cast;
+    CHECK(cast->site_count == 2);
+    for (int i = 0; i < 2; ++i) {
+        Vector2 p = cast->sites[i].position;
+        Vector2 foot = cell_screen(game.camera,p.x,p.y);
+        float z = zoom_scale(game.camera.zoom);
+        int different = 0;
+        for (int y = -55; y < -16; ++y)
+            for (int x = -18; x < 18; ++x) {
+                int u = (int)(foot.x+x*z), v = (int)(foot.y+y*z);
+                CHECK(u >= 0 && u < img.width && v >= 0 && v < img.height);
+                different += ColorToInt(GetImageColor(img,u,v)) != ColorToInt(GetImageColor(ref,u,v));
+            }
+        CHECK(different > 200 && cast->sites[i].walking == walking);
+    }
+}
+
+static Image without_workers(void)
+{
+    CHECK(art.cast->site_count == 2);
+    art.cast->site_count = 0;
+    Image blank = street();
+    art.cast->site_count = 2;
+    return blank;
+}
+
+static void check_hammers(void)
+{
+    Image img = picture();
+    Image blank = without_workers();
+    check_painted(img,blank,false);
+    UnloadImage(blank);
+    UnloadImage(img);
+}
+
+// Backing away from the alternate seats here used to put the Market
+// worker directly behind the Pineapple. Both bodies should still show.
+static void behind_houses(void)
+{
+    neighborhood();
+    int index = day_lot_index(day,MARKET_LOT);
+    CHECK(day_move_facing(day,&game.town,index,(Cell){16,14},3));
+    CHECK(story_layout_changed(&game,MARKET));
+    walk_reset(&game);
+    game.clock.ticks = 76;
+    game.camera = (TownCamera){project(17,21),ZOOM_HOME};
+    SitePose ref[2];
+    CHECK(site_poses(&game,ref) == 2);
+    check_hammers();
+    toggle_builder(MARKET_LOT);
+    tick(1);
+    CHECK(day->builder == -(MARKET_LOT+1));
+    hammering(ref);
+    check_hammers();
+}
+
+// With these gifts and lamps in place both workers switched sides on
+// dispatch. Check what actually shows at 125%, including after a reload.
+static void furnished_street(void)
+{
+    neighborhood();
+    game.local_date = 20270106;
+    season_opened(&game);
+    place_shooter();
+    CHECK(season_launch(day,NULL));
+    day->season.count = 1079;
+    season_told(day);
+    season_told(day);
+    const Cell gifts[] = {
+        {17,27},{25,24},{10,22},{15,30},{13,16},{8,22},{19,28},
+        {17,15},{28,17},{26,17},{16,28},{17,30},{26,24}
+    };
+    for (int i = 0; i < 13; ++i) {
+        CHECK(season_claim(day,i));
+        Object o = {day->prizes[i].kind,gifts[i].x,gifts[i].y};
+        CHECK(prize_place(day,&game.town,i,o,i == 12 || i%2));
+        CHECK(story_layout_changed(&game,o.kind));
+    }
+    buy((Object){SUNSET_LIGHT,10,24});
+    buy((Object){TWIN_LIGHT,19,30});
+    buy((Object){SUNSET_LIGHT,24,24});
+    CHECK(story_layout_changed(&game,-1));
+    CHECK(outfit_earn(day,OUTFIT_SANTA) && outfit_wear(day,SPONGEBOB,OUTFIT_SANTA));
+    CHECK(outfit_earn(day,OUTFIT_TREE) && outfit_wear(day,PATRICK,OUTFIT_TREE));
+    CHECK(outfit_earn(day,OUTFIT_SQUIDWARD_SANTA) && outfit_wear(day,SQUIDWARD,OUTFIT_SQUIDWARD_SANTA));
+    CHECK(day_valid(day) && prizes_placed(day) == 13);
+    game.neighbors[PATRICK] = (Cell){24,22};
+    walk_reset(&game);
+    game.clock.ticks = 533;
+    game.camera = (TownCamera){project(19,20),ZOOM_HOME+1};
+    game.camera.center.y -= 22;
+    SitePose ref[2];
+    CHECK(site_poses(&game,ref) == 2 && game.winter.guided && stan_ready(&game.winter));
+    check_hammers();
+    toggle_builder(MARKET_LOT);
+    for (int i = 1; i <= 130; ++i) {
+        tick(1);
+        CHECK(!game.walkers[PATRICK].teleport && day->builder == (i == 130 ? 1 : -1)*(MARKET_LOT+1));
+        hammering(ref);
+        if (i == 1 || i == 130) check_hammers();
+    }
+    reload();
+    CHECK(game.winter.guided && day->builder == MARKET_LOT+1);
+    check_hammers();
+    hammering(ref);
+    toggle_builder(MARKET_LOT);
+    tick(1);
+    CHECK(!day->builder);
+    hammering(ref);
+    check_hammers();
+}
+
 static void render_checks(void)
 {
     neighborhood();
@@ -335,31 +681,22 @@ static void render_checks(void)
     int index = day_lot_index(day,lot);
     for (int pass = 0; pass < 3; ++pass) {
         tick(pass ? 39 : 13);
-        game.camera = (TownCamera){project(20,19),pass == 0 ? ZOOM_HOME : pass == 1 ? ZOOM_MIN : ZOOM_MAX};
+        game.camera = (TownCamera){project(17,22),pass == 0 ? ZOOM_HOME : pass == 1 ? ZOOM_MIN : ZOOM_MAX};
         game.sky_ticks = pass == 2 ? NIGHT : MIDDAY;
         uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
         size_t bytes = day_encode(day,before);
         Image img = picture();
-        Cast *cast = art.cast;
-        CHECK(cast->site_count == 2);
-        cast->site_count = 0;
-        Image ref = street();
+        Image ref = without_workers();
         CHECK(bytes && day_encode(day,after) == bytes && !memcmp(before,after,bytes));
-        cast->site_count = 2;
-        // Check for painted pixels above each contact shadow, including at
-        // night, and for an untouched stripe through the countdown digits.
-        for (int i = 0; i < 2; ++i) {
-            Vector2 p = cast->sites[i].position;
-            Vector2 foot = cell_screen(game.camera,p.x,p.y);
-            float z = zoom_scale(game.camera.zoom);
-            int different = 0;
-            for (int y = -55; y < -16; ++y)
-                for (int x = -18; x < 18; ++x) {
-                    int u = (int)(foot.x+x*z), v = (int)(foot.y+y*z);
-                    CHECK(u >= 0 && u < img.width && v >= 0 && v < img.height);
-                    different += ColorToInt(GetImageColor(img,u,v)) != ColorToInt(GetImageColor(ref,u,v));
-                }
-            CHECK(different > 200 && cast->sites[i].walking == (pass == 0));
+        check_painted(img,ref,pass == 0);
+        // The two workers and the Market timer can span more than a full
+        // screen at maximum zoom. Pan back to check its digits and hit box.
+        if (pass == 2) {
+            UnloadImage(ref);
+            UnloadImage(img);
+            game.camera.center = project(24,18);
+            img = picture();
+            ref = without_workers();
         }
         Rectangle box = object_box(&game,&art,game.town.objects[index],game.town.flipped[index]);
         float s = .72f+zoom_scale(game.camera.zoom)*.28f;
@@ -367,6 +704,7 @@ static void render_checks(void)
         CHECK(pick_object(&game,&art,click) == index);
         for (int x = -24; x <= 24; ++x) {
             int u = (int)(click.x+x*s), v = (int)click.y;
+            CHECK(u >= 0 && u < img.width && v >= 0 && v < img.height);
             CHECK(ColorToInt(GetImageColor(img,u,v)) == ColorToInt(GetImageColor(ref,u,v)));
         }
         UnloadImage(ref);
@@ -439,6 +777,28 @@ static void city_checks(const char *dir)
             if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
     CHECK(city_branch_move(city,&game.town,b->id,(Cell){-8,1},3));
     CHECK(story_layout_changed(&game,-1) && site_poses(&game,poses) == 2 && poses[1].position.x < 0);
+    // Replay both entrances on the outer parcels. The Grill's potential
+    // seats used to cut the neighboring house's walk short.
+    CHECK(city_quote(city,(Cell){-2,0},&q) && city_purchase(city,q));
+    for (int y = 0; y < DAY_EDGE; ++y)
+        for (int x = -2*DAY_EDGE; x < -DAY_EDGE; ++x)
+            if (city_obstacle(city,(Cell){x,y})) CHECK(city_clear(city,(Cell){x,y},0));
+    CHECK(city_house_move(city,&game.town,h->id,(Cell){-14,6},1));
+    CHECK(city_branch_move(city,&game.town,b->id,b->at,0));
+    CHECK(story_layout_changed(&game,-1));
+    game.clock.ticks = 9;
+    SitePose pair[2];
+    CHECK(site_poses(&game,pair) == 2 && pair[0].walking && pair[1].walking);
+    int target = branch_target(b->station,b->number);
+    restaurant_select(&game,b->id);
+    editor_action(&game,(Action){ACT_BRANCH_BUILDER,target});
+    walk_step(&game,1);
+    CHECK(day->builder == -target && game.walkers[PATRICK].build_site == day->builder);
+    check_pair(pair);
+    restaurant_select(&game,b->id);
+    editor_action(&game,(Action){ACT_BRANCH_BUILDER,-target});
+    CHECK(!day->builder);
+    check_pair(pair);
     CHECK(city_branch_finish(city,b->id,branch_skip_cost(b)));
     CHECK(site_poses(&game,poses) == 1 && !b->construction);
     city_houses_away(city,h->construction,false);
@@ -494,7 +854,11 @@ int main(int argc, char **argv)
     CHECK(art_load(&art));
     if (!film) city_checks(argc == 3 ? argv[2] : NULL);
     if (argc == 3) review(argv[2],film);
-    else render_checks();
+    else {
+        render_checks();
+        behind_houses();
+        furnished_street();
+    }
     art_unload(&art);
     city_free(game.city);
     CloseWindow();

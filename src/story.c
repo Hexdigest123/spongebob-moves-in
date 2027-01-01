@@ -198,6 +198,7 @@ bool story_layout_changed(Game *g, int kind)
     }
     if (city_home_count(g->city)) city_houses_replan(g->city);
     home_spots(g);
+    season_layout_changed(g);
     walk_layout_changed(g,kind);
     return true;
 }
