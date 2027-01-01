@@ -12,6 +12,8 @@ typedef enum {
 } HauntKind;
 
 typedef enum { HAUNT_NO_MEAL, HAUNT_EATS, HAUNT_DRINKS } HauntMeal;
+// A transient serving, independent of both the pantry and the kitchen's order.
+typedef enum { NO_DISH, RYE_DISH, PATTY_DISH, KEBOB_DISH } HauntDish;
 
 typedef struct {
     HauntKind kind;

@@ -26,7 +26,8 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                    WORKSHOP_PANEL, POLICE_PANEL, LEASH_PANEL, DAILY_PANEL, OUTING_PANEL, FINDS_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
-                        RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL } Panel;
+                         RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
+                         HAUNT_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef struct { SlotState state; FirstDay day; } SaveSlot;
@@ -85,7 +86,7 @@ typedef enum {
     ACT_FESTIVAL_ACCEPT, ACT_FESTIVAL_LOG, ACT_FESTIVAL_STOP, ACT_FESTIVAL_CANCEL,
     ACT_FESTIVAL_CLAIM, ACT_FESTIVAL_STORAGE,
     ACT_PENNANT_MOVE, ACT_PENNANT_STORE, ACT_PENNANT_RESTORE,
-    ACT_SEASON_SHEET
+    ACT_SEASON_SHEET, ACT_HAUNT, ACT_HAUNT_PANEL, ACT_HAUNT_SERVE
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
 enum { PROJECT_MENU, PROJECT_LOG, PROJECT_CANCEL };
@@ -270,6 +271,8 @@ typedef struct {
     CoinDash coin;
     GaryState gary;
     Winter winter; // Filled by the winter event, drawn in Story towns only.
+    HauntStreet haunts;
+    int haunt_guest, haunt_opened; // Panel selection by kind and event, independent of the street list.
     int companion; // Selected leash outing.
     float jelly_side; // Smoothly swing the tethered jellyfish through turns.
     bool jelly_tethered;
@@ -638,6 +641,7 @@ Rectangle object_box(const Game *g, const Art *art, Object object, int flipped);
 const Image *object_mask(const Game *g, const Art *art, Object object, int facing);
 Vector2 building_door(Object house, int facing);
 void walk_reset(Game *g);
+int walk_surface(const Game *g, Cell c); // Cost to a visiting walker: blocked 0, road 1, sand 3.
 void walk_layout_changed(Game *g, int changed_kind);
 void walk_home_arrival(Game *g, int who);
 void walk_step(Game *g, int ticks);

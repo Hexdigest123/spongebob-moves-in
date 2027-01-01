@@ -385,7 +385,7 @@ void editor_update(Game *game, const Art *art, float dt)
     Action hit = inside ? menus(game, art, false) : (Action){ACT_BLOCK, 0};
     bool on_resident = hit.type == ACT_RESIDENT && hit.value >= 0;
     game->over_world = (hit.type == ACT_NONE || on_resident || hit.type == ACT_CIVILIAN || hit.type == ACT_GARY ||
-                        hit.type == ACT_CLAIM_FIND) && game->panel == NO_PANEL;
+                        hit.type == ACT_HAUNT || hit.type == ACT_CLAIM_FIND) && game->panel == NO_PANEL;
     bool destination = game->panel == DESTINATION_PANEL;
     bool land = game->panel == LAND_PANEL && game->city;
     if (land) game->over_world = hit.type == ACT_CITY_PICK;
@@ -487,6 +487,13 @@ void editor_update(Game *game, const Art *art, float dt)
     }
     // Let wheel zoom and a map drag start on a walking resident, but never
     // turn the release into an accidental building click underneath them.
+    if (hit.type == ACT_HAUNT || (game->pressed && game->pressed_action.type == ACT_HAUNT)) {
+        // A moving guest is identified by kind, never a shifting draw index.
+        if (click && game->pressed_action.type == ACT_HAUNT)
+            editor_action(game,game->pressed_action);
+        if (released) end_drag(game);
+        return;
+    }
     if (hit.type == ACT_GARY || (game->pressed && game->pressed_action.type == ACT_GARY)) {
         if (released && !game->panning && game->pressed_action.type == ACT_GARY)
             editor_action(game,game->pressed_action);

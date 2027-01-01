@@ -2,6 +2,7 @@
 #define TOWN_WALK_H
 
 #include "core/day.h"
+#include "core/haunts.h"
 #include <raylib.h>
 
 enum { WALK_RANGE = 8, DOOR_TICKS = SIM_HZ/2 }; // Local outings and traffic detours.
@@ -60,6 +61,23 @@ typedef struct {
     float shoulder; // Projected offset, eased in and out at a turn.
     unsigned random;
 } GaryState;
+
+// These outings never reserve a resident's next step or use a saved slot.
+typedef struct {
+    Haunt pose;
+    HauntDish dish;
+    Cell from, to;
+    float step;
+    int direction, rest, strides;
+} HauntWalk;
+
+typedef struct {
+    HauntWalk guests[H_GUESTS];
+    int opened, invited, count;
+    HauntKind visible[H_GUESTS];
+    Cell door;
+    unsigned random;
+} HauntStreet;
 
 bool walk_obscured(const Town *town, Vector2 p);
 

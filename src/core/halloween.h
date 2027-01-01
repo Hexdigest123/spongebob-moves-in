@@ -41,6 +41,7 @@ bool halloween_guest(const FirstDay *day, int guest);
 bool halloween_can_start(const FirstDay *day, int order);
 bool halloween_start(FirstDay *day, int order);
 bool halloween_collect(FirstDay *day);
+HauntDish halloween_dish(const FirstDay *day, int guest); // Ready to serve, subject to wallet room
 bool halloween_serve(FirstDay *day, int guest); // What the current goal requests
 bool halloween_claim_episode(FirstDay *day); // Pesky Poltergeists
 

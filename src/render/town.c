@@ -1028,7 +1028,7 @@ static void snail(const Game *g, const Art *art)
         draw_sprite(art->ui[UI_BUBBLE],(Rectangle){feet.x-radius,feet.y-.5f*box.height-radius,
                                                    2*radius,2*radius},fade(WHITE,.88f));
     } else draw_shadow(feet,box.width,.46f,.9f);
-    if (hover_actor(g,box) && g->drag_food < 0) {
+    if (hover_actor(g,box) && g->drag_food < 0 && pick_haunt(g,art,g->pointer) < 0) {
         const Shader *shader = silhouette_shader();
         if (shader) BeginShaderMode(*shader);
         for (int i = 0; i < 8; ++i) {
@@ -1069,7 +1069,7 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         } else if (who == PATRICK) draw_lift(g,art,box,WHITE,false);
         else draw_routine(g,art,who,box,WHITE);
     } else {
-        if (!doorway && hover_actor(g,box)) {
+        if (!doorway && hover_actor(g,box) && (g->drag_food >= 0 || pick_haunt(g,art,g->pointer) < 0)) {
             const Shader *shader = art->cast->masking ? NULL : silhouette_shader();
             if (shader) BeginShaderMode(*shader);
             actor_outline(g,art,who,box);
@@ -1110,7 +1110,8 @@ static void draw_ghost(const Game *g, const Art *art, int index)
     float solid = h.kind >= HAUNT_KINDS ? 1 : h.kind == HAUNT_RUSTY ? 1-.3f*night : .7f;
     Rectangle box = haunt_box(g,&h);
     draw_shadow(haunt_foot(g,&h),box.width,.47f,h.opacity*(.7f-.45f*night));
-    if (hover_actor(g,box) && g->drag_food < 0) draw_haunt_outline(g,art,&h,fade(HL_GOLD,h.opacity));
+    if (hover_actor(g,haunt_reach(g,&h)) && g->drag_food < 0 && pick_haunt(g,art,g->pointer) == (int)h.kind)
+        draw_haunt_outline(g,art,&h,fade(HL_GOLD,h.opacity));
     draw_haunt(g,art,&h,fade(WHITE,h.opacity*solid));
     draw_haunt_dish(g,art,index,fade(WHITE,h.opacity));
 }
@@ -1899,7 +1900,7 @@ static int pick_lot(const Game *game, const Art *art, Vector2 point, int64_t *de
     return -1;
 }
 
-static bool walker_in_front(const Game *g, Vector2 point, float base)
+static bool resident_in_front(const Game *g, Vector2 point, float base)
 {
     if (g->gary.visible) {
         Rectangle b = gary_box(g);
@@ -1914,11 +1915,28 @@ static bool walker_in_front(const Game *g, Vector2 point, float base)
         Rectangle b = resident_box(g,i);
         if (CheckCollisionPointRec(point,b) && (resident_foreground(g,i) || b.y+b.height > base)) return true;
     }
+    return false;
+}
+
+static int front_haunt(const Game *g, const Art *art, Vector2 point, float *row)
+{
+    *row = -INFINITY;
+    int guest = -1;
     for (int i = 0; i < haunt_count(g); ++i) {
         const Haunt h = haunt_at(g,i);
-        if (haunt_foot(g,&h).y > base && CheckCollisionPointRec(point,haunt_box(g,&h))) return true;
+        // Equal rows paint later guests on top, then the lot at that row.
+        if (h.x+h.y < *row || !haunt_hit(g,art,&h,point)) continue;
+        *row = h.x+h.y;
+        guest = h.kind;
     }
-    return false;
+    return guest;
+}
+
+static bool walker_in_front(const Game *g, const Art *art, Vector2 point, float base)
+{
+    float row;
+    return resident_in_front(g,point,base) ||
+           (front_haunt(g,art,point,&row) >= 0 && depth_screen(g->camera,2.*row) > base);
 }
 
 static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t lot, bool *fish)
@@ -1935,11 +1953,23 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
             break;
         }
         if (home_sprite_id(hit) || before_lot(s,lot) || !home_sprite_hit(g,art,s,point)) continue;
-        if (!walker_in_front(g,point,depth_screen(g->camera,s.depth))) hit = s;
+        if (!walker_in_front(g,art,point,depth_screen(g->camera,s.depth))) hit = s;
     }
     free_home_view(near);
     if (fish) *fish = hit.fish;
     return home_sprite_id(hit);
+}
+
+int pick_haunt(const Game *g, const Art *art, Vector2 point)
+{
+    if (point.x == -1 && point.y == -1) return -1;
+    float depth;
+    int guest = front_haunt(g,art,point,&depth);
+    if (guest < 0 || resident_in_front(g,point,depth_screen(g->camera,2.*depth))) return -1;
+    int64_t lot;
+    pick_lot(g,art,point,&lot);
+    if (lot >= 2.*depth || (has_city_sprites(g) && pick_address(g,art,point,lot,NULL))) return -1;
+    return guest;
 }
 
 CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
@@ -1956,6 +1986,8 @@ int pick_object(const Game *g, const Art *art, Vector2 point)
 {
     int64_t depth;
     int i = pick_lot(g,art,point,&depth);
+    float row;
+    if (i >= 0 && g->tool == BROWSE && front_haunt(g,art,point,&row) >= 0 && 2.*row > depth) return -1;
     if (i >= 0 && has_city_sprites(g) && pick_address(g,art,point,depth,NULL)) return -1;
     return i;
 }

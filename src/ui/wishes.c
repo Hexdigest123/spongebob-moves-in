@@ -4,6 +4,7 @@
 #include "core/counter.h"
 #include "core/quests.h"
 #include "render/homes.h"
+#include "render/haunts.h"
 #include "render/civilian.h"
 #include "render/lighting.h"
 #include "render/scenery.h"
@@ -522,6 +523,10 @@ void wish_markers(Ui *ui)
         Rectangle pet = gary_box(g);
         if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet)))
             ui->act = (Action){ACT_GARY,0};
+    }
+    if (ui->live && !shore && !carrying && cloud < 0 && haunt_count(g)) {
+        int guest = pick_haunt(g,ui->art,g->pointer);
+        if (guest >= 0) ui->act = (Action){ACT_HAUNT,guest};
     }
     if (!shore) civilian_markers(ui,closest_meal);
 }

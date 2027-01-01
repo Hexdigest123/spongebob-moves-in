@@ -250,6 +250,7 @@ void animate_steps(Game *g, int ticks)
             gait->weight = fminf(1,fmaxf(0,gait->weight+(walking ? .22f : -.16f)));
         }
         winter_step(&g->winter);
+        haunts_step(g);
     }
 }
 
@@ -1686,13 +1687,18 @@ void end_sheet(void)
     EndTextureMode();
 }
 
-void draw_rig(const RigData *r, const RigMatrix *pose, Texture2D skin, Vector2 origin, Vector2 scale,
-              Vector3 points[2048])
+void rig_project(const RigData *r, const RigMatrix *pose, Vector2 origin, Vector2 scale, Vector3 points[2048])
 {
     for (int i = 0; i < r->vertices; ++i) {
         Vector3 p = vertex(&r->points[i],pose);
         points[i] = (Vector3){origin.x+scale.x*p.x,origin.y+scale.y*p.y,-.5f+.09f*p.z};
     }
+}
+
+void draw_rig(const RigData *r, const RigMatrix *pose, Texture2D skin, Vector2 origin, Vector2 scale,
+              Vector3 points[2048])
+{
+    rig_project(r,pose,origin,scale,points);
     triangles(r,points,0,r->body_triangles,skin,false);
 }
 

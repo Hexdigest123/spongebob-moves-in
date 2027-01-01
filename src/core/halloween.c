@@ -300,22 +300,39 @@ static void fed(FirstDay *day, int guest)
     if (!day->season.done) day->halloween.served = 0;
 }
 
+HauntDish halloween_dish(const FirstDay *day, int guest)
+{
+    if (!halloween_guest(day,guest) || !day->season.told) return NO_DISH;
+    const Halloween *h = &day->halloween;
+    int goal = day->season.goal;
+    if (guest == H_SLASHER_GUEST)
+        return goal == H_SLASHER && day->kitchen.stock[BURGER] ? PATTY_DISH : NO_DISH;
+    if (guest == H_JENKINS_GUEST) {
+        bool wants = h->first ? goal == H_FIVE : goal == H_FIRST || goal >= H_PATCH;
+        return wants && h->rye ? RYE_DISH : NO_DISH;
+    }
+    if (guest < HAUNT_CASPER || guest > HAUNT_GOOBER || goal < H_CASPER ||
+        (h->served & (1 << (guest-HAUNT_CASPER)))) return NO_DISH;
+    if (goal == H_KEBOBS) return h->order == H_KEBOB && !h->ticks ? KEBOB_DISH : NO_DISH;
+    if (!h->first || !h->rye || (goal == H_CASPER && guest != HAUNT_CASPER)) return NO_DISH;
+    return RYE_DISH;
+}
+
 bool halloween_serve(FirstDay *day, int guest)
 {
-    if (!halloween_guest(day,guest) || !day->season.told) return false;
+    HauntDish dish = halloween_dish(day,guest);
+    if (!dish) return false;
     Halloween *h = &day->halloween;
     int goal = day->season.goal;
-    if (guest == H_SLASHER_GUEST) {
-        if (goal != H_SLASHER || !day->kitchen.stock[BURGER] ||
-            !day_credit(day,(Payout){meal_coins(BURGER),1,0})) return false;
+    if (dish == PATTY_DISH) {
+        if (!day_credit(day,(Payout){meal_coins(BURGER),1,0})) return false;
         --day->kitchen.stock[BURGER];
         season_action(day);
         return true;
     }
     if (guest == H_JENKINS_GUEST) {
         bool first = !h->first;
-        if (!h->rye || (first ? goal != H_FIRST && goal < H_PATCH : goal != H_FIVE) ||
-            !day_credit(day,(Payout){130,first ? 101 : 1,0})) return false;
+        if (!day_credit(day,(Payout){130,first ? 101 : 1,0})) return false;
         --h->rye;
         if (first) {
             h->first = 1;
@@ -326,17 +343,13 @@ bool halloween_serve(FirstDay *day, int guest)
         if (!first || goal == H_FIRST) season_action(day);
         return true;
     }
-    if (guest < HAUNT_CASPER || guest > HAUNT_GOOBER || goal < H_CASPER ||
-        (h->served & (1 << (guest-HAUNT_CASPER)))) return false;
-    if (goal == H_KEBOBS) {
-        if (h->order != H_KEBOB || h->ticks || !day_credit(day,(Payout){50,halloween_menu[H_KEBOB].xp+1,0}))
-            return false;
+    if (dish == KEBOB_DISH) {
+        if (!day_credit(day,(Payout){50,halloween_menu[H_KEBOB].xp+1,0})) return false;
         h->order = H_EMPTY;
         fed(day,guest);
         return true;
     }
-    if (!h->first || !h->rye || (goal == H_CASPER && guest != HAUNT_CASPER) ||
-        !day_credit(day,(Payout){130,1,0})) return false;
+    if (!day_credit(day,(Payout){130,1,0})) return false;
     --h->rye;
     // Median of BonusPaytables 100 for 9016, paid in resource 51 here.
     season_earn(day,30);

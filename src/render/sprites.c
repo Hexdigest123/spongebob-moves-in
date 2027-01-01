@@ -670,7 +670,18 @@ static void load_cast(Art *art, LoadReport *report)
         [H_ANGLER_GUEST] = "characters/angler-fish/parts/AnglerFish_Bare.png",
         [H_SLASHER_GUEST] = "characters/slasher-mcgee/parts/SlasherMcGee_Bare.png"
     };
-    for (int i = 0; i < H_GUESTS; ++i) load_texture(&cast->haunt_skin[i],NULL,guests[i],false,report);
+    for (int i = 0; i < H_GUESTS; ++i) {
+        Image img = {0};
+        load_texture(&cast->haunt_skin[i],&img,guests[i],false,report);
+        if (!img.data) continue;
+        size_t count = (size_t)img.width*img.height;
+        const Color *pixels = img.data;
+        unsigned char *bits = cast->haunt_mask[i] = calloc((count+7)/8,1);
+        if (!bits) ++report->failed;
+        else for (size_t j = 0; j < count; ++j)
+            if (pixels[j].a >= 118) bits[j/8] |= 1u << (j%8); // Same .46 cutoff as the rig shader.
+        UnloadImage(img);
+    }
     // The catalog has no Portrait_EvilCasperGhost_Angry. Keep his expression
     // independent of whether the street is visible during the scene.
     cast->casper_portrait = LoadRenderTexture(384,384);

@@ -861,6 +861,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         if (game->tool == BROWSE) {
             hud = story_hud(&ui);
             finds_button(&ui);
+            haunt_button(&ui);
         }
     }
     town_sign(&ui);
@@ -943,6 +944,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case JAIL_PANEL: jail_panel(&ui); break;
         case OUTING_PANEL: outing_panel(&ui); break;
         case FINDS_PANEL: finds_panel(&ui); break;
+        case HAUNT_PANEL: haunt_panel(&ui); break;
         case LEASH_PANEL: leash_panel(&ui); break;
         case DECOR_PANEL: decor_panel(&ui); break;
         case PENNANT_PANEL: pennant_panel(&ui); break;

@@ -100,6 +100,8 @@ PickupHud story_hud(Ui *ui);
 void finds_map(Ui *ui);
 void finds_button(Ui *ui);
 void finds_panel(Ui *ui);
+void haunt_button(Ui *ui);
+void haunt_panel(Ui *ui);
 void ui_balance(Ui *ui, UiImage icon, int value, float x);
 void task_tracker(Ui *ui);
 void task_panel(Ui *ui);

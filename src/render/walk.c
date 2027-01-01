@@ -3,6 +3,7 @@
 #include "core/city_route.h"
 #include "core/level.h"
 #include "core/streets.h"
+#include "render/haunts.h"
 
 #include <limits.h>
 #include <math.h>
@@ -178,6 +179,8 @@ void walk_reset(Game *g)
     for (int i = 0; i < RESIDENT_COUNT; ++i)
         if (g->walkers[i].lagoon_guest && day_built(&g->day,LAGOON_LOT)) stage_lagoon(g,i);
     gary_reset(g);
+    g->haunts = (HauntStreet){0};
+    haunts_refresh(g);
 }
 
 // Reserve the untravelled part of each hop, even if a meal freezes it.
@@ -266,6 +269,12 @@ static bool paved(const Game *g, Cell c)
 {
     if (expanded(g)) return city_street(g->city,c);
     return town_inside(c) && g->town.paths[c.y][c.x];
+}
+
+int walk_surface(const Game *g, Cell c)
+{
+    if (!walkable(g,c) || clearing(&g->day,c) || day_find_at(&g->day,c) >= 0) return 0;
+    return paved(g,c) ? 1 : 3;
 }
 
 // Keep local searches bounded regardless of how many parcels are owned.
@@ -1400,6 +1409,7 @@ static void cancel_retreat(Game *g)
 // pedestrian. Retain the current hop unless the new building covers it.
 void walk_layout_changed(Game *g, int changed_kind)
 {
+    haunts_refresh(g);
     g->encounters.snag = false;
     if (g->encounters.retreat) {
         cancel_retreat(g);

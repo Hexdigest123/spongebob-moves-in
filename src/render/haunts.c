@@ -5,10 +5,12 @@
  * covered. The street draws the ghosts see-through at any hour and Rusty only
  * at night, when the light pass adds the glow (src/render/lighting.c). */
 #include "render/haunts.h"
+#include "core/halloween.h"
 
 #include <math.h>
 #include <rlgl.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 // The Cyclops swings his arms 67 px to one side. Leave room for the aura there.
 enum { WIDE = 176, TALL = 144, BASE = 120, SS = 3, COLS = 3 };
@@ -97,6 +99,7 @@ void haunts_free(Cast *cast)
     for (int i = 0; i < H_GUESTS; ++i) {
         rig_free(&cast->haunts[i]);
         if (cast->haunt_skin[i].id) UnloadTexture(cast->haunt_skin[i]);
+        free(cast->haunt_mask[i]);
     }
     if (cast->haunt_sheet.id) UnloadRenderTexture(cast->haunt_sheet);
     if (cast->casper_portrait.id) UnloadRenderTexture(cast->casper_portrait);
@@ -202,12 +205,22 @@ static Vector2 guest_lips(const RigData *r, const RigMatrix *pose, const Haunt *
 
 void pose_haunts(const Game *g, const Art *art)
 {
-    const int n = haunt_count(g);
+    int n = haunt_count(g);
+    Haunt figures[H_GUESTS];
+    for (int i = 0; i < n; ++i) figures[i] = haunt_at(g,i);
+    if (g->panel == HAUNT_PANEL && g->haunt_opened == g->day.season.opened) {
+        // Fill only empty sheet cells. Even a completely blocked street
+        // leaves all five ghosts recognizable on their order cards.
+        bool posed[H_GUESTS] = {0};
+        for (int i = 0; i < n; ++i) posed[figures[i].kind] = true;
+        for (int i = 0; i < H_GUESTS; ++i)
+            if (!posed[i] && halloween_guest(&g->day,i)) figures[n++] = (Haunt){.kind=i};
+    }
     if (!n) return;
     Cast *cast = art->cast;
     begin_sheet(cast->haunt_sheet,cast->cutout);
     for (int i = 0; i < n; ++i) {
-        const Haunt h = haunt_at(g,i);
+        const Haunt h = figures[i];
         const RigData *r = &cast->haunts[h.kind];
         RigMatrix pose[48];
         Vector3 points[2048];
@@ -243,33 +256,75 @@ Rectangle haunt_reach(const Game *g, const Haunt *h)
     return (Rectangle){foot.x-.5f*z*WIDE,foot.y-z*BASE,z*WIDE,z*TALL};
 }
 
-static void draw_cell(const Game *g, const Art *art, const Haunt *h, Color tint)
+// Input can precede posing this frame. Sample the same rig and skin at the
+// pointer, without a GPU readback or a one-frame lag on a turn. An opaque
+// triangle at any depth is enough; later triangles belong to the same guest.
+bool haunt_hit(const Game *g, const Art *art, const Haunt *h, Vector2 point)
+{
+    if (h->opacity <= 0 || !CheckCollisionPointRec(point,haunt_reach(g,h)) || !art->cast) return false;
+    const RigData *r = &art->cast->haunts[h->kind];
+    const unsigned char *mask = art->cast->haunt_mask[h->kind];
+    Texture2D skin = art->cast->haunt_skin[h->kind];
+    if (!mask || !r->points) return false;
+    RigMatrix pose[48];
+    Vector3 points[2048];
+    strike(r,h,g->clock,pose);
+    float z = scale_of(h->kind)*zoom_scale(g->camera.zoom);
+    Vector2 origin = haunt_foot(g,h);
+    origin.y += z*floor_of(h->kind);
+    rig_project(r,pose,origin,(Vector2){h->left ? -z : z,-z},points);
+    for (int i = 0; i < r->body_triangles; ++i) {
+        const uint16_t *idx = &r->indices[3*i];
+        Vector3 a = points[idx[0]], b = points[idx[1]], c = points[idx[2]];
+        float det = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+        if (fabsf(det) < .0001f) continue;
+        float v = ((point.x-a.x)*(c.y-a.y)-(point.y-a.y)*(c.x-a.x))/det;
+        float w = ((point.y-a.y)*(b.x-a.x)-(point.x-a.x)*(b.y-a.y))/det;
+        if (v < 0 || w < 0 || v+w > 1) continue;
+        const float *p = r->points[idx[0]].uv, *q = r->points[idx[1]].uv, *s = r->points[idx[2]].uv;
+        float x = ((1-v-w)*p[0]+v*q[0]+w*s[0])*skin.width;
+        float y = ((1-v-w)*p[1]+v*q[1]+w*s[1])*skin.height;
+        int col = (int)fminf(skin.width-1,fmaxf(0,x)), row = (int)fminf(skin.height-1,fmaxf(0,y));
+        size_t bit = (size_t)row*skin.width+col;
+        if (mask[bit/8] & (1u << (bit%8))) return true;
+    }
+    return false;
+}
+
+static void draw_cell(const Art *art, const Haunt *h, Rectangle box, Color tint)
 {
     Texture2D sheet = art->cast->haunt_sheet.texture;
     Rectangle src = {SS*WIDE*(h->kind%COLS),sheet.height-SS*TALL*(h->kind/COLS+1),
                      h->left ? -SS*WIDE : SS*WIDE,-SS*TALL};
-    DrawTexturePro(sheet,src,haunt_reach(g,h),(Vector2){0},0,tint);
+    DrawTexturePro(sheet,src,box,(Vector2){0},0,tint);
+}
+
+void draw_haunt_card(const Art *art, const Haunt *h, Vector2 foot)
+{
+    BeginShaderMode(art->cast->resolve);
+    draw_cell(art,h,(Rectangle){foot.x-WIDE/2,foot.y-BASE,WIDE,TALL},WHITE);
+    EndShaderMode();
 }
 
 void draw_haunt(const Game *g, const Art *art, const Haunt *h, Color tint)
 {
     const Cast *cast = art->cast;
     if (!cast->masking) BeginShaderMode(cast->resolve);
-    draw_cell(g,art,h,tint);
+    draw_cell(art,h,haunt_reach(g,h),tint);
     if (!cast->masking) EndShaderMode();
 }
 
 void draw_haunt_aura(const Game *g, const Art *art, const Haunt *h, Color tint)
 {
     BeginShaderMode(art->cast->haunt_aura);
-    draw_cell(g,art,h,tint);
+    draw_cell(art,h,haunt_reach(g,h),tint);
     EndShaderMode();
 }
 
 void draw_haunt_outline(const Game *g, const Art *art, const Haunt *h, Color tint)
 {
     BeginShaderMode(art->cast->haunt_outline);
-    draw_cell(g,art,h,tint);
+    draw_cell(art,h,haunt_reach(g,h),tint);
     EndShaderMode();
 }
 

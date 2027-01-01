@@ -610,7 +610,7 @@ static bool covered(const Game *g, const LightScene *scene, Sprite s, const Art 
         for (int i = 0; i < haunt_count(g); ++i) {
             const Haunt h = haunt_at(g,i);
             if (h.kind < HAUNT_KINDS || h.opacity <= 0 || haunt_foot(g,&h).y <= base) continue;
-            if (CheckCollisionPointRec(p,haunt_box(g,&h)) || CheckCollisionPointRec(p,haunt_dish_box(g,art,i)))
+            if (haunt_hit(g,art,&h,p) || CheckCollisionPointRec(p,haunt_dish_box(g,art,i)))
                 return true;
         }
         for (int i = 0; i < RESIDENT_COUNT; ++i) {

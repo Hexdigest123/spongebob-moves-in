@@ -3,12 +3,14 @@
 #include "core/boardwalk.h"
 #include "core/level.h"
 #include "core/daily.h"
+#include "core/halloween.h"
 #include "core/prizes.h"
 #include "city_menu.h"
 #include "core/quests.h"
 #include "core/selling.h"
 #include "platform/intro.h"
 #include "render/hunt.h"
+#include "render/haunts.h"
 #include "render/homes.h"
 #include "ui/widgets.h"
 
@@ -99,6 +101,7 @@ void story_finds_step(Game *g, int ticks)
 {
     if (g->mode != STORY || g->tool != BROWSE || ticks <= 0) return;
     unsigned arrived = city_finds_step(g->city,&g->day,&g->town,ticks);
+    if (arrived && g->haunts.invited) haunts_refresh(g);
     g->dirty |= arrived != 0;
     g->pending_finds |= arrived;
     if (g->panel == FINDS_PANEL) g->pending_finds = 0;
@@ -1210,6 +1213,10 @@ void story_click(Game *g, int index)
         return;
     }
     int kind = g->town.objects[index].kind;
+    if (kind == RIB_EYE && index == season_index(&g->day,&g->town)) {
+        story_action(g,(Action){ACT_HAUNT_PANEL,-1});
+        return;
+    }
     if (orchard_kind(kind)) {
         Object o = g->town.objects[index];
         story_action(g,(Action){ACT_HARVEST_TREE,day_tree_at(&g->day,(Cell){o.x,o.y})});
@@ -2247,9 +2254,57 @@ static void allowance_action(Game *g, Action action)
     }
 }
 
+static void guest_action(Game *g, Action action)
+{
+    FirstDay *d = &g->day;
+    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 ||
+        !halloween_guest(d,H_JENKINS_GUEST)) return;
+    int guest = action.value;
+    if (g->panel == NO_PANEL) {
+        if (action.type == ACT_HAUNT) {
+            if (!halloween_guest(d,guest) || !haunt_count(g) || !g->haunts.guests[guest].pose.opacity) return;
+        } else if (action.type == ACT_HAUNT_PANEL && guest == -1) {
+            guest = H_JENKINS_GUEST;
+            for (int i = 0; i < H_GUESTS; ++i)
+                if (halloween_dish(d,i)) {
+                    guest = i;
+                    break;
+                }
+        } else return;
+        story_deselect(g);
+        g->message_time = 0;
+        g->haunt_guest = guest;
+        g->haunt_opened = d->season.opened;
+        g->panel = HAUNT_PANEL;
+        return;
+    }
+    if (g->panel != HAUNT_PANEL || g->haunt_opened != d->season.opened) return;
+    if (action.type == ACT_HAUNT_PANEL && halloween_guest(d,guest)) {
+        g->haunt_guest = guest;
+        return;
+    }
+    // A changed target or dish between press and release cancels the sale.
+    guest = g->haunt_guest;
+    HauntDish dish = halloween_dish(d,guest);
+    if (action.type != ACT_HAUNT_SERVE || !dish || action.value != guest + H_GUESTS*(int)dish) return;
+    int coins = d->kitchen.coins, xp = d->kitchen.xp, count = d->season.count;
+    if (!haunt_serve(g,guest)) {
+        editor_message(g,"No room for the reward. Your order is still ready.");
+        return;
+    }
+    g->panel = NO_PANEL;
+    int earned = d->season.count-count;
+    editor_message(g,TextFormat("+%d coins   +%d XP%s",d->kitchen.coins-coins,d->kitchen.xp-xp,
+                                 earned ? TextFormat("   +%d Ectoplasm",earned) : ""));
+}
+
 void story_action(Game *g, Action action)
 {
     if (g->panel == SOUND_PANEL || g->panel == TALK_PANEL) return;
+    if (action.type == ACT_HAUNT || action.type == ACT_HAUNT_PANEL || action.type == ACT_HAUNT_SERVE) {
+        guest_action(g,action);
+        return;
+    }
     if (action.type == ACT_COUNTER || (action.type != ACT_SPEED &&
         (g->panel == COUNTER_PANEL || g->panel == COUNTER_EDIT_PANEL))) {
         counter_action(g,action);
@@ -2532,6 +2587,7 @@ void story_action(Game *g, Action action)
                 return;
             }
             g->pending_finds &= ~(1u<<value);
+            if (g->haunts.invited) haunts_refresh(g);
             if (wood) pickup_begin(g,PANTRY_WOOD,0,0);
             else pickup_reward(g,g->pointer,(Payout){0,paid.xp,paid.amount});
             if (wood) editor_message(g,TextFormat("+%d driftwood   /   %d in Pantry (I)",paid.amount,day_driftwood(d)));

@@ -63,6 +63,7 @@ typedef struct {
     float shooter_frame; // The one in the sheet.
     RigData haunts[H_GUESTS];
     Texture2D haunt_skin[H_GUESTS];
+    unsigned char *haunt_mask[H_GUESTS]; // One bit per source texel for posed hits.
     RenderTexture2D haunt_sheet, casper_portrait;
     Vector2 haunt_hand[H_GUESTS], haunt_mouth[H_GUESTS], angler_lamp; // Pixels from the feet, facing right.
     Shader cutout, resolve, fur, ride_cutout, ride_shadow, haunt_aura, haunt_outline;
@@ -129,6 +130,7 @@ void cast_free(Cast *cast);
 // leave the cutout shader active. A model's y points up, so scale.y is negative.
 // points returns where the vertices went.
 void begin_sheet(RenderTexture2D sheet, Shader cutout);
+void rig_project(const RigData *rig, const RigMatrix *pose, Vector2 origin, Vector2 scale, Vector3 points[2048]);
 void draw_rig(const RigData *rig, const RigMatrix *pose, Texture2D skin, Vector2 origin, Vector2 scale,
               Vector3 points[2048]);
 void end_sheet(void);

@@ -44,13 +44,13 @@ add_library(town_view src/render/projection.c src/render/town.c src/render/walk.
     src/render/fur.c src/render/companions.c src/render/gary.c src/render/life_ring.c
     src/render/hunt.c src/render/net.c src/render/bubble_ride.c src/render/civilian.c src/render/homes.c
     src/render/rides.c src/render/rides_state.c src/render/winter.c src/render/haunts.c
-    src/render/haunts_state.c)
+    src/render/haunts_state.c src/render/haunts_walk.c)
 target_link_libraries(town_view PUBLIC town_core PkgConfig::RAYLIB)
 add_library(town_play src/editor.c src/story.c src/clearing.c src/clear_brush.c src/ui/clearing.c src/ui/cake.c src/ui/menus.c src/ui/widgets.c
     src/ui/production.c src/ui/story.c src/ui/title.c src/ui/pickups.c
     src/ui/tasks.c src/ui/neighborhood.c src/ui/wishes.c src/ui/level.c src/ui/fishing.c
     src/ui/work.c src/ui/fields.c src/ui/decor.c src/ui/activities.c src/destination.c src/ui/destination.c
-    src/dialogue_lines.c src/halloween_lines.c src/ui/dialogue.c src/ui/recipes.c src/ui/construction.c
+    src/dialogue_lines.c src/halloween_lines.c src/ui/dialogue.c src/ui/haunts.c src/ui/recipes.c src/ui/construction.c
     src/ui/beach.c src/ui/films.c src/ui/school.c src/ui/lab.c src/ui/tiki.c src/ui/tiki_cast.c
     src/ui/leash.c src/ui/lagoon.c src/ui/outings.c src/ui/finds.c src/ui/museum.c src/ui/passport.c
     src/ui/allowance.c src/ui/cinema.c src/ui/jail.c src/ui/housing.c src/city_menu.c src/ui/city.c
@@ -189,11 +189,11 @@ if(BUILD_TESTING)
                   civilian_save civilian_wishes civilian_meal expansion demand city_menu
                   branches branch_jobs branch_save shake_branch_save counter_save counter_mapping branch_render
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
-                  prizes prizes_play prizes_render winter_render season season_frame haunts_render halloween halloween_cast)
+                  prizes prizes_play prizes_render winter_render season season_frame haunts_render halloween halloween_cast halloween_guests)
         add_executable(${test}_test tests/${test}_test.c)
         if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_frame)$")
             target_link_libraries(${test}_test PRIVATE town_core)
-        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|halloween)$")
+        elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|halloween|halloween_guests)$")
             target_link_libraries(${test}_test PRIVATE town_play)
         elseif(test MATCHES "^(core|catalog|production|day|day_save|streets|level|fishing|quests|destinations|preferences|selling|workshop|market|orchard|drinks|elapsed|police|kelp|ticki|leash|daily|pearl|allowance|gene|critic|manray|progression|save_recovery|city|terrain|city_route|city_stroke|signed_day|outer_save)$")
             target_link_libraries(${test}_test PRIVATE town_core)
@@ -208,7 +208,7 @@ if(BUILD_TESTING)
     endforeach()
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
-    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render winter_render haunts_render PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+    set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render winter_render haunts_render halloween_guests PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
     # It compares a few thousand pictures, which takes minutes with the sanitizers.
     set_tests_properties(haunts_render PROPERTIES TIMEOUT 900)
 endif()
