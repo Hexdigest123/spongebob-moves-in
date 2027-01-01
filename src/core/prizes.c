@@ -1,6 +1,26 @@
 #include "core/prizes.h"
 
-bool prize_kind(int kind) { return kind > 0 && kind < MAX_KINDS && prize_kinds[kind]; }
+int prize_from_code(int code)
+{
+    if (code <= 0) return 0;
+    int found = 0;
+    for (int kind = 1; kind < KIND_COUNT; ++kind) {
+        if (prize_kinds[kind] != code) continue;
+        if (found) return 0;
+        found = kind;
+    }
+    return found;
+}
+
+int prize_code(int kind)
+{
+    if (kind <= 0 || kind >= KIND_COUNT) return 0;
+    int code = prize_kinds[kind];
+    // Two rows sharing a code would make both prizes impossible to restore.
+    return prize_from_code(code) == kind ? code : 0;
+}
+
+bool prize_kind(int kind) { return prize_code(kind) != 0; }
 
 int prize_count(const FirstDay *day, int kind)
 {

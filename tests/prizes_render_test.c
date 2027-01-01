@@ -24,8 +24,8 @@
 } } while (0)
 
 // This table takes the place of prize_kinds.c: things the Story doesn't sell.
-const bool prize_kinds[MAX_KINDS] = {
-    [BENCH]=true, [MAILBOX]=true, [CORAL]=true, [HOSPITAL]=true, [LIGHTHOUSE]=true, [CLAM]=true
+const int prize_kinds[MAX_KINDS] = {
+    [BENCH]=BENCH, [MAILBOX]=MAILBOX, [CORAL]=CORAL, [HOSPITAL]=HOSPITAL, [LIGHTHOUSE]=LIGHTHOUSE, [CLAM]=CLAM
 };
 
 enum { MIDDAY = 300*SIM_HZ, NIGHT = 750*SIM_HZ };
