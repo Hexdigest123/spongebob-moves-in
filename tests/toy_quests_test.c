@@ -1,6 +1,6 @@
 /* HEX-791: no goal, inventory, mood or discovery writes on either route.
  * Only the map, visitor animation and future prize store need adapters. */
-#include "core/toy_quests.h"
+#include "core/toy_progress.h"
 #include "core/day_codec.h"
 #include "core/elapsed.h"
 #include "core/level.h"
@@ -70,20 +70,47 @@ static void boundaries(void)
 
 static ToyPress press(void) { return toy_press(&q,&w); }
 
-// Keep the isolated snapshot with the ordinary town. No private save format.
+// Pair the ordinary Story image and trial payload in memory. Publish neither
+// until both decode. The simulated calendar supplies today and left separately.
+typedef struct {
+    uint8_t story[DAY_SAVE_BYTES], progress[TOY_PROGRESS_BYTES];
+    size_t size, bytes;
+} Pair;
+
+static void save_pair(Pair *pair)
+{
+    pair->size = day_encode(&day,pair->story);
+    pair->bytes = toy_progress_write(&q,pair->progress,sizeof pair->progress);
+    CHECK(pair->size && pair->bytes == (q.phase == TOY_NEW ? 0 : TOY_PROGRESS_BYTES));
+}
+
+static bool load_pair(const Pair *pair)
+{
+    ToyQuests next = {.revision=q.revision};
+    FirstDay restored;
+    Town map;
+    if (pair->bytes) {
+        if (!toy_progress_read(&next,pair->progress,pair->bytes)) return false;
+    } else toy_interrupt(&next); // No part in this town.
+    if (!day_decode(&restored,pair->story,pair->size) || !day_town(&restored,&map)) return false;
+    day = restored;
+    town = map;
+    q = next;
+    w = (ToyWorld){.day=&day,.town=&town,.today=w.today,.left=w.left};
+    toy_sync(&q,&w);
+    return true;
+}
+
 static void reopen(void)
 {
-    static uint8_t bytes[DAY_SAVE_BYTES];
-    size_t n = day_encode(&day,bytes);
-    CHECK(n && toy_quests_valid(&q));
-    ToyQuests kept = q;
-    q = (ToyQuests){0};
-    memset(&day,0,sizeof day);
-    CHECK(day_decode(&day,bytes,n) && day_town(&day,&town));
-    q = kept;
-    toy_interrupt(&q);
-    toy_sync(&q,&w);
-    CHECK(day_valid(&day) && toy_quests_valid(&q));
+    static Pair before, after;
+    uint64_t revision = q.revision;
+    save_pair(&before);
+    CHECK(load_pair(&before) && day_valid(&day) && toy_quests_valid(&q));
+    CHECK(q.revision > revision && !q.readiness && q.chase == TOY_HIDDEN && !q.target);
+    save_pair(&after);
+    CHECK(before.size == after.size && !memcmp(before.story,after.story,before.size));
+    CHECK(before.bytes == after.bytes && !memcmp(before.progress,after.progress,before.bytes));
 }
 
 static void setup(int seed, int speed)
@@ -117,6 +144,38 @@ static void setup(int seed, int speed)
     CHECK(day_valid(&day) && !season_untold(&day));
 }
 
+static void switch_towns(void)
+{
+    static Pair a, b, empty;
+    setup(192,1);
+    save_pair(&empty);
+    CHECK(!empty.bytes && toy_begin(&q,&w) && toy_speak(&q,&w) == 590);
+    save_pair(&b);
+    CHECK(empty.size == b.size && !memcmp(empty.story,b.story,b.size));
+    setup(165,1);
+    CHECK(toy_begin(&q,&w) && toy_speak(&q,&w) == 590);
+    save_pair(&a);
+    CHECK(!memcmp(a.progress,b.progress,b.bytes) && memcmp(a.story,b.story,b.size));
+    ToyPress first = press();
+    ToyQuests here = q;
+    FirstDay old = day;
+    --b.bytes;
+    CHECK(!load_pair(&b) && SAME(q,here) && SAME(day,old));
+    ++b.bytes;
+    --b.size;
+    CHECK(!load_pair(&b) && SAME(q,here) && SAME(day,old));
+    ++b.size;
+    CHECK(load_pair(&b) && day.random != old.random && toy_speak(&q,&w) == 590);
+    CHECK(!toy_ack(&q,&w,first,590));
+    ToyPress second = press();
+    CHECK(load_pair(&a) && day.random == old.random && toy_speak(&q,&w) == 590);
+    CHECK(!toy_ack(&q,&w,first,590) && !toy_ack(&q,&w,second,590));
+    CHECK(toy_ack(&q,&w,press(),590));
+    CHECK(load_pair(&empty) && q.phase == TOY_NEW && toy_begin(&q,&w));
+    CHECK(toy_speak(&q,&w) == 590 && !toy_ack(&q,&w,first,590) && !toy_ack(&q,&w,second,590));
+    CHECK(toy_ack(&q,&w,press(),590));
+}
+
 static void advance(int ticks)
 {
     CHECK(ticks >= 0);
@@ -142,6 +201,9 @@ static void exchange(int scene)
     for (; row <= g->last; ++row) {
         CHECK(toy_speak(&q,&w) == row && toy_speak(&q,&w) == row);
         ToyPress p = press();
+        reopen();
+        CHECK(toy_speak(&q,&w) == row && !toy_ack(&q,&w,p,row));
+        p = press();
         CHECK(toy_ack(&q,&w,p,row) && !toy_ack(&q,&w,p,row));
         CHECK(toy_quests_valid(&q));
         ++run.pages;
@@ -167,11 +229,15 @@ static void place(int did, int cost, int minutes)
     run.costs += cost;
     ++run.sites;
     log_action(goal,did == 10010 || did == 10011 ? "start" : "place",did,0,0);
+    reopen();
     if (!minutes) return;
     advance(q.build_ticks-1);
     CHECK(q.goal == goal && !site(TOY_FINISH,did));
     p = press();
     advance(1);
+    CHECK(!toy_site(&q,&w,p,TOY_FINISH,did));
+    p = press();
+    reopen();
     CHECK(!toy_site(&q,&w,p,TOY_FINISH,did));
     CHECK(!site(TOY_FINISH,20075) && site(TOY_FINISH,did) && !site(TOY_FINISH,did));
     CHECK(toy_quests_valid(&q));
@@ -201,6 +267,7 @@ static ToyResult commit(ToyVerb verb, int did, int unit)
     ToyResult r = act(p,verb,did,unit);
     CHECK(r.status == TOY_DONE && q.kitchen.serial == p.serial+1 && toy_quests_valid(&q));
     CHECK(act(p,verb,did,unit).status == TOY_REFUSED);
+    reopen();
     if (verb == TOY_START) run.costs += toy_recipe(did)->price;
     run.income += r.paid.coins;
     log_action(goal,names[verb],did,unit,r.learned);
@@ -386,6 +453,8 @@ static ToyResult last_order(void)
     ToyPress p = press();
     CHECK(act(p,TOY_SERVE,9103,3047).status == TOY_OWED);
     ToyKitchen debt = q.kitchen;
+    reopen();
+    CHECK(SAME(q.kitchen,debt));
     ToyPendingOrders pending;
     CHECK(!toy_orders_finished(&q,&pending) && !pending.batches);
     CHECK(pending.delivery == TOY_BRITTLE && pending.recipient == 3047);
@@ -463,6 +532,24 @@ static void owed_with_batches(void)
     exchange(2088);
     for (int i = 1; i <= 25; ++i) {
         brittle(i,28);
+        if (i == 2) {
+            // A drawn miss still owes the bonus. The delivery keeps its
+            // serial until the portion and payout can both be committed.
+            int coins = day.kitchen.coins;
+            day.kitchen.coins = INT_MAX;
+            ToyPress order = press();
+            CHECK(act(order,TOY_SERVE,TOY_BRITTLE,3047).status == TOY_OWED);
+            uint32_t drawn = q.kitchen.random;
+            reopen();
+            CHECK(!q.kitchen.owed_recipe && q.kitchen.owed_bonus == 3 && !q.kitchen.misses);
+            CHECK(q.kitchen.serial == order.serial && q.kitchen.random == drawn);
+            day.kitchen.coins = coins;
+            CHECK(act(order,TOY_SERVE,TOY_BRITTLE,3047).status == TOY_REFUSED);
+            ToyResult paid = serve(TOY_BRITTLE,3047);
+            CHECK(!paid.learned && paid.paid.xp == 16 && q.kitchen.misses == 1);
+            CHECK(q.kitchen.random == drawn);
+            continue;
+        }
         if (i < 25) serve(TOY_BRITTLE,3047);
         if (i == 1) exchange(2092);
     }
@@ -473,6 +560,9 @@ static void owed_with_batches(void)
     CHECK(act(old,TOY_SERVE,TOY_BRITTLE,3047).status == TOY_OWED);
     ToyKitchen debt = q.kitchen;
     CHECK(debt.owed_recipe == 9127 && debt.owed_bonus == 4 && debt.serial == old.serial);
+    ToyPress retry = press();
+    reopen();
+    CHECK(SAME(q.kitchen,debt) && act(retry,TOY_SERVE,TOY_BRITTLE,3047).status == TOY_REFUSED);
     close_winter();
     renew();
     ToyPendingOrders pending;
@@ -611,6 +701,8 @@ static void awards(void)
 {
     CHECK(prize_count(&day,-1) == 0 && !q.given);
     CHECK(prize_win(&day,SNOW_GLOBE));
+    reopen();
+    CHECK(prize_count(&day,SNOW_GLOBE) == 1 && toy_owed_prize(&q,1) == 20081);
     FirstDay before = day;
     while (prize_count(&day,-1) < PRIZE_LIMIT) CHECK(prize_win(&day,CANDY_ARCH));
     for (int i = 0; i < TOY_EPISODES; ++i) {
@@ -853,6 +945,12 @@ static void pudding_at_doll(void)
     make(9117);
     make(9107);
     int nuts = toy_stock(&q.kitchen,10010);
+    w.toast_held = 1;
+    toy_interrupt(&q);
+    refuse(TOY_START,9104,0);
+    ToyPress reserved = press();
+    reopen();
+    CHECK(!w.toast_held && act(reserved,TOY_START,9104,0).status == TOY_REFUSED);
     start(9104);
     CHECK(!day.kitchen.stock[TOAST] && toy_stock(&q.kitchen,10010) == nuts-1);
     unfinished(1u << TOY_BAKERY,0,0);
@@ -901,6 +999,13 @@ static void all_stations_at_doll(void)
     unsigned all = 0;
     for (int i = 0; i < TOY_TREE; ++i) {
         CHECK(jobs[i] && (int)toy_recipe(jobs[i])->station == i);
+        if (i == TOY_JUICE) {
+            w.apple_held = 2;
+            toy_interrupt(&q);
+            refuse(TOY_START,9120,0);
+            reopen();
+            CHECK(!w.apple_held && day.kitchen.stock[APPLE] == 2);
+        }
         start(jobs[i]);
         all |= 1u << i;
         unfinished(all,0,0);
@@ -929,7 +1034,14 @@ static void interrupted_shot(int target, ToyMotion outcome)
 {
     // Even when the next shot has the same actor, target and pose, a real
     // interruption must invalidate the last queued outcome.
-    ToyPress stale = {0};
+    CHECK(motion(TOY_APPROACH,target));
+    ToyPress hit = press();
+    reopen();
+    CHECK(motion(TOY_APPROACH,target) && !toy_motion(&q,&w,hit,TOY_SHOULDER,TOY_DOUBLE,target));
+    CHECK(motion(TOY_SHOULDER,target));
+    ToyPress stale = press();
+    reopen();
+    CHECK(!motion(outcome,target));
     for (int i = 0; i < 5; ++i) {
         tap(target,outcome);
         CHECK(!toy_motion(&q,&w,stale,outcome,TOY_DOUBLE,target));
@@ -1116,6 +1228,7 @@ static void refund(bool cancel)
 int main(int argc, char **argv)
 {
     boundaries();
+    switch_towns();
     admission();
     early_lesson();
     owed_with_batches();

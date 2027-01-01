@@ -1711,13 +1711,58 @@ XP/jelly bonus, including on Cheer. The desktop uses one bonus table per
 recipient where tables 1 and 104 overlap. Cheer overrides a wish and pays zero
 base coins and XP. Only Fran and the four workers receive Cheer.
 
-Size for later planning: `random` and `serial` 4 bytes each; eight
-`{did,ticks}` pairs of 2+2; `learned` 2; three pending DIDs 2 each;
-`owed_bonus` 1; stock 31; next yields 2; `misses`, `wave`, `irritable`
-1 each. Total **85 field bytes**, 88 in memory. Reserve **96 payload
-bytes** for the kitchen, or 104 with a separate 8-byte part header, leaving
-745 of the projected 849 bytes for other Toy Factory records. Encode fields
-individually if integrated. No part or tag has been allocated.
+### Toy Factory progress · isolated payload (HEX-791)
+
+`src/core/toy_progress.{h,c}` encodes `ToyQuests` and its `ToyKitchen`
+in **112 bytes**: one version byte, 26 story bytes and 85 kitchen bytes.
+`toy_progress_write` checks `toy_quests_valid` including `toy_valid`, omits
+valid `TOY_NEW` with zero bytes and returns `SIZE_MAX` on invalid state or
+insufficient room. Both failures leave the buffer unchanged. For a present
+payload `toy_progress_read` requires the exact size, version and identical
+validated re-encoding before replacing the destination. An empty record
+is invalid. This experiment has no tag, wrapper, file or calendar hook.
+
+| Offset (zero-based) | Version 1 fields in order |
+|---|---|
+| 0 | Version byte `1`. |
+| 1–8 | Two LE32: opening date of the admitted winter, source goal DID (including 2080999 and 2092111). |
+| 9–20 | Six LE16: next row, reading row, owned/placed/built masks in `toy_sites` order, construction ticks. Zero ticks can still await `TOY_FINISH` and its XP. |
+| 21–26 | Six bytes: phase (new 0 omitted, active 1, timeout 2, paused 3, captured 4, retired 5), quiet ticks, count, earned/paid/given episode masks. |
+| 27–34 | Two LE32: kitchen RNG and action serial. |
+| 35–66 | Eight pairs of LE16 product DID and remaining ticks in `ToyStation` order. A nonzero DID with zero ticks is ready. |
+| 67–75 | Four LE16: learned mask, owed dish, recipient, drawn recipe (zero for a miss or no discovery); one byte for the actual bonus. |
+| 76–106 | 31 stock bytes: 9008, 9100–9127, 10010, 10011. Ordinary Toast and Apple stay in the Story pantry. |
+| 107–111 | Five bytes: next chestnut and cranberry yields, misses, wave, mood bits for 3045/3046/3047/3048/3050 from low to high. |
+
+Keep the payload paired with the same Story image. Save on `TOY_OWED`
+even when the serial stays unchanged. A timeout may show 771 over the
+unheard first row of another exchange. Capture preserves the reunion and
+retirement across expiry. Only acceptance of a **new** prize sets `given`;
+an existing `SNOW_GLOBE` in `PRIZ` leaves the new globe due.
+
+On cold start zero the destination. For a reload or town switch, stage
+`ToyQuests next = {.revision=live.revision}` from the outgoing controller.
+Read into `next`, or call `toy_interrupt(&next)` on omission. The reader
+advances the revision and clears the shot and input state. Discard old UI
+callbacks, rebuild reservations and `ToyWorld`, and restage any uncaught
+double. A fresh approach and shoulder hit are required.
+
+Later, validate the restored Story, signed site receipts and rent separately.
+Check the three masks and outstanding construction against the receipts.
+Earlier completed purchases may precede their goal or even admission;
+retain their own placed/stored flag. Never infer storage from `(0,0)` or
+`(-1,-1)`. Rebuild Town, sync the attached City and run the placement
+trial's `toy_street_valid` before publishing either half. Verify
+`season_valid` and the saved winter for active work.
+Apply elapsed time once from the shared checkpoint, update the calendar,
+then `toy_sync` before input. A later winter alone cannot resume a paused
+story. These checks need the full map and clock outside this payload.
+
+Run `ctest -R '^toy_(progress|quests|kitchen)$' --output-on-failure`.
+`tests/toy_progress_test.c` fixes the byte layout, including seed 165's
+blocked 25th serving, and checks malformed inputs and every short buffer.
+`tests/toy_quests_test.c` reopens disposable paired images during dialogue,
+construction, deliveries and chases, and switches towns at the same row.
 
 ### Toy Factory quests · isolated trial (HEX-791)
 
@@ -1876,13 +1921,12 @@ missing ingredients and pickup times. Keep the next order and station
 shortcuts in reach, especially the Seed Shop and café. Keep retry and
 stored-site recovery visible.
 
-**Optional-state estimate only.** The controller adds 26 field bytes:
-opening and goal 8, two rows 4, three site masks and build ticks 8,
-phase/quiet/count 3, earned/paid/given 3. Exclude transient inputs and
-chase staging. With the kitchen's 96-byte allowance, eleven potential site
-records at 11 bytes each (DID 2, signed x/y 4 each, facing 1), four 4-byte
-rent clocks, an 8-byte clock checkpoint, one version byte and one 8-byte
-part header, budget **276 bytes**. This leaves 573 of the projected 849.
+**Optional-state estimate.** Add eleven potential site records at 11
+bytes each (DID 2, signed x/y 4 each, facing 1), four separate 4-byte
+rent clocks, an 8-byte clock checkpoint and an 8-byte part header to the
+[112-byte trial](#toy-factory-progress--isolated-payload-hex-791).
+That projects to **265 bytes**, 11 below the **276-byte** allowance.
+Keep the full allowance until the combined record is measured.
 Recheck the shared capacity and map IDs before integration. No native
 struct dump, new part or bytes in an untouched town.
 
@@ -2808,7 +2852,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 
 | What to find | Path | Linear |
 |---|---|---|
-| Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
+| Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and player saves. |
+| Toy Factory story and kitchen payload | `src/core/toy_progress.{h,c}`, `tests/{toy_progress,toy_quests}_test.c`, `CMakeLists.txt` | HEX-791 · [112-byte layout and restore contract](#toy-factory-progress--isolated-payload-hex-791). Tests only; no Story dispatch entry. |
 | Toy Factory quest controller, dialogue and endings | `src/core/toy_quests.{h,c}`, `tests/toy_quests_test.c`, `CMakeLists.txt` | HEX-791 · [Trial, inputs, measurements and integration](#toy-factory-quests--isolated-trial-hex-791). Core only. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
