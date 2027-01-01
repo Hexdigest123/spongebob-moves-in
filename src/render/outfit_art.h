@@ -41,6 +41,8 @@ static inline float shape_shift(Rectangle shape, Rectangle body)
 }
 // Is a point on the body or what reaches past it? Not in the corners between them.
 bool resident_hit(const Game *g, int who, Rectangle body, Vector2 point, float margin);
+// Street hover and input follow the last drawn throw, including the outfit.
+bool street_hit(const Game *g, const Art *art, int who, Rectangle body, Vector2 point, float margin);
 
 // The supplied portrait of an outfit, for the wardrobe. Also for one that's still locked.
 Texture2D outfit_picture(const Art *art, int outfit);

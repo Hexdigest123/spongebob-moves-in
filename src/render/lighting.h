@@ -20,6 +20,7 @@ float light_source(const Game *g, const Art *art, Object o, int index, int facin
 Color fixture_color(int kind, int mode);
 Image light_mask(int kind, Image source);
 Image rear_light_mask(int kind, Image source);
+Vector2 snow_threshold(int kind, int facing);
 Image spill_gradient(void);
 void lamp_preview(const Art *art, int kind, int mode, Rectangle box, bool flipped);
 

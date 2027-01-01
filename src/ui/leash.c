@@ -32,7 +32,7 @@ static const char *blocked(const Game *g)
     if (d->visits[SPONGEBOB]) return "SpongeBob is visiting home";
     if (contest_member(d,SPONGEBOB)) return "Finish the grill contest first";
     if (d->work[SPONGEBOB].phase == WORK_READY) return "Collect the dance reward first";
-    if (season_task(d,SPONGEBOB)) return season_busy(g,SPONGEBOB);
+    if (season_busy(g,SPONGEBOB)) return season_busy(g,SPONGEBOB);
     int trip = day_trip(d,SPONGEBOB);
     if (trip >= 0) return d->trips[trip].ticks ? "SpongeBob is fishing" : "Collect the catch first";
     if (!ui_activity_available(g,SPONGEBOB)) return "SpongeBob is busy";

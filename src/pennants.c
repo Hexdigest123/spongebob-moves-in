@@ -6,7 +6,7 @@
 static size_t first_pennant(const Game *g)
 {
     int slots[PRIZE_LIMIT];
-    return (size_t)(day_storage_count(&g->day)+prize_cards(&g->day,slots));
+    return (size_t)(day_storage_count(&g->day)+prize_cards(&g->day,slots)+(g->day.snow.fort == FORT_STORED));
 }
 
 size_t stored_pennants(const Game *g)
@@ -18,7 +18,8 @@ size_t stored_pennants(const Game *g)
 
 size_t decoration_count(const Game *g)
 {
-    return (size_t)(day_storage_count(&g->day)+prizes_stored(&g->day,-1))+stored_pennants(g);
+    return (size_t)(day_storage_count(&g->day)+prizes_stored(&g->day,-1)+(g->day.snow.fort == FORT_STORED))+
+           stored_pennants(g);
 }
 
 size_t storage_cards(const Game *g) { return first_pennant(g)+stored_pennants(g); }

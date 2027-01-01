@@ -382,6 +382,12 @@ static void storage(Ui *ui)
                          (Action){ACT_RESTORE_DECOR,lot},true);
         ++n;
     }
+    if (d->snow.fort == FORT_STORED) {
+        if (n >= first && n-first < STORED_PER_PAGE)
+            storage_card(ui,(int)(n-first),visible,FORT_SQUIDWARD,0,"Rent paused",
+                         (Action){ACT_SNOW_PLACE,FORT_SQUIDWARD},true);
+        ++n;
+    }
     int slots[PRIZE_LIMIT], cards = prize_cards(d,slots);
     for (int i = 0; i < cards && n < first+visible; ++i, ++n) {
         if (n < first) continue;

@@ -8,12 +8,14 @@
 #include "render/jellies.h"
 #include "render/encounters.h"
 #include "render/winter.h"
+#include "render/snowball.h"
 #include "core/city.h"
 #include "core/housing.h"
 #include "core/branches.h"
 #include "core/counter.h"
 #include "core/pennants.h"
 #include "core/season.h"
+#include "core/snow.h"
 #include "audio.h"
 #include "pickups.h"
 #include <stddef.h>
@@ -28,7 +30,7 @@ typedef enum { NO_PANEL, BUILD_PANEL, PAUSE_PANEL, HELP_PANEL, RESET_PANEL,
                       MUSEUM_PANEL, COOKOFF_PANEL, PASSPORT_PANEL, ALLOWANCE_PANEL, CINEMA_PANEL, JAIL_PANEL,
                        SAVE_ERROR_PANEL, BRUSH_PANEL, HOUSES_PANEL, HOUSE_PANEL, CITY_PANEL,
                         RESTAURANT_PANEL, PLANT_PANEL, COUNTER_PANEL, COUNTER_EDIT_PANEL, PENNANT_PANEL,
-                        WARDROBE_PANEL, SEASON_PANEL, SOUND_ERROR_PANEL } Panel;
+                        WARDROBE_PANEL, SEASON_PANEL, SOUND_ERROR_PANEL, SNOW_PANEL } Panel;
 typedef enum { SANDBOX, STORY } Mode;
 typedef enum { SLOT_FREE, SLOT_SAVED, SLOT_INVALID } SlotState;
 typedef enum { NO_SOUND_NOTICE, SOUND_SAVE_PENDING, SOUND_SAVE_SUCCESS } SoundNotice;
@@ -95,6 +97,8 @@ typedef enum {
     ACT_SEASON_SHEET,
     ACT_SEASON, ACT_SEASON_START, ACT_SEASON_CLAIM, ACT_SEASON_REWARD, ACT_SEASON_PLACE,
     ACT_SEASON_FIND, ACT_SEASON_LAUNCH, ACT_SEASON_STORAGE, ACT_STAN,
+    ACT_SNOW, ACT_SNOW_START, ACT_SNOW_CLAIM, ACT_SNOW_PICK, ACT_SNOW_FIGHT,
+    ACT_SNOW_PLACE, ACT_FORT_STORE, ACT_FORT_RENT,
     ACT_OUTFITS, ACT_WEAR, ACT_TUXEDO_PANEL, ACT_TUXEDO_START, ACT_TUXEDO_CLAIM
 } ActionType;
 enum { CITY_GROWTH, CITY_DEMAND, CITY_SHOPS, CITY_PROJECTS, CITY_TABS, CITY_ROWS = 4 };
@@ -232,7 +236,8 @@ typedef struct {
     bool counter_festival;
     Payout counter_rewards; // Combine live pickups until the HUD can show them.
     Panel finds_return;
-    int pending_talk;
+    int pending_talk, talk_pause;
+    int snow_pick; // First fighter's resident number plus one; zero before selection.
     int replay; // selected film + 1, consumed by the platform loop
     unsigned films_available;
     Panel films_return;
@@ -281,6 +286,7 @@ typedef struct {
     CoinDash coin;
     GaryState gary;
     Winter winter; // Filled by the winter event, drawn in Story towns only.
+    Snowballs snowballs;
     int companion; // Selected leash outing.
     float jelly_side; // Smoothly swing the tethered jellyfish through turns.
     bool jelly_tethered;
@@ -570,6 +576,16 @@ void draw_meal(const Game *g, const Art *art, int who, Rectangle body);
 void draw_receiving(const Game *g, const Art *art, int who, Rectangle body);
 void draw_celebration(const Game *g, const Art *art, int who, Rectangle body, Color tint);
 void animate_steps(Game *g, int ticks);
+void snow_step(Game *g);
+bool snow_busy(const Game *g, int who);
+float snow_spot_cost(const Game *g, int kind, Cell c);
+void pose_snowballs(const Game *g, const Art *art);
+Rectangle snow_shake(const Game *g, int kind, Rectangle box);
+void draw_house_snow(const Art *art, int kind, int facing, Rectangle box);
+unsigned snow_ahead(const Game *g, float depth);
+void draw_snowballs(const Game *g, const Art *art, unsigned mask);
+float snow_duck(const Game *g, int who);
+void draw_struck(const Thrower *t, Vector2 foot, float height, float scale);
 void rig_mood(const Game *g, int who, const RigData *rig, RigMatrix *pose);
 void rig_cook(const RigData *rig, RigMatrix *pose, int who, float frame);
 static inline float chef_frame(const Game *g, int who)
@@ -594,6 +610,9 @@ void draw_gary_layer(const Art *art, Rectangle box, bool left, Color tint);
 void season_opened(Game *g);
 void season_live(Game *g, int ticks, bool waiting);
 void season_action(Game *g, Action action);
+void story_place_snow(Game *g, int kind);
+bool snow_pay_waiting(const FirstDay *day);
+bool snow_can_send(const Game *g, int who);
 bool season_became_ready(const FirstDay *before, const FirstDay *now);
 bool season_gift_ready(const Game *g); // A reward on the track can be claimed.
 const char *season_busy(const Game *g, int who); // Why someone on a job of the event can't start another, or NULL
@@ -670,6 +689,9 @@ void walk_reset(Game *g);
 void walk_layout_changed(Game *g, int changed_kind);
 void walk_home_arrival(Game *g, int who);
 void walk_step(Game *g, int ticks);
+void walk_steps_from(Game *g, int offset, int ticks);
+void snow_walk(Game *g, int offset, bool resume, bool busy[RESIDENT_COUNT]);
+bool snow_stride(Game *g, int who, int duration);
 bool coin_start(Game *g, unsigned seed);
 bool rivalry_start(Game *g);
 bool walk_can_retreat(const Game *g);
@@ -720,7 +742,7 @@ static inline bool resident_outside(const Game *g, int who)
 // Squidward plays through the streets in his daily parade, and once more for the holidays.
 static inline bool parading(const Game *g, int who)
 {
-    return who == SQUIDWARD && day_job(&g->day,who).phase == WORK_OUTSIDE;
+    return who == SQUIDWARD && !snow_job(&g->day,who).phase && day_job(&g->day,who).phase == WORK_OUTSIDE;
 }
 static inline bool judy_returned(const Game *g)
 {
@@ -747,9 +769,17 @@ static inline bool showing_gifts(const Game *g)
 {
     return g->gift_tray && !lagoon_tray(g) && day_built(&g->day,FLOWER_LOT);
 }
+// A start can precede the first walking tick. A canceled Fort visit can
+// also have a short trip home after its saved job has already gone away.
+static inline bool snow_assigned(const Game *g, int who)
+{
+    return (unsigned)who < RESIDENT_COUNT &&
+           (g->walkers[who].snow.leg || (g->day.snow.step && snow_job(&g->day,who).ticks));
+}
 static inline bool gift_target(const Game *g, int who, int food)
 {
     return (unsigned)who < RESIDENT_COUNT && gift_recipient(&g->day,food) == who &&
+           !snow_assigned(g,who) &&
            !g->day.gifts[food-BOUQUET].cooldown && resident_available(g,who) && !reacting(g,who) &&
            !bubble_rider(g,who) &&
            !(who == SPONGEBOB && (g->day.work[SANDY].phase == WORK_SPAR || g->day.leash.ticks ||
@@ -757,7 +787,7 @@ static inline bool gift_target(const Game *g, int who, int food)
 }
 static inline bool meal_target(const Game *g, int who)
 {
-    if (g->panel == NO_PANEL) return resident_available(g,who);
+    if (g->panel == NO_PANEL) return resident_available(g,who) && !snow_assigned(g,who);
     return lagoon_tray(g) && g->day.lagoon.phase == LAGOON_STROLL && lagoon_busy(&g->day,who);
 }
 static inline uint64_t civilian_drag_offer(const Game *g, size_t index, const CityHome *h)
@@ -785,6 +815,7 @@ static inline int shore_reaction(const Game *g)
 // recipient into the interaction layer for both drawing and drop tests.
 static inline bool resident_foreground(const Game *g, int who)
 {
+    if (snow_assigned(g,who)) return false;
     int trip = day_trip(&g->day,who);
     return (g->drag_food >= 0 && (day_hungry(&g->day,who) || gift_target(g,who,g->drag_food))) ||
             (who == PATRICK && g->day.builder > 0) ||

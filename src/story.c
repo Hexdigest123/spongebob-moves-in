@@ -52,6 +52,9 @@ void story_talk(Game *g, int scene)
             index < 0 || index >= g->town.count || g->panel != NO_PANEL) return;
         story_deselect(g);
         center_building(g,index);
+    } else if (scene >= TALK_SNOW && scene <= TALK_SNOW_FAREWELL) {
+        if (scene != snow_scene(&g->day) || g->panel != NO_PANEL || g->talk_pause) return;
+        story_deselect(g);
     } else if (scene >= TALK_BILL) {
         int who = BILL+scene-TALK_BILL, index = day_lot_index(&g->day,day_home_lot(who));
         if (*line == LINES_DONE || !day_newcomer_ready(&g->day,who) || g->panel != NO_PANEL) return;
@@ -89,6 +92,7 @@ void story_milestone(Game *g, int before)
     // Opening the Bakery can also earn both land lessons. Keep the earliest
     // pending scene while a panel or a drag delays the conversation.
     if (now > before && !g->pending_talk) g->pending_talk = before+1;
+    if (g->talk_pause && g->talk_scene >= TALK_SNOW && g->talk_scene <= TALK_SNOW_FAREWELL) return;
     if (g->pending_talk && !g->pressed && !g->panning && g->drag_food < 0 && g->panel != TALK_PANEL) {
         story_talk(g,g->pending_talk);
         if (g->panel == TALK_PANEL) g->pending_talk = g->talk_scene < now ? g->talk_scene+1 : 0;
@@ -338,6 +342,30 @@ void story_place_season(Game *g)
 {
     preview(g,season_def(&g->day)->prop,-1);
     g->season_prop = true;
+}
+
+// Keep the Fort out of both the lot and prize slot ranges.
+enum { FORT_OFFER = PRIZE_OFFER + PRIZE_LIMIT };
+
+void story_place_snow(Game *g, int kind)
+{
+    const FirstDay *d = &g->day;
+    int offer = 0, facing = 0;
+    if (kind == FORT_SQUIDWARD && d->snow.fort == FORT_STORED) offer = FORT_OFFER;
+    else if (kind == PINK_CORAL_TREE || kind == SILVER_TREE) {
+        for (int i = 0; i < PRIZE_LIMIT && d->prizes[i].kind; ++i) {
+            if (d->prizes[i].kind != kind || d->prizes[i].placed) continue;
+            offer = PRIZE_OFFER+i;
+            facing = d->prizes[i].facing;
+            break;
+        }
+    }
+    if (!offer) return;
+    preview(g,kind,-1);
+    g->restore_lot = offer;
+    g->preview_flipped = facing;
+    g->build_page = STORAGE_PAGE;
+    editor_preview_at(g,g->pointer);
 }
 
 static void house_list(Game *g, Panel from)
@@ -675,6 +703,13 @@ static void confirm_lot(Game *g)
         }
         if (changed) editor_message(g, turned ? "Facing changed!" : "Moved to a new spot!");
         else g->message_time = 0;
+    } else if (g->restore_lot == FORT_OFFER) {
+        if (!snow_fort_place(&g->day,&g->town,o,g->preview_flipped)) {
+            editor_message(g,"Choose an open spot. Fort Squidward is still in storage.");
+            return;
+        }
+        g->restore_lot = 0;
+        editor_message(g,"Fort Squidward is open! Click the Fort to check the rent.");
     } else if (g->restore_lot) {
         bool prize = g->restore_lot >= PRIZE_OFFER;
         if (prize ? !prize_place(&g->day,&g->town,g->restore_lot-PRIZE_OFFER,o,g->preview_flipped) :
@@ -731,6 +766,7 @@ static void confirm_lot(Game *g)
         }
         if (site >= 0) site_started(g,site+1);
         g->dirty = true;
+        if (before.snow.step != g->day.snow.step) pickup_reward(g,g->pointer,snow_step_reward);
     }
     g->tool = BROWSE;
     g->moving = g->hovered = -1;
@@ -1001,7 +1037,8 @@ void story_follow_camera(Game *g)
         else if (who == PLANKTON && d->lab_ticks > 0) lot = CHUMINATOR_LOT;
         else if (day_trip(d,who) >= 0) lot = FIELDS_LOT;
         else if (outing_busy(d,who)) lot = outing_defs[d->outing.kind].lot;
-        int index = lot < 0 ? 0 : day_lot_index(d,lot);
+        int index = snow_job(d,who).phase == WORK_INSIDE ? snow_target(d,&g->town,who) :
+                    lot < 0 ? 0 : day_lot_index(d,lot);
         if (index >= 0 && index < g->town.count) center_building(g,index);
         g->following = 0;
         return;
@@ -1029,7 +1066,7 @@ static void focus_resident(Game *g, int who)
     if (who == -1) {
         for (int i = 1; i <= RESIDENT_COUNT; ++i) {
             int next = (g->focus_who+i) % RESIDENT_COUNT;
-            if (resident_available(g,next) && day_hungry(&g->day,next)) {
+            if (resident_available(g,next) && !snow_assigned(g,next) && day_hungry(&g->day,next)) {
                 who = next;
                 break;
             }
@@ -1084,6 +1121,10 @@ static void focus_resident(Game *g, int who)
     if (locate && !shore) center_resident(g,who);
     Wish w = g->day.wishes[who];
     char text[128];
+    if (snow_assigned(g,who)) {
+        editor_message(g,TextFormat("%s is busy with Snow Wars.",resident_names[who]));
+        return;
+    }
     if (day_hungry(&g->day,who)) {
         tray_reveal(g,w.food);
         Payout offer = day_offer(&g->day,who);
@@ -1244,7 +1285,8 @@ void story_click(Game *g, int index)
         g->cue = CUE_OPEN;
         return;
     }
-    if (light_type(kind) >= 0 || decor_lot(kind) >= 0 || prize_slot(&g->day,&g->town,index) >= 0) {
+    if (light_type(kind) >= 0 || decor_lot(kind) >= 0 || kind == FORT_SQUIDWARD ||
+        prize_slot(&g->day,&g->town,index) >= 0) {
         g->decor_index = index;
         g->poster_flipped = false;
         g->message_time = 0;
@@ -2778,6 +2820,8 @@ void story_action(Game *g, Action action)
         break;
     case ACT_SEASON: case ACT_SEASON_START: case ACT_SEASON_CLAIM: case ACT_SEASON_REWARD:
     case ACT_SEASON_PLACE: case ACT_SEASON_FIND: case ACT_SEASON_LAUNCH: case ACT_SEASON_STORAGE:
+    case ACT_SNOW: case ACT_SNOW_START: case ACT_SNOW_CLAIM: case ACT_SNOW_PICK: case ACT_SNOW_FIGHT:
+    case ACT_SNOW_PLACE: case ACT_FORT_STORE: case ACT_FORT_RENT:
     case ACT_STAN:
         season_action(g,action);
         break;

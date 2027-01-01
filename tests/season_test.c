@@ -804,9 +804,32 @@ static void prize_codes(void)
         CHECK(get32(data+list+12+20*i) == 118u+i);
     reload();
     for (int i = 0; i < REWARDS; ++i) CHECK(day.prizes[i].kind == winter->rewards[i].kind);
-    put32(data+list+12,132);
+    // Fresh awards: original winter track followed by the two Decorations.csv DIDs.
+    CHECK(prize_win(&day,PINK_CORAL_TREE) && prize_win(&day,SILVER_TREE));
+    size = day_encode(&day,data);
+    CHECK(size == list+112+12+20*(REWARDS+2));
+    CHECK(get32(data+list+8) == REWARDS+2);
+    uint8_t *pink = data+list+12+20*REWARDS;
+    CHECK(get32(pink) == 20112 && get32(pink+20) == 20101);
+    for (int i = 0; i < REWARDS; ++i) {
+        CHECK(get32(data+list+12+20*i) == 118u+i);
+        CHECK(day.prizes[i].kind == 119+i);
+    }
+    FirstDay decoded;
+    CHECK(day_decode(&decoded,data,size));
+    CHECK(!memcmp(decoded.prizes,day.prizes,sizeof day.prizes));
+    put32(pink,20101);
+    put32(pink+20,20112);
     sign(data,size);
-    CHECK(!day_decode(&day,data,size));
+    CHECK(day_decode(&decoded,data,size));
+    CHECK(decoded.prizes[REWARDS].kind == SILVER_TREE && decoded.prizes[REWARDS+1].kind == PINK_CORAL_TREE);
+    const uint32_t invalid[] = {0,132,BOTTLE_SHOOTER,FORT_SQUIDWARD,PINK_CORAL_TREE,SILVER_TREE,
+                                20100,20113,20622,INT_MAX,UINT32_MAX};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        put32(pink,invalid[i]);
+        sign(data,size);
+        CHECK(!day_decode(&decoded,data,size));
+    }
 }
 
 // A busy holiday town can need all five parts at once. The tuxedo search

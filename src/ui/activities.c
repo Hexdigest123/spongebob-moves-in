@@ -269,6 +269,10 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
         const SeasonTask *task = season_task(&g->day,act.value);
         icon = task && task->count ? season_unit(&g->day) : UI_COINS;
     }
+    if (act.type == ACT_SNOW_CLAIM) {
+        const SnowTask *task = snow_task(&g->day,act.value);
+        icon = task && !task->reward.coins ? UI_XP : UI_COINS;
+    }
     float phase = (float)fmod((g->clock.ticks+g->clock.remainder)*2.5/SIM_HZ,2*PI)
                   + act.value + act.type*1.7f;
     float scale = box.width/BUBBLE;
@@ -286,7 +290,7 @@ static void reward_at(Ui *ui, Rectangle box, Action act, bool detached)
                       act.type == ACT_COOKOFF_CLAIM ? ui->art->food[BURGER] : ui->art->ui[icon];
     bool portrait = detached && (act.type == ACT_WORK_CLAIM || act.type == ACT_FISH_CLAIM ||
                                  act.type == ACT_MOMENT_CLAIM || act.type == ACT_CRITIC_CLAIM ||
-                                 act.type == ACT_SEASON_CLAIM);
+                                 act.type == ACT_SEASON_CLAIM || act.type == ACT_SNOW_CLAIM);
     if (portrait) reward_portrait(ui,act.value,p,r,tint);
     else if (tuxedo) {
         DrawCircleV(p,.88f*r,UI_SEA);
@@ -332,7 +336,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
 
     Color accent = act.type == ACT_WORK_PANEL || act.type == ACT_MOVIE_PANEL ||
                    act.type == ACT_STASH_PANEL || act.type == ACT_CRITIC_PANEL ||
-                   act.type == ACT_TUXEDO_PANEL || act.type == ACT_SEASON ? UI_HONEY : UI_AQUA;
+                   act.type == ACT_TUXEDO_PANEL || act.type == ACT_SEASON || act.type == ACT_SNOW ? UI_HONEY : UI_AQUA;
     DrawRectangleRounded(pill,1,12,UI_SEA);
     DrawRectangleRoundedLinesEx(pill,1,12,(hot ? 4 : 2)*scale,hot ? WHITE : accent);
     Vector2 portrait = {p.x-31*scale,p.y};
@@ -345,7 +349,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
                                           who == GENE || is_household(who) ? 18 : 29)*scale,36*scale),WHITE);
     }
     // Events, the guest stroll, sign crossings and Squidward's recording run in real time.
-    bool live = act.type == ACT_SEASON || act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
+    bool live = act.type == ACT_SNOW || act.type == ACT_SEASON || act.type == ACT_LAGOON_PANEL || (act.type == ACT_TIKI_PANEL &&
                 (act.value == SQUIDWARD || ui->game->day.tiki.phase != TIKI_SING));
     const IndoorJob *work = ui->game->day.work;
     bool waiting = (act.type == ACT_COOKOFF &&
@@ -627,7 +631,7 @@ void pin_activity_popup(Game *g)
 bool ui_activity_available(const Game *g, int who)
 {
     return resident_available(g,who) && !reacting(g,who) && !g->day.visits[who] &&
-           !day_working(&g->day,who) && !season_task(&g->day,who) && day_trip(&g->day,who) < 0;
+           !day_working(&g->day,who) && !season_busy(g,who) && day_trip(&g->day,who) < 0;
 }
 
 static void mode_time(const Ui *ui, Vector2 p, const char *mode, int ticks, bool free)
@@ -823,7 +827,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     }
     if (g->discovery_ticks > 0) layout.placed[layout.used++] = discovery_box(false);
     layout.placed[layout.used++] = (Rectangle){262,view_bounds().y+110,756,52};
-    if (season_running(d)) layout.placed[layout.used++] = season_button_box();
+    if (season_running(d) || snow_pay_waiting(d)) layout.placed[layout.used++] = season_button_box();
     reserve_stations(&layout,g);
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (!resident_available(g,i)) {
@@ -842,6 +846,16 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         IndoorJob job = day_job(d,who);
         if (job.phase == WORK_IDLE) continue;
+        if (snow_job(d,who).phase) {
+            const SnowTask *snow = snow_task(d,who);
+            int target = job.phase == WORK_INSIDE ? snow_target(d,&g->town,who) : -1;
+            Rectangle at = target < 0 ? resident_anchor(g,who) :
+                object_box(g,ui->art,g->town.objects[target],g->town.flipped[target]);
+            if (job.phase == WORK_READY) reward(ui,&layout,at,(Action){ACT_SNOW_CLAIM,who});
+            else timer(ui,&layout,at,(Action){ACT_SNOW,who},job.ticks,
+                       job.phase == WORK_GOING ? 0 : snow ? snow->seconds*SIM_HZ : SNOW_FIGHT_TICKS);
+            continue;
+        }
         const SeasonTask *task = season_task(d,who);
         if (task) {
             if (job.phase == WORK_READY) reward(ui,&layout,resident_anchor(g,who),(Action){ACT_SEASON_CLAIM,who});
