@@ -345,11 +345,18 @@ void season_panel(Ui *ui)
     const SeasonDef *def = season_def(d);
     if (!def) return;
     ui_panel(ui,board);
-    ui_plank(ui,(Rectangle){356,16,568,82});
     if (ui->draw) {
-        Texture2D lights = ui->art->ui[looks[d->season.id].header];
-        ui_image(ui,lights,(Rectangle){372,-2,536,60},WHITE,false);
-        label(ui,def->name,640,62,520,36,UI_CREAM);
+        // The level banner takes the lights' place so the gift track and
+        // the confirmation beneath it can stay put.
+        if (g->level_ticks) {
+            ui_plank(ui,(Rectangle){356,62,568,36});
+            label(ui,def->name,640,79,520,30,UI_CREAM);
+        } else {
+            ui_plank(ui,(Rectangle){356,16,568,82});
+            Texture2D lights = ui->art->ui[looks[d->season.id].header];
+            ui_image(ui,lights,(Rectangle){372,-2,536,60},WHITE,false);
+            label(ui,def->name,640,62,520,36,UI_CREAM);
+        }
         const int left = season_days_left(d,g->local_date);
         label(ui,left > 1 ? TextFormat("%d days left",left) : left ? "Last day!" : "The holidays are over",
               1012,82,176,24,left > 1 ? UI_CREAM : UI_HONEY);

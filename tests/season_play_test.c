@@ -10,6 +10,7 @@
 #include "core/boardwalk.h"
 #include "core/city_internal.h"
 #include "core/elapsed.h"
+#include "core/level.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
 #include "dialogue.h"
@@ -57,6 +58,7 @@ static void say(Font font, const char *text, Vector2 at, float size, float gap, 
 #define DrawTextEx say
 #include "ui/widgets.c"
 #include "ui/season.c"
+#include "ui/menus.c"
 #undef DrawTextEx
 
 enum { MINUTE = 60*SIM_HZ, MIDDAY = 300*SIM_HZ, NIGHT = 750*SIM_HZ };
@@ -1274,13 +1276,14 @@ static Rectangle ink(const Line *l)
     return (Rectangle){b.x,b.y+.18f*b.height,b.width,.64f*b.height};
 }
 
-// The panel writes its title first. Everything after that is its own.
+// Check from the panel title onwards, or from the level banner back in town.
 static void read_panel(void)
 {
-    static const Rectangle board = {62,16,1156,692};
+    Rectangle board = game.level_ticks ? (Rectangle){62,0,1156,720} : (Rectangle){62,16,1156,692};
+    const char *title = game.panel == NO_PANEL ? "Level up!" : winter->name;
     UnloadImage(shot());
     int first = 0;
-    while (first < line_count && strcmp(lines[first].text,winter->name)) ++first;
+    while (first < line_count && strcmp(lines[first].text,title)) ++first;
     CHECK(first < line_count);
     for (int i = first; i < line_count; ++i) {
         Rectangle a = lines[i].box;
@@ -1301,6 +1304,55 @@ static bool says(const char *text)
 {
     for (int i = 0; i < line_count; ++i) if (!strcmp(lines[i].text,text)) return true;
     return false;
+}
+
+// Check the actual lettering, including the payout and level strip drawn after the panel.
+static void level_claim(int bottles)
+{
+    found(true,true);
+    int goal = bottles == 53 ? G_FIRST : G_HIDE;
+    skip_to(goal);
+    listen(TALK_WINTER+goal);
+    day->season.count = bottles;
+    start(SPONGEBOB,false);
+    const SeasonTask *task = season_task(day,SPONGEBOB);
+    CHECK(task && task->count == 7);
+    season_run(day,task->seconds*SIM_HZ);
+    day->kitchen.xp = passport_xp(19)-1;
+    LevelProgress prev = level_progress(day);
+    int coins = day->kitchen.coins, jelly = day->jelly;
+    choose(ACT_SEASON_CLAIM,SPONGEBOB);
+    level_feedback(&game,prev);
+    CHECK(day->season.count == bottles+7 && game.level_ticks == 4*SIM_HZ && game.message_time > 0);
+    if (bottles == 53) CHECK(game.panel == NO_PANEL && season_untold(day));
+    else CHECK(game.panel == SEASON_PANEL);
+    read_panel();
+    CHECK(says("+7 Holiday Spirit Bottles   +65 coins   +14 XP") && says("Level up!") && says("Lv 19"));
+    live(SIM_HZ/2);
+    open_event();
+    choose(ACT_SEASON_REWARD,0);
+    read_panel();
+    CHECK(says("New in your prize storage: Festive Coral!") && says("+1000 coins") && says("+5 jelly"));
+    CHECK(offered(ACT_SEASON_STORAGE,0) && !offered(ACT_SEASON_REWARD,0));
+    CHECK(prizes_stored(day,WINTER_PLANT_2) == 1 && !season_task_claim(day,SPONGEBOB,NULL));
+    CHECK(day->kitchen.coins == coins+1065 && day->kitchen.xp == prev.xp+14 && day->jelly == jelly+5);
+    live(2*SIM_HZ);
+    read_panel();
+    CHECK(says("New in your prize storage: Festive Coral!") && says("Lv 19"));
+    live(SIM_HZ);
+    CHECK(game.message_time <= 0 && game.level_ticks);
+    press(KEY_ESCAPE);
+    CHECK(game.panel == NO_PANEL);
+    if (bottles == 53) {
+        // A waiting town conversation still goes first.
+        game.pending_talk = TALK_CLEAR;
+        live(game.level_ticks+1);
+        CHECK(game.panel == NO_PANEL && season_untold(day));
+        story_milestone(&game,story_stage(day));
+        CHECK(talking() && game.talk_scene == TALK_CLEAR);
+        press(KEY_ESCAPE);
+        listen(TALK_WINTER+G_HIDE);
+    }
 }
 
 static void readable(void)
@@ -1731,7 +1783,11 @@ int main(int argc, char **argv)
     InitWindow(VIEW_W,VIEW_H,"Season");
     if (!IsWindowReady()) return 77;
     CHECK(art_load(&art));
-    if (argc == 1) readable();
+    if (argc == 1) {
+        readable();
+        level_claim(60);
+        level_claim(53);
+    }
     if (review) pictures(argv[2]);
     if (clip) film(argv[2]);
     art_unload(&art);
