@@ -12,7 +12,7 @@
 #include "platform/intro.h"
 #include "render/hunt.h"
 #include "render/homes.h"
-#include "ui/widgets.h"
+#include "ui/season.h"
 
 #include <limits.h>
 #include <math.h>
@@ -36,10 +36,28 @@ int story_stage(const FirstDay *d)
 
 static void center_building(Game *g, int index);
 
+const StoryLine *story_page(const Game *g, int index)
+{
+    if (g->talk_scene != TALK_EVENT) return story_line(g->talk_scene,index);
+    if ((unsigned)index >= STORY_PAGES || !g->event_lines[index].text) return NULL;
+    return &g->event_lines[index];
+}
+
 void story_talk(Game *g, int scene)
 {
-    if (g->mode != STORY || g->tool != BROWSE || !story_line(scene,0) ||
+    if (g->mode != STORY || g->tool != BROWSE ||
         (g->panel != NO_PANEL && g->panel != PRODUCTION_PANEL)) return;
+    if (scene == TALK_EVENT) {
+        // A date change can close the event while the player is still reading.
+        if (season_scene(&g->day) != TALK_EVENT) return;
+        const SeasonLook *look = &season_looks[g->day.season.id];
+        memset(g->event_lines,0,sizeof g->event_lines);
+        for (int i = 0; i < STORY_PAGES; ++i) {
+            const StoryLine *page = look->scene(&g->day,i);
+            if (!page) break;
+            g->event_lines[i] = *page;
+        }
+    } else if (!story_line(scene,0)) return;
     int *line = story_saved_line(&g->day,scene);
     if (scene == TALK_KAREN) {
         if (!day_built(&g->day,CHUM_LOT)) return;
@@ -318,7 +336,7 @@ static void preview(Game *g, int kind, int moving)
     g->house_moving = 0;
     g->restore_lot = 0;
     g->season_prop = false;
-    g->pinned = moving >= 0 && g->panel == LIST_PANEL && catalog_flippable(kind);
+    g->pinned = moving >= 0 && g->panel == LIST_PANEL && editor_facings(g,kind) > 1;
     g->panel = NO_PANEL;
     g->tool = PLACE;
     g->selected = g->hovered = -1;
@@ -684,7 +702,7 @@ static void confirm_lot(Game *g)
         g->restore_lot = 0;
         editor_message(g,TextFormat(prize ? "%s placed!" : "%s is back in town!",catalog[o.kind].name));
     } else if (g->season_prop) {
-        if (!season_place(&g->day,&g->town,o)) {
+        if (!season_place_facing(&g->day,&g->town,o,g->preview_flipped)) {
             editor_message(g,"Couldn't place it here. Choose another spot.");
             return;
         }
@@ -726,6 +744,13 @@ static void confirm_lot(Game *g)
             g->day = before;
             g->restore_lot = restore_lot;
             return;
+        }
+        // A date already visited on the board stopped at the unbuilt site.
+        // Resume it only after the layout commits. A different date still
+        // needs a full visit, even if the clock changes back before opening.
+        if (g->season_prop) {
+            if (g->season_panel_date == g->local_date) season_resume_date(&g->day,g->local_date);
+            else g->season_panel_date = 0;
         }
         g->dirty = true;
     }
@@ -1228,6 +1253,11 @@ void story_click(Game *g, int index)
         return;
     }
     int kind = g->town.objects[index].kind;
+    if (index == season_index(&g->day,&g->town)) {
+        bool loads = season_def(&g->day)->load_limit != 0;
+        season_action(g,(Action){loads ? ACT_SEASON_LAUNCH : ACT_SEASON,0});
+        return;
+    }
     if (orchard_kind(kind)) {
         Object o = g->town.objects[index];
         story_action(g,(Action){ACT_HARVEST_TREE,day_tree_at(&g->day,(Cell){o.x,o.y})});
@@ -1304,7 +1334,6 @@ void story_click(Game *g, int index)
     case WORKSHOP: story_action(g,(Action){ACT_WORKSHOP,0}); break;
     case POLICE_STATION: story_action(g,(Action){ACT_POLICE,0}); break;
     case NET_STORE: story_action(g,(Action){ACT_FISH_PANEL,SPONGEBOB}); break;
-    case BOTTLE_SHOOTER: season_action(g,(Action){ACT_SEASON_LAUNCH,0}); break;
     case CONE_HOME: story_action(g, (Action){ACT_BUILD, 0}); break;
     }
 }
@@ -2775,6 +2804,7 @@ void story_action(Game *g, Action action)
         break;
     case ACT_SEASON: case ACT_SEASON_START: case ACT_SEASON_CLAIM: case ACT_SEASON_REWARD:
     case ACT_SEASON_PLACE: case ACT_SEASON_FIND: case ACT_SEASON_LAUNCH: case ACT_SEASON_STORAGE:
+    case ACT_SEASON_PAGE: case ACT_SEASON_MENU: case ACT_SEASON_OPTION:
     case ACT_STAN:
         season_action(g,action);
         break;

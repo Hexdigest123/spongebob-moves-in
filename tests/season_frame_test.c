@@ -878,6 +878,12 @@ static void late_dates(void)
     check_date(20280102,SEASON_SAME,P_SITE);
     int coins = day.kitchen.coins;
     build();
+    int before = calls;
+    season_resume_date(&day,0);
+    season_resume_date(&day,20280104); // A panel can't close the event.
+    CHECK(day.season.goal == P_POINTS && day.kitchen.coins == coins);
+    season_resume_date(&day,20280102);
+    CHECK(calls == before && day.season.goal == P_SCORE && day.kitchen.coins == coins+30);
     check_date(20280102,SEASON_SAME,P_SCORE);
     CHECK(day.kitchen.coins == coins+30 && !day.season.count && season_untold(&day));
     season_earn(&day,18);
@@ -912,6 +918,9 @@ static void interrupted_jobs(void)
     check_date(20271230,SEASON_SAME,P_SITE);
     open_goal(P_SITE);
     build();
+    season_resume_date(&day,20271230);
+    IndoorJob *job = season_errand(&day,PEARL);
+    CHECK(day.season.goal == P_GUEST && job && job->ticks == MINUTE);
     check_date(20271230,SEASON_SAME,P_GUEST);
     CHECK(season_run(&day,MINUTE) && season_task_claim(&day,PEARL,NULL) && day.season.count == 2);
     reload();

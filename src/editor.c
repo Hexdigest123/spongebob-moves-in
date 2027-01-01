@@ -2,6 +2,7 @@
 #include "clear_brush.h"
 #include "dialogue.h"
 #include "core/boardwalk.h"
+#include "ui/season.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -186,13 +187,15 @@ static void turn_preview(Game *game, int step)
         if (game->mode == STORY && (game->tool == BROWSE || game->tool == RELOCATE))
             index = decor ? game->decor_index : game->hovered;
         if (game->mode == SANDBOX && game->tool == BROWSE) index = game->selected;
-        if (index < 0 || index >= game->town.count || !catalog_flippable(game->town.objects[index].kind)) return;
+        if (index < 0 || index >= game->town.count || editor_facings(game,game->town.objects[index].kind) == 1) return;
         if (game->mode == STORY) {
             story_deselect(game);
             story_action(game, (Action){ACT_MOVE, index});
         } else move_selected(game);
     }
-    if (game->tool != PLACE || !catalog_flippable(game->preview.kind)) return;
+    if (game->tool != PLACE) return;
+    int facings = editor_facings(game,game->preview.kind);
+    if (facings == 1) return;
     // A free move follows the pointer, even on the way to a turn button.
     // Until the player picks a destination, turn the building in place.
     int from = game->preview_flipped;
@@ -201,7 +204,6 @@ static void turn_preview(Game *game, int step)
         from = game->town.flipped[game->moving];
         game->pinned = true;
     }
-    int facings = catalog_rotatable(game->preview.kind) ? 4 : 2;
     game->preview_flipped = (game->preview_flipped + step + facings) % facings;
     Footprint size = preview_size(game);
     // Truncate half-tile shifts symmetrically so repeated turns never drift.
@@ -217,6 +219,14 @@ static void open_panel(Game *game, Panel panel)
     if (game->mode == STORY) story_deselect(game);
     if (game->panel != panel) game->cue = CUE_OPEN;
     game->panel = panel;
+}
+
+// Input has already checked the date for the panel we're leaving. A board
+// underneath it can be drawn again before the next simulation tick.
+static void resume_panel(Game *game, Panel panel)
+{
+    game->panel = panel;
+    if (panel == SEASON_PANEL) season_refresh_panel(game);
 }
 
 static void back(Game *game)
@@ -336,9 +346,11 @@ static void back(Game *game)
             game->message_time = 0;
         }
         if (restore || prop) {
-            game->panel = restore ? BUILD_PANEL : SEASON_PANEL;
-            if (prop && game->day.season.id == SEASON_GAMES) game->panel = NO_PANEL;
             game->message_time = 0;
+            // Automatic expiry leaves the date change for input to consume.
+            if (prop && !season_looks[game->day.season.id].label) game->panel = NO_PANEL;
+            else if (prop && game->day.season.closed) game->panel = SEASON_PANEL;
+            else resume_panel(game,restore ? BUILD_PANEL : SEASON_PANEL);
         }
         if (game->mode == SANDBOX) game->selected = original;
         if (original < 0 && game->mode == SANDBOX) game->panel = BUILD_PANEL;
@@ -481,7 +493,7 @@ static void save_error_action(Game *g, Action action)
     if (action.type == ACT_CLOSE) {
         if (g->confirm_discard) g->confirm_discard = false;
         else {
-            g->panel = g->save_return;
+            resume_panel(g,g->save_return);
             g->save_switch = false;
             editor_message(g,conflict ? "Town changed or deleted. This window can't save edits." :
                                         "Changes still unsaved. Autosave will retry.");
@@ -523,9 +535,14 @@ void editor_action(Game *game, Action action)
         save_error_action(game,action);
         return;
     }
+    if (game->panel == SEASON_PANEL && game->season_menu && action.type == ACT_CLOSE) {
+        game->season_menu = false;
+        game->cue = CUE_CLOSE;
+        return;
+    }
     if (game->panel == TALK_PANEL) {
         int *line = story_saved_line(&game->day,game->talk_scene);
-        if (action.type == ACT_TALK_NEXT && story_line(game->talk_scene,game->talk_index+1)) {
+        if (action.type == ACT_TALK_NEXT && story_page(game,game->talk_index+1)) {
             ++game->talk_index;
             if (line) {
                 *line = game->talk_index+1;
@@ -538,8 +555,9 @@ void editor_action(Game *game, Action action)
                 *line = game->talk_scene >= TALK_BILL ? LINES_DONE : 0;
                 game->dirty = true;
             }
-            if (season_scene_done(&game->day,game->talk_scene)) game->dirty = true;
-            game->panel = game->talk_return;
+            if (game->talk_scene == season_scene(&game->day)) season_finish_scene(game);
+            else if (season_scene_done(&game->day,game->talk_scene)) game->dirty = true;
+            resume_panel(game,game->talk_return);
             game->cue = CUE_CLOSE;
         }
         return;

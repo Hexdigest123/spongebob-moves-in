@@ -92,6 +92,8 @@ static void place(void)
     listen(TALK_GAMES_STORE,8);
     CHECK(season_can_place(d));
     int coins = d->kitchen.coins;
+    CHECK(day_facings(d,FULL_OF_HEALTH) == 1 && day_facings(NULL,FULL_OF_HEALTH) == 2);
+    CHECK(!season_place_facing(d,&game.town,site(FULL_OF_HEALTH),1));
     CHECK(season_place(d,&game.town,site(FULL_OF_HEALTH)));
     CHECK(d->kitchen.coins == coins && games_cans(d) == 16 && !season_can_place(d));
     CHECK(!games_eat(d,DAVE,CAN_MILK,game.local_date,NULL));

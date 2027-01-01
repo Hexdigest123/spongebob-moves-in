@@ -46,6 +46,10 @@ static void check_writers(void)
     d.games.eaters[RESIDENT_COUNT-1].total = 5;
     d.games.reading.round = 2;
     CHECK(write_games(&d,data,GAMES_BYTES) == GAMES_BYTES);
+    memset(data,0xab,sizeof data);
+    CHECK(write_facing(&d,data,0) == 0 && data[0] == 0xab);
+    d.season.facing = 1;
+    CHECK(write_facing(&d,data,0) == SIZE_MAX && data[0] == 0xab);
     for (int i = 0; i < PRIZE_LIMIT; ++i) d.prizes[i].kind = WINTER_PLANT_2;
     d.season.id = SEASON_WINTER;
     d.season.credited_until = 1;

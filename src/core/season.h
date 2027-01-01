@@ -91,6 +91,7 @@ typedef struct {
     int places;           // Limit on repeated jobs at AT_EVENT until collection. Zero uses only SEASON_HANDS.
     bool rent;            // The building pays load_reward but no currency, and is empty at first.
     int gift, gift_count, gift_seconds; // BOUQUET or CAPSIZE, the currency for giving one away, and the pause after it
+    bool fixed_site;      // A distinct Story site kind that turns only in Sandbox.
     // Once per valid season_date for this event, after its date goals. STARTED sees the new
     // event, SAME includes repeated dates and clock changes, ENDED runs before removal and
     // automatic claims. ENDED can credit a final award with season_earn; clocks, gifts and
@@ -119,6 +120,8 @@ bool season_valid(const FirstDay *day); // The state alone. day_town checks wher
 // Starts and ends events. The end takes the building away, so rebuild the Town after it.
 // Check again after placing a late building. SEASON_SAME can still advance goals and rules.
 SeasonChange season_date(FirstDay *day, int today);
+// After first placement on an already visited date, resume only the goals that stopped at the site.
+void season_resume_date(FirstDay *day, int today);
 int season_days_left(const FirstDay *day, int today); // Counts today. Zero when none is running.
 bool season_run(FirstDay *day, int ticks);            // Real ticks. True when something got ready.
 
@@ -145,7 +148,9 @@ int season_gift(const FirstDay *day, int food);              // Currency for giv
 void season_give(FirstDay *day, int food);
 
 bool season_can_place(const FirstDay *day);
+// For City land, check the same facing with city_check_story before placement and sync afterwards.
 bool season_place(FirstDay *day, Town *town, Object object);
+bool season_place_facing(FirstDay *day, Town *town, Object object, int facing);
 int season_index(const FirstDay *day, const Town *town);     // The building's live Town index, or -1
 bool season_launch(FirstDay *day, SeasonPay *paid);
 

@@ -5,7 +5,8 @@
 #include "editor.h"
 #include "core/games.h"
 #include "core/prizes.h"
-#include "ui/widgets.h"
+#include "core/boardwalk.h"
+#include "ui/season.h"
 
 #include <math.h>
 
@@ -21,6 +22,9 @@ static void turn_page(Game *g)
     int round = d->games.round;
     Payout before = {d->kitchen.coins,d->kitchen.xp,d->jelly};
     SeasonChange change = season_date(d,g->local_date);
+    // A held town button or a zero-tick refocus can delay this visit until
+    // the board opens. Reading the clock alone hasn't advanced the goals.
+    if (g->local_date) g->season_panel_date = season_running(d) ? g->local_date : 0;
     // A date, rules award or deferred goal can advance without changing the wallet.
     if (d->season.goal != goal || d->season.count != count || d->season.claimed != claimed ||
         d->season_kept.rides != rides || d->outfits != outfits || d->games.round != round ||
@@ -36,9 +40,13 @@ static void turn_page(Game *g)
     else if (change == SEASON_STARTED) {
         // A direct return in May can still be showing the previous gifts.
         // Squilliam's opening scene waits for that message to finish.
-        if (d->season.id != SEASON_GAMES || g->message_time <= 0) editor_message(g,def->opening);
+        if (d->season.id != SEASON_GAMES || g->message_time <= 0)
+            editor_message(g,def->opening ? def->opening : def->name);
+    } else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
+    if (change != SEASON_SAME) {
+        g->season_focus = 0;
+        g->season_menu = false;
     }
-    else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
     if (change != SEASON_ENDED) {
         g->dirty |= change != SEASON_SAME || won;
         return;
@@ -49,6 +57,27 @@ static void turn_page(Game *g)
     g->find_left = 0;
     g->dirty = true;
     story_layout_changed(g,def->prop);
+}
+
+// While a panel owns the map, the regular close check has already stopped
+// production. Only visit a still-open date here; removal waits for calm().
+bool season_refresh_panel(Game *g)
+{
+    if (g->panel != SEASON_PANEL || !season_running(&g->day)) return false;
+    int date = g->day.season.closed ? -1 : g->local_date;
+    if (!date || date == g->season_panel_date) return false;
+    if (date < 0 || g->day.season.id == SEASON_WINTER) {
+        // Winter has no dated goals. Still retire any held control.
+        g->season_panel_date = date;
+        if (date < 0) g->season_menu = false;
+    } else {
+        if (!season_days_left(&g->day,date)) return false;
+        turn_page(g);
+        // A new round can update only the event's own counters.
+        if (season_def(&g->day)->rules) g->dirty = true;
+    }
+    if (g->pressed) g->pressed_action = (Action){ACT_BLOCK,0};
+    return date < 0 || g->day.season.id != SEASON_WINTER;
 }
 
 // Wait for free hands before changing the layout. Production has its own cutoff.
@@ -146,7 +175,12 @@ static void street(Game *g, int ticks)
     const FirstDay *d = &g->day;
     Winter *w = &g->winter;
     const SeasonDef *def = season_def(d);
-    bool winter = season_running(d) && d->season.id == SEASON_WINTER;
+    if (d->season.id != SEASON_WINTER) {
+        *w = (Winter){0};
+        if (def && season_looks[d->season.id].street) season_looks[d->season.id].street(g,ticks);
+        return;
+    }
+    bool winter = season_running(d);
     int index = winter ? season_index(d,&g->town) : -1;
     w->snow = winter;
     w->loading = index >= 0 && !d->season.closed && d->season.loaded < def->load_limit;
@@ -171,26 +205,40 @@ static void street(Game *g, int ticks)
 
 /* ---- the story ------------------------------------------------------------ */
 
+void season_finish_scene(Game *g)
+{
+    FirstDay *d = &g->day;
+    const SeasonGoal *goal = season_goal(d);
+    season_told(d);
+    g->dirty = true;
+    // At capacity the placement goal can advance without leaving a copy
+    // in Storage. The prize remains claimable, even on a later goal.
+    if (goal && goal->type == GOAL_PRIZE && season_can_claim(d,goal->prize-1) && !g->message_time) {
+        SeasonAward award = season_award(d,goal->prize-1);
+        editor_message(g,TextFormat("Storage full. %s is still owed to you.",award.name));
+    }
+}
+
 static void speak(Game *g)
 {
     int scene = season_scene(&g->day);
     if (scene < 0) {
         // A goal without words begins right away.
-        if (season_untold(&g->day)) {
-            season_told(&g->day);
-            g->dirty = true;
-        }
+        if (season_untold(&g->day)) season_finish_scene(g);
         return;
     }
     if (g->message_time > 0 || g->level_ticks || g->discovery_ticks > 0 || g->pending_talk || cake_airborne(g)) return;
-    if (g->winter.due || g->winter.firing || g->winter.flight) return; // Watch the bottles first.
+    if (g->day.season.id == SEASON_WINTER && (g->winter.due || g->winter.firing || g->winter.flight)) return;
     story_deselect(g);
     story_talk(g,scene);
     // The panel then shows what comes next. The first launch is a click on the shooter.
     const SeasonGoal *goal = season_goal(&g->day);
-    if (g->panel == TALK_PANEL && g->day.season.id == SEASON_WINTER &&
-        season_running(&g->day) && !(goal && goal->type == GOAL_LAUNCH))
+    if (g->panel == TALK_PANEL && season_running(&g->day) && season_looks[g->day.season.id].label &&
+        !(goal && goal->type == GOAL_LAUNCH)) {
+        g->season_focus = 0;
+        g->season_menu = false;
         g->talk_return = SEASON_PANEL;
+    }
 }
 
 static bool farewell_due(const FirstDay *d)
@@ -216,10 +264,12 @@ void season_opened(Game *g)
 void season_round(Game *g)
 {
     const FirstDay *d = &g->day;
-    if (d->season.id == SEASON_GAMES && !d->season.closed && !d->season.over &&
+    if (d->season.id == SEASON_GAMES && season_def(d)->rules == games_rules && !d->season.closed && !d->season.over &&
         g->local_date <= d->season.opened-GAMES_OPENING+GAMES_CLOSING &&
-        games_round(d->season.opened,g->local_date) > d->games.round)
+        games_round(d->season.opened,g->local_date) > d->games.round) {
+        if (g->panel == SEASON_PANEL && g->pressed) g->pressed_action = (Action){ACT_BLOCK,0};
         turn_page(g);
+    }
 }
 
 void season_live(Game *g, int ticks, bool waiting)
@@ -227,7 +277,9 @@ void season_live(Game *g, int ticks, bool waiting)
     if (g->mode != STORY || ticks <= 0) return;
     g->dirty |= season_close(&g->day,g->local_date,0);
     if (!calm(g,waiting)) season_round(g);
-    editor_expire_season_preview(g);
+    // Let input retire the old date on the first frame back from a preview.
+    // A held Confirm or Return must not also close the panel underneath it.
+    if (!editor_expire_season_preview(g)) season_refresh_panel(g);
     if (calm(g,waiting) && !farewell_due(&g->day)) turn_page(g);
     street(g,ticks);
     if (calm(g,waiting)) speak(g);
@@ -264,6 +316,7 @@ static void start_task(Game *g, int task)
     if (g->panel != SEASON_PANEL || !season_task_open(d,task)) return;
     int who = season_def(d)->tasks[task].who;
     if (!resident_available(g,who) || reacting(g,who) || !season_task_start(d,task)) return;
+    g->season_focus = task+1;
     Walker *w = &g->walkers[who];
     w->rest = w->outing_wait = w->outing_delay = 0;
     g->message_time = 0;
@@ -279,14 +332,17 @@ static void collect_task(Game *g, int who)
     SeasonPay paid;
     int stored = prizes_stored(d,-1);
     if (!season_task_claim(d,who,&paid)) {
-        if (day_job(d,who).phase == WORK_READY) editor_message(g,"No room for the coins. The reward is waiting.");
+        if (day_job(d,who).phase == WORK_READY) editor_message(g,"Wallet full. Your job reward is waiting.");
         return;
     }
+    if (g->panel == SEASON_PANEL) g->season_focus = (int)(task-season_def(d)->tasks)+1;
     pickup_reward(g,g->pointer,paid.pay);
     const char *unit = season_def(d)->units[paid.count != 1];
     // The last pickups of an event that is over can still reach a gift.
     if (prizes_stored(d,-1) > stored)
         editor_message(g,TextFormat("+%d %s and a new gift in Build > Decor > Storage!",paid.count,unit));
+    else if (paid.count && !paid.pay.coins)
+        editor_message(g,TextFormat("+%d %s   +%d XP",paid.count,unit,paid.pay.xp));
     else editor_message(g,paid.count ? TextFormat("+%d %s   +%d coins   +%d XP",paid.count,unit,paid.pay.coins,paid.pay.xp) :
                                        TextFormat("%s   +%d coins   +%d XP",task->name,paid.pay.coins,paid.pay.xp));
     if (who == SPONGEBOB) g->speech |= SPEECH_FINISH;
@@ -301,7 +357,7 @@ static void launch(Game *g)
 {
     FirstDay *d = &g->day;
     const SeasonDef *def = season_def(d);
-    if (g->panel != NO_PANEL || !season_running(d) || d->season.closed || !d->season.placed) return;
+    if (g->panel != NO_PANEL || !season_running(d) || d->season.closed || !d->season.placed || !def->load_limit) return;
     story_deselect(g);
     const SeasonGoal *goal = season_goal(d);
     if (goal && goal->type == GOAL_LAUNCH && season_untold(d)) { // Its scene comes first.
@@ -310,19 +366,23 @@ static void launch(Game *g)
         return;
     }
     if (!d->season.loaded) {
-        editor_message(g,TextFormat("The next %s is ready in %s.",def->units[0],ui_countdown(d->season.loading)));
-        stan_act(&g->winter,STAN_DENY);
+        if (def->rent) editor_message(g,TextFormat("%s rent in %s.",catalog[def->prop].name,ui_countdown(d->season.loading)));
+        else editor_message(g,TextFormat("The next %s is ready in %s.",def->units[0],ui_countdown(d->season.loading)));
+        if (d->season.id == SEASON_WINTER) stan_act(&g->winter,STAN_DENY);
         g->cue = CUE_TAP;
         return;
     }
     SeasonPay paid;
     if (!season_launch(d,&paid)) {
-        editor_message(g,"No room for the coins. The bottles are safe.");
+        editor_message(g,d->season.id == SEASON_WINTER ? "No room for the coins. The bottles are safe." :
+                         def->rent ? "Wallet full. Your rent is waiting." : "Wallet full. Your reward is waiting.");
         return;
     }
     pickup_reward(g,g->pointer,paid.pay);
-    editor_message(g,TextFormat("+%d %s   +%d coins   +%d XP",paid.count,def->units[paid.count != 1],
-                                paid.pay.coins,paid.pay.xp));
+    if (def->rent)
+        editor_message(g,TextFormat("%s rent   +%d coins   +%d XP",catalog[def->prop].name,paid.pay.coins,paid.pay.xp));
+    else editor_message(g,TextFormat("+%d %s   +%d coins   +%d XP",paid.count,def->units[paid.count != 1],
+                                     paid.pay.coins,paid.pay.xp));
     if (d->season.id == SEASON_WINTER) g->winter.due += paid.count;
     g->cue = d->season.id == SEASON_WINTER ? CUE_BOTTLES : CUE_COLLECT;
     g->dirty = true;
@@ -332,29 +392,78 @@ static void claim_gift(Game *g, int reward)
 {
     FirstDay *d = &g->day;
     if (g->panel != SEASON_PANEL || !season_can_claim(d,reward)) return;
-    if (!season_claim(d,reward)) {
-        editor_message(g,TextFormat("You own %d prizes, and a town can't hold more. This one stays here.",PRIZE_LIMIT));
+    SeasonAward award = season_award(d,reward);
+    const SeasonLook *look = &season_looks[d->season.id];
+    bool claimed = award.outfit ? look->claim_outfit && look->claim_outfit(d,reward) : season_claim(d,reward);
+    if (!claimed) {
+        if (award.coins) editor_message(g,TextFormat("Wallet full. %d coins for %s are waiting.",award.coins,award.name));
+        else editor_message(g,TextFormat("You own %d prizes. Storage full. %s will wait.",PRIZE_LIMIT,award.name));
         return;
     }
-    editor_message(g,TextFormat("New in your prize storage: %s!",
-                                catalog[season_def(d)->rewards[reward].kind].name));
+    if (award.coins) {
+        pickup_reward(g,g->pointer,(Payout){.coins=award.coins});
+        editor_message(g,TextFormat("You already have %s. +%d coins!",award.name,award.coins));
+    } else if (award.ride) {
+        editor_message(g,TextFormat("%s is yours! %s",award.name,city_boardwalk(g->city).count ?
+                                   "Build it free on the boardwalk." : "Build it free when you have a boardwalk."));
+    } else if (award.outfit) editor_message(g,TextFormat("New in your wardrobe: %s!",award.name));
+    else editor_message(g,TextFormat("New in your prize storage: %s!",award.name));
     g->cue = CUE_COLLECT;
     g->dirty = true;
+}
+
+static void open_storage(Game *g, int kind)
+{
+    int page = 0;
+    if (kind) {
+        int slots[PRIZE_LIMIT], n = prize_cards(&g->day,slots), i = 0;
+        while (i < n && g->day.prizes[slots[i]].kind != kind) ++i;
+        if (i == n) return;
+        page = (day_storage_count(&g->day)+i)/STORED_PER_PAGE;
+    }
+    g->panel = BUILD_PANEL;
+    g->build_page = STORAGE_PAGE;
+    g->storage_page = page;
+    g->message_time = 0;
+    g->cue = CUE_OPEN;
 }
 
 void season_action(Game *g, Action action)
 {
     FirstDay *d = &g->day;
-    if (d->season.id == SEASON_GAMES) return; // Games panel pending
-    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0) return;
+    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !season_def(d)) return;
+    const SeasonLook *look = &season_looks[d->season.id];
+    if (!look->label) return;
     bool open = g->panel == SEASON_PANEL;
+    if (open && season_refresh_panel(g)) return;
+    if (open && g->season_menu) {
+        if (action.type == ACT_SEASON_OPTION && look->option && season_running(d) && !d->season.closed)
+            look->option(g,action.value);
+        return;
+    }
     switch (action.type) {
     case ACT_SEASON: case ACT_STAN:
-        if (g->panel != NO_PANEL || !season_running(d) || (action.type == ACT_STAN && !g->winter.visitor)) return;
+        if (g->panel != NO_PANEL || !season_running(d)) return;
+        if (action.type == ACT_STAN && (d->season.id != SEASON_WINTER || !g->winter.visitor || g->winter.leaving)) return;
         story_deselect(g);
         g->panel = SEASON_PANEL;
+        g->season_menu = false;
+        g->season_focus = 0;
         g->message_time = g->find_left = 0;
+        season_refresh_panel(g);
         g->cue = CUE_OPEN;
+        break;
+    case ACT_SEASON_MENU:
+        if (open && look->menu && action.value == d->season.id && season_running(d) && !d->season.closed) {
+            g->season_menu = true;
+            g->cue = CUE_OPEN;
+        }
+        break;
+    case ACT_SEASON_PAGE:
+        if (action.value && (action.value == season_helper_page(g,1) || action.value == season_helper_page(g,-1))) {
+            g->season_focus = action.value;
+            g->cue = CUE_TAP;
+        }
         break;
     case ACT_SEASON_START: start_task(g,action.value); break;
     case ACT_SEASON_CLAIM: collect_task(g,action.value); break;
@@ -364,15 +473,17 @@ void season_action(Game *g, Action action)
         if (open && season_can_place(d)) story_place_season(g);
         break;
     case ACT_SEASON_FIND:
-        if (open) story_show(g,season_index(d,&g->town));
+        if (!open) return;
+        if (!action.value) story_show(g,season_index(d,&g->town));
+        else for (int i = 0; i < PRIZE_LIMIT; ++i)
+            if (d->prizes[i].kind == action.value && d->prizes[i].placed) {
+                story_show(g,prize_index(d,&g->town,i));
+                break;
+            }
         break;
     case ACT_SEASON_STORAGE:
         if (!open || !prize_count(d,-1)) return;
-        g->panel = BUILD_PANEL;
-        g->build_page = STORAGE_PAGE;
-        g->storage_page = 0;
-        g->message_time = 0;
-        g->cue = CUE_OPEN;
+        open_storage(g,action.value);
         break;
     default: break;
     }

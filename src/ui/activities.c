@@ -207,6 +207,8 @@ static Rectangle resident_anchor(const Game *g, int who)
 {
     if (heading_home(g,who) && resident_outside(g,who)) return performance_box(g,who);
     const Walker *w = &g->walkers[who];
+    if (w->venue == EVENT_VENUE && season_index(&g->day,&g->town) < 0)
+        return building(g,day_home_lot(who));
     if (w->venue && season_task(&g->day,who))
         return building(g,w->venue < 0 ? w->venue : w->venue-1);
     // Bill comes out of the Krusty Krab with his lunch reward, not out of his house.

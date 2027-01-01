@@ -488,7 +488,8 @@ bool games_valid(const FirstDay *day)
     static const Games none;
     const Games *g = &day->games;
     const Season *s = &day->season;
-    if (s->id != SEASON_GAMES) return !memcmp(g,&none,sizeof none);
+    if (s->id != SEASON_GAMES || season_defs[SEASON_GAMES].rules != games_rules)
+        return !memcmp(g,&none,sizeof none);
     if (!day_present(day,SQUILLIAM) || (unsigned)g->round > GAMES_OVER ||
         g->first < !!g->round || g->first > g->round || (unsigned)g->shown > (unsigned)g->round ||
         g->eaten < 0 || g->eaten > INT_MAX/can_defs[CAN_FLAKES].knobs ||

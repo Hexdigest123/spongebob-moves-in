@@ -637,17 +637,23 @@ static void place_plot(FirstDay *day, int plot, Cell origin)
     plot_mask_set(&day->seam_plots,plot,sentinel(origin));
 }
 
-static bool valid_facing(int kind, int facing)
+int day_facings(const FirstDay *day, int kind)
 {
-    return facing == 0 || (facing == 1 && catalog_flippable(kind)) ||
-           ((facing == 2 || facing == 3) && catalog_rotatable(kind));
+    const SeasonDef *def = season_def(day);
+    if (def && def->fixed_site && kind == def->prop) return 1;
+    return catalog_rotatable(kind) ? 4 : catalog_flippable(kind) ? 2 : 1;
+}
+
+static bool valid_facing(const FirstDay *day, int kind, int facing)
+{
+    return !facing || (facing > 0 && facing < day_facings(day,kind));
 }
 
 static PlaceResult check_site(const FirstDay *day, const Town *town, Object object,
                               int moving, int flipped, bool campus, TownCoverage *coverage)
 {
     if (object.kind < 0 || object.kind >= MAX_KINDS ||
-        !valid_facing(object.kind, flipped)) return PLACE_INVALID;
+        !valid_facing(day,object.kind,flipped)) return PLACE_INVALID;
     Footprint f = campus ? (Footprint){CAMPUS_SIZE,CAMPUS_SIZE} : oriented(footprints[object.kind], flipped);
     int margin = layout_margin(day);
     PlaceResult result = coverage ? town_check_append(town,footprints,object,f,margin,coverage)
@@ -764,7 +770,7 @@ bool day_town(const FirstDay *day, Town *town)
         bool seam = !opening && lot_seam(day,i-DAY_OPENING);
         if (seam && !sentinel(c)) return false;
         if (!opening && day_stored(day,i-DAY_OPENING)) {
-            if (seam || !sentinel(c) || !valid_facing(lot_kinds[i-DAY_OPENING],flipped)) return false;
+            if (seam || !sentinel(c) || !valid_facing(day,lot_kinds[i-DAY_OPENING],flipped)) return false;
             continue;
         }
         if (!opening && sentinel(c) && !seam) {
@@ -810,7 +816,9 @@ bool day_town(const FirstDay *day, Town *town)
     if (!season_valid(day) || !prizes_valid(day)) return false;
     if (day->season.placed) {
         Object o = {season_def(day)->prop,day->season.x,day->season.y};
-        if (check_site(day,&next,o,-1,0,false,&coverage) != PLACE_OK) return false;
+        int facing = day->season.facing;
+        if (check_site(day,&next,o,-1,facing,false,&coverage) != PLACE_OK) return false;
+        next.flipped[next.count] = (unsigned char)facing;
         next.objects[next.count++] = o;
     }
     for (int i = 0; i < PRIZE_LIMIT; ++i) {
@@ -1446,6 +1454,7 @@ bool day_move_facing(FirstDay *day, Town *town, int index, Cell origin, int flip
     if (index == season_index(day,town)) {
         next.season.x = origin.x;
         next.season.y = origin.y;
+        next.season.facing = flipped;
     } else if (prize >= 0) {
         next.prizes[prize] = (Prize){object.kind,origin.x,origin.y,flipped,1};
     } else if (light_type(object.kind) >= 0) {
@@ -1590,7 +1599,7 @@ uint64_t day_live_build_step(FirstDay *day, int ticks)
 static bool place_build(City *city, FirstDay *day, Town *town, Object object, int flipped, bool timed)
 {
     Cell origin = {object.x, object.y};
-    if (!day_layout_cell(day,origin) || !valid_facing(object.kind, flipped)) return false;
+    if (!day_layout_cell(day,origin) || !valid_facing(day,object.kind,flipped)) return false;
     // Validate before reconstructing: a new object must never force an
     // existing campus into the compact compatibility layout.
     if (city && (object.kind == GARDEN || object.kind == FLOWER_POT || orchard_kind(object.kind))) {

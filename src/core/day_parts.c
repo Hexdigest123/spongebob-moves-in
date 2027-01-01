@@ -400,6 +400,24 @@ static bool read_kept(FirstDay *day, const uint8_t *data, size_t size)
     return kept.held || kept.rides || kept.rest;
 }
 
+// SFAC: a turned event site. Absence is the only encoding of facing zero.
+enum { FACING_BYTES = 4 };
+
+static size_t write_facing(const FirstDay *day, uint8_t *data, size_t room)
+{
+    if (!day->season.facing) return 0;
+    if (room < FACING_BYTES) return SIZE_MAX;
+    put32(data, (uint32_t)day->season.facing);
+    return FACING_BYTES;
+}
+
+static bool read_facing(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size != FACING_BYTES) return false;
+    day->season.facing = get_int(data);
+    return day->season.facing != 0; // season_valid checks placement and the actual kind.
+}
+
 typedef struct {
     char tag[5];
     size_t maximum;
@@ -416,6 +434,7 @@ typedef struct {
     X("PRIZ", prizes, PRIZES_BYTES) \
     X("SEAS", season, 4 * SEASON_WORDS) \
     X("CARN", kept, KEPT_BYTES) \
+    X("SFAC", facing, FACING_BYTES) \
     X("GAME", games, GAMES_BYTES)
 #ifndef DAY_PARTS // save_capacity_test substitutes one part that fills the entire budget.
 #define DAY_PARTS STORY_PARTS

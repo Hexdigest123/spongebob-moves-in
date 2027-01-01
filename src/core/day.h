@@ -238,7 +238,7 @@ typedef struct {
     int count, claimed;       // Its currency, and a bit per reward handed over.
     int goal, told, done;     // Current goal, 1 once its scene was shown, then its progress.
     SeasonJob jobs[SEASON_HANDS];
-    int placed, x, y;         // Its building
+    int placed, x, y, facing; // Its building. Only nonzero facings need the SFAC part.
     int loaded, loading;      // Pieces ready for a launch, ticks to the next one.
     uint32_t owed[SEASON_KINDS][SEASON_DUES]; // Unpaid copies by event and saved key.
     int closed;               // Production stopped; removal waits for the current interaction.
@@ -655,6 +655,7 @@ bool day_adjacent(const FirstDay *day, int sector);
 int day_expansions(const FirstDay *day);
 int day_price(const FirstDay *day);
 bool day_expand(FirstDay *day, int sector);
+int day_facings(const FirstDay *day, int kind); // 1, 2 or 4. NULL uses the Sandbox catalog.
 PlaceResult day_check(const FirstDay *day, const Town *town, Object object, int moving);
 PlaceResult day_check_facing(const FirstDay *day, const Town *town, Object object, int moving, int flipped);
 bool day_move(FirstDay *day, Town *town, int index, Cell origin);

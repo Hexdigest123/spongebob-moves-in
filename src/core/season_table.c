@@ -116,7 +116,7 @@ const SeasonDef season_defs[SEASON_COUNT] = {
     [SEASON_GAMES] = {
         .name = "Bikini Bottom Games", .opening = "Bikini Bottom Games!",
         .units = {"Gilded Doorknob","Gilded Doorknobs"},
-        .opens = GAMES_OPENING, .closes = GAMES_CLOSING, .resident = SQUILLIAM, .prop = FULL_OF_HEALTH,
+        .opens = GAMES_OPENING, .closes = GAMES_CLOSING, .resident = SQUILLIAM, .prop = FULL_OF_HEALTH, .fixed_site = true,
         .goals = games_goals, .goal_count = LIST(games_goals),
         .rewards = games_rewards, .reward_count = LIST(games_rewards),
         .rules = games_rules, .can_place = games_can_open, .placed = games_open,
