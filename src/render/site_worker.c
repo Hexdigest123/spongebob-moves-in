@@ -1,6 +1,6 @@
 /* HEX-792: the worker is part of the construction sign's performance.
  * Read the scheduler's live addresses, including jobs resumed from old queues.
- * No resident, route reservation, production step or elapsed-time update. */
+ * The worker uses no resident, street route or production timer of its own. */
 #include "render/homes.h"
 
 #include <math.h>
@@ -12,6 +12,20 @@ typedef struct {
     Footprint size;
     bool moving;
 } ActiveSite;
+
+typedef struct {
+    Vector2 corner[TOWN_WORK_LIMIT], preferred[TOWN_WORK_LIMIT];
+    int count;
+    bool reserved;
+    Vector2 actual;
+} Seats;
+
+typedef struct {
+    Cell from, mark;
+    bool left;
+} Lane;
+
+enum { SEAT_X = 92, SEAT_Y = 90 }; // Room for Patrick and a swinging hammer at 1x.
 
 static HomeSprite address(const City *city, size_t i, size_t homes)
 {
@@ -116,28 +130,40 @@ static bool clear(const Game *g, Cell c, const ActiveSite *sites, int n, const R
         Vector2 door = building_door(sites[i].object,sites[i].facing);
         if (close_to(p,project(door.x,door.y),76,95)) return false;
     }
-    // Leave room for Stan and the swinging hammer. Use his fixed post so
-    // the worker doesn't change sides as Stan walks up to the shooter.
-    const Winter *w = &g->winter;
-    if (w->visitor && w->guided && close_to(p,project(w->post.x,w->post.y),74,80)) return false;
     for (int i = 0; i < used; ++i)
         if (CheckCollisionPointRec(p,lanes[i])) return false;
     return !doorstep(g,c,p);
 }
 
-// Patrick aims for the outer corner and its neighbors (stage_builder).
-// Allow two extra grid steps around his seat at either site, even before
-// dispatch. Don't follow the pedestrians that can affect his final choice.
-static int seat_cost(const ActiveSite *sites, int n, Vector2 p)
+// A one-cell walk can cut the corner of a reserved rectangle even when
+// both endpoints are clear. Check the entire projected step.
+static bool near_step(Vector2 a, Vector2 b, Vector2 p, float across, float high)
 {
+    return fminf(fabsf(a.x-p.x),fabsf(b.x-p.x)) < across &&
+           fminf(fabsf(a.y-p.y),fabsf(b.y-p.y)) < high;
+}
+
+// A reserved seat and Stan's post are hard limits. Prefer to clear his
+// whole walk too, using fixed endpoints so his progress can't move anyone.
+static int lane_cost(const Game *g, const Seats *seats, Vector2 a, Vector2 b)
+{
+    if (seats->reserved && near_step(a,b,seats->actual,SEAT_X,SEAT_Y)) return -1;
     int cost = 0;
-    for (int i = 0; i < n; ++i) {
-        ActiveSite s = sites[i];
-        if (civilian_house_kind(s.object.kind)) continue;
-        bool rear = s.facing & 2;
-        Vector2 corner = project(s.object.x+(rear ? -1 : s.size.w),s.object.y+(rear ? -1 : s.size.h));
-        if (close_to(p,corner,92+32,90+16)) return 240;
-        if (close_to(p,corner,92+64,90+32)) cost = 40;
+    const Winter *w = &g->winter;
+    if (w->visitor && w->guided) {
+        Vector2 post = project(w->post.x,w->post.y);
+        if (near_step(a,b,post,74,80)) return -1;
+        Vector2 start = project(w->entrance.x,w->entrance.y);
+        if (near_step(a,b,start,48,55) || CheckCollisionPointLine(a,start,post,55) ||
+            CheckCollisionPointLine(b,start,post,55)) cost += 400;
+    }
+    // Leave the most likely seat free first. Allow two or three tile
+    // steps for alternatives around the corner and the nearest open seat.
+    for (int i = 0; i < seats->count; ++i) {
+        if (near_step(a,b,seats->preferred[i],SEAT_X,SEAT_Y)) return cost+1000;
+        if (near_step(a,b,seats->corner[i],SEAT_X+64,SEAT_Y+32)) cost += 160;
+        else if (near_step(a,b,seats->corner[i],SEAT_X+96,SEAT_Y+48)) cost += 60;
+        if (near_step(a,b,seats->preferred[i],SEAT_X+96,SEAT_Y+48)) cost += 120;
     }
     return cost;
 }
@@ -160,14 +186,13 @@ static bool obscured(const Game *g, Vector2 p)
 // Prefer the shoulder opposite Patrick's usual seat. In a tight space
 // shorten the entrance to a standing start; never walk through a neighbor.
 static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
-                  Rectangle *lanes, int used, SitePose *pose)
+                  const Seats *seats, const Rectangle *lanes, int used, Lane *lane)
 {
     ActiveSite s = sites[index];
     Vector2 base = center(s);
     float best = INFINITY;
     Cell mark = {0}, from = {0};
     bool left = false;
-    bool help = day_present(&g->day,PATRICK);
     int side = s.facing == 1 || s.facing == 2 ? 1 : -1;
     for (int y = -3; y < s.size.h+4; ++y) {
         for (int x = -3; x < s.size.w+4; ++x) {
@@ -178,18 +203,22 @@ static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
             float cost = fabsf(dx)-96 + fabsf(dy-20) + (side*dx < 0 ? 20 : 0);
             // A corner parcel can leave only the uphill side on owned sand.
             if (dy < 0) cost += 96;
-            int risk = help ? seat_cost(sites,n,p) : 0;
+            int risk = lane_cost(g,seats,p,p);
+            if (risk < 0) continue;
             cost += risk;
             if (cost >= best || !clear(g,c,sites,n,lanes,used)) continue;
             bool paved = town_inside(c) ? g->town.paths[c.y][c.x] : city_paved(g->city,c);
             if (paved) cost += 12;
             if (obscured(g,p)) cost += 120;
-            Cell back = {c.x-(dx < 0),c.y-(dx > 0)};
-            Cell front = {c.x+(dx > 0),c.y+(dx < 0)};
+            Cell steps[] = {{c.x-(dx < 0),c.y-(dx > 0)},{c.x+(dx > 0),c.y+(dx < 0)}};
             Cell start = c;
-            if (clear(g,back,sites,n,lanes,used) && (!help || seat_cost(sites,n,project(back.x,back.y)) <= risk)) start = back;
-            else if (clear(g,front,sites,n,lanes,used) && (!help || seat_cost(sites,n,project(front.x,front.y)) <= risk)) start = front;
-            else cost += 24;
+            for (int k = 0; k < 2; ++k) {
+                Cell q = steps[k];
+                if (lane_cost(g,seats,p,project(q.x,q.y)) != risk || !clear(g,q,sites,n,lanes,used)) continue;
+                start = q;
+                break;
+            }
+            if (start.x == c.x && start.y == c.y) cost += 24;
             if (cost >= best) continue;
             best = cost;
             mark = c;
@@ -198,36 +227,68 @@ static bool stage(const Game *g, const ActiveSite *sites, int n, int index,
         }
     }
     if (!isfinite(best)) return false;
-    // Reserve the full approach so the next mark stays fixed during the walk.
-    Vector2 a = project(from.x,from.y), b = project(mark.x,mark.y);
-    lanes[used] = (Rectangle){fminf(a.x,b.x)-108,fminf(a.y,b.y)-100,
-                              fabsf(a.x-b.x)+216,fabsf(a.y-b.y)+200};
-    unsigned long long age = WORKER_WALK;
-    for (int i = 0; i < TOWN_WORK_LIMIT; ++i)
-        if (g->site_entry[i].id == s.id) age = g->clock.ticks-g->site_entry[i].tick;
-    bool walk = age < WORKER_WALK && (mark.x != from.x || mark.y != from.y);
-    float t = walk ? (float)age/WORKER_WALK : 1;
-    Vector2 position = {from.x+t*(mark.x-from.x),from.y+t*(mark.y-from.y)};
-    float frame = walk ? age : (g->clock.ticks+37*(s.id%WORKER_HAMMER))%WORKER_HAMMER;
-    *pose = (SitePose){position,frame,left,walk};
+    *lane = (Lane){from,mark,left};
     return true;
 }
 
-int site_poses(const Game *g, SitePose out[TOWN_WORK_LIMIT])
+static Rectangle space(Lane lane, float across, float high)
+{
+    Vector2 a = project(lane.from.x,lane.from.y), b = project(lane.mark.x,lane.mark.y);
+    return (Rectangle){fminf(a.x,b.x)-across,fminf(a.y,b.y)-high,
+                       fabsf(a.x-b.x)+2*across,fabsf(a.y-b.y)+2*high};
+}
+
+static SitePose pose(const Game *g, CityId id, Lane lane)
+{
+    Cell mark = lane.mark, from = lane.from;
+    unsigned long long age = WORKER_WALK;
+    for (int i = 0; i < TOWN_WORK_LIMIT; ++i)
+        if (g->site_entry[i].id == id) age = g->clock.ticks-g->site_entry[i].tick;
+    bool walk = age < WORKER_WALK && (mark.x != from.x || mark.y != from.y);
+    float t = walk ? (float)age/WORKER_WALK : 1;
+    Vector2 position = {from.x+t*(mark.x-from.x),from.y+t*(mark.y-from.y)};
+    float frame = walk ? age : (g->clock.ticks+37*(id%WORKER_HAMMER))%WORKER_HAMMER;
+    return (SitePose){position,frame,lane.left,walk};
+}
+
+// Compute both lanes before anyone moves. Only rendering uses Patrick's
+// actual seat (the last resort if all alternative seats were obstructed).
+static int plan(const Game *g, Rectangle *clearance, SitePose *out)
 {
     ActiveSite sites[TOWN_WORK_LIMIT];
     Rectangle lanes[TOWN_WORK_LIMIT];
     int n = active_sites(g,sites), used = 0, count = 0;
+    Seats seats = {0};
     for (int i = 0; i < n; ++i) {
-        if (sites[i].moving || !stage(g,sites,n,i,lanes,used,&out[count])) continue;
-        ++used;
-        // A blocked corner can force Patrick farther out. Yield the space
-        // without swapping sides or releasing this lane to the other worker.
-        const Walker *pat = &g->walkers[PATRICK];
-        Vector2 p = out[count].position;
-        if (g->day.builder && pat->build_site &&
-            close_to(project(p.x,p.y),project(pat->build_mark.x,pat->build_mark.y),92,90)) continue;
-        ++count;
+        ActiveSite s = sites[i];
+        if (!day_present(&g->day,PATRICK) || civilian_house_kind(s.object.kind)) continue;
+        Cell c;
+        if (!builder_preferred_seat(g,s.object,s.size,s.facing,&c)) continue;
+        bool rear = s.facing & 2;
+        seats.corner[seats.count] = project(s.object.x+(rear ? -1 : s.size.w),s.object.y+(rear ? -1 : s.size.h));
+        seats.preferred[seats.count++] = project(c.x,c.y);
+    }
+    const Walker *p = &g->walkers[PATRICK];
+    if (out && g->day.builder && p->build_site == g->day.builder) {
+        seats.reserved = true;
+        seats.actual = project(p->build_mark.x,p->build_mark.y);
+    }
+    for (int i = 0; i < n; ++i) {
+        Lane lane;
+        if (!stage(g,sites,n,i,&seats,lanes,used,&lane)) continue;
+        lanes[used++] = space(lane,108,100);
+        if (clearance) clearance[count++] = space(lane,SEAT_X,SEAT_Y);
+        else if (!sites[i].moving) out[count++] = pose(g,sites[i].id,lane);
     }
     return count;
+}
+
+int site_clearance(const Game *g, Rectangle lanes[TOWN_WORK_LIMIT])
+{
+    return plan(g,lanes,NULL);
+}
+
+int site_poses(const Game *g, SitePose out[TOWN_WORK_LIMIT])
+{
+    return plan(g,NULL,out);
 }

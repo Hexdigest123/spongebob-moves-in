@@ -26,6 +26,7 @@ typedef struct {
     bool left, firing;              // Where he looks can be changed while he stands.
     bool guided, post_left, leaving; // He has a post, looks left there, or takes his leave.
     Vector2 post;
+    Vector2 entrance;              // Usual walk to this post, even when Stan takes a shortcut.
     float faint;                    // From 0, solid, to 1 when he comes or goes.
     int stroke, flight;             // Frame of the shooter's clip, and ticks since the bottle left.
 } Winter;

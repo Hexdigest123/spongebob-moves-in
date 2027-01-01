@@ -146,7 +146,10 @@ static void street(Game *g, int ticks)
     if (index < 0 || !find_post(g,g->town.objects[index],&post)) w->leaving = w->visitor;
     else if (!w->visitor || w->leaving || post.at.x != w->post.x || post.at.y != w->post.y) {
         bool walks = w->visitor && !w->leaving && open_way(g,w->position,post.at);
-        stan_send(w,walks ? w->position : walk_in(g,post.at),post.at,post.left);
+        // Keep the worker placement independent of the previous shooter
+        // location. On reload Stan is already at the end of this walk.
+        w->entrance = walk_in(g,post.at);
+        stan_send(w,walks ? w->position : w->entrance,post.at,post.left);
     }
     if (index >= 0 && every(g,ticks,12*SIM_HZ,0) && (!w->loading || season_gift_ready(g))) stan_act(w,STAN_WISH);
 
