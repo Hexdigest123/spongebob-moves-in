@@ -3,6 +3,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/prizes.h"
+#include "core/snow.h"
 
 #include <limits.h>
 #include <string.h>
@@ -115,13 +116,16 @@ static int last_date(const SeasonDef *def, int opened)
     return def->closes == 229 && !daily_date(last) ? last-1 : last;
 }
 
-static void close_jobs(Season *s)
+static void close_jobs(FirstDay *day)
 {
+    Season *s = &day->season;
+    if (s->closed) return;
     // Jobs already underway count in full, even if they had time left.
     for (int i = 0; i < SEASON_HANDS; ++i)
         if (s->jobs[i].task) s->jobs[i].job = (IndoorJob){WORK_READY,0};
     s->closed = 1;
     s->credited_until = 0;
+    if (s->id == SEASON_WINTER) snow_winter(day,false);
 }
 
 void season_away(FirstDay *day, int64_t from, int64_t to)
@@ -135,7 +139,7 @@ void season_away(FirstDay *day, int64_t from, int64_t to)
     int64_t cutoff = end > 0 && end <= INT64_MAX/SIM_HZ ? (int64_t)end*SIM_HZ : INT64_MAX;
     int64_t delta = (to < cutoff ? to : cutoff)-from;
     if (delta > 0) season_run(day,delta > INT_MAX ? INT_MAX : (int)delta);
-    if (to >= cutoff) close_jobs(&day->season);
+    if (to >= cutoff) close_jobs(day);
 }
 
 bool season_close(FirstDay *day, int today, int64_t now)
@@ -144,7 +148,7 @@ bool season_close(FirstDay *day, int today, int64_t now)
         return false;
     // Account for the last fraction of a live frame up to the same cutoff.
     season_away(day,day->season.credited_until ? day->season.credited_until : day->saved_at,now);
-    close_jobs(&day->season);
+    close_jobs(day);
     return true;
 }
 
@@ -189,7 +193,7 @@ static void finish(FirstDay *day)
     // Give the currency once, even if the wallet must wait.
     automatic_pay(day,SEASON_LOAD,s->loaded);
     earn(s,s->loaded);
-    close_jobs(s);
+    close_jobs(day);
     s->over = 1;
     s->closed = 0;
     if (s->done) settle_goal(day); // A completed treat goal can still be waiting for wallet space.
@@ -207,6 +211,7 @@ static void begin(FirstDay *day, int id, int opened)
     hand_over(day);
     memcpy(next.owed,s->owed,sizeof next.owed);
     *s = next;
+    if (id == SEASON_WINTER) snow_winter(day,true);
 }
 
 SeasonChange season_date(FirstDay *day, int today)
@@ -421,7 +426,7 @@ bool season_run(FirstDay *day, int ticks)
     if (!producing(day) || ticks <= 0) return false;
     Season *s = &day->season;
     const SeasonDef *def = season_def(day);
-    bool ready = false;
+    bool ready = s->id == SEASON_WINTER && snow_run(day,ticks);
     for (int i = 0; i < SEASON_HANDS; ++i) {
         IndoorJob *job = &s->jobs[i].job;
         if (!job->ticks) continue;

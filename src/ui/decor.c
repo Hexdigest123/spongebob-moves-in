@@ -130,6 +130,9 @@ static void keepsake(Ui *ui, int kind)
         [GOLDEN_SPATULA] = {"Fit for a fry cook", "Who can pull it from the grease?"},
         [SPONGEBUCK] = {"Dead Eye Gulch", "This town remembers its sheriff."},
         [ROCKET] = {"Next stop: Mars", "Did anyone pack the helmets?"},
+        [PINK_CORAL_TREE] = {"Snow Wars", "A gift from SpongeBob."},
+        [SILVER_TREE] = {"Snow Wars", "A gift from Patrick."},
+        [FORT_SQUIDWARD] = {"Rent every 24 production hours", "180 coins and 2 XP"},
         [JELLY_HIVE] = {"Buzzing coral", "Listen for the jellyfish."},
         [LIFEGUARD_TOWER] = {"On patrol", "Larry can see the whole lagoon."},
         [BEACH_UMBRELLA] = {"A shady spot", "Even starfish need sunscreen."},
@@ -158,6 +161,19 @@ static void keepsake(Ui *ui, int kind)
         const char *line = notes[kind].line ? notes[kind].line : "Now the whole town can see it.";
         if (poster && g->poster_flipped) line = night ? "He's out AFTER DARK?!" : "Wait... that's me!";
         ui_text(ui,ui->art->title,line,(Vector2){799,322},ui_fit(ui->art->title,line,31,326),UI_CREAM);
+    }
+    if (kind == FORT_SQUIDWARD) {
+        int ticks = g->day.snow.rent;
+        ui_bar_button(ui,UI_GREEN,(Rectangle){658,366,283,66},
+                      ticks ? TextFormat("Rent in %s",ui_countdown(ui_job_eta(g,ticks))) : "Collect rent",
+                      (Action){ACT_FORT_RENT,0},!ticks);
+        ui_bar_button(ui,UI_BLUE,(Rectangle){628,461,174,66},"Move",(Action){ACT_MOVE,g->decor_index},true);
+        ui_bar_button(ui,UI_PLANK,(Rectangle){808,461,164,66},"Put away",(Action){ACT_FORT_STORE,0},true);
+        if (ui->draw) {
+            const char *note = "Storage pauses rent and cancels unfinished visits.";
+            ui_text(ui,ui->art->title,note,(Vector2){799,563},ui_fit(ui->art->title,note,22,337),UI_CREAM);
+        }
+        return;
     }
     if (poster)
         ui_bar_button(ui,UI_GREEN,(Rectangle){658,378,283,66},g->poster_flipped ? "Turn back" : "Turn upside down",

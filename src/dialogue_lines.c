@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // Dialogue sequence numbers, Dialogs.csv IDs and English Sheet1 text.
-static const StoryLine scenes[TALK_COUNT][10] = {
+static const StoryLine scenes[TALK_COUNT][18] = {
     [TALK_INTRO] = { // 40000: 793
         {SPONGEBOB, FACE_HAPPY, "Ahh... Bikini Bottom, it's everything I dreamed it would be!"},
         {SPONGEBOB, FACE_CURIOUS, "Let me just drop off my stuff... Uh, Gary, where's my house?"},
@@ -251,6 +251,7 @@ static const StoryLine scenes[TALK_COUNT][10] = {
         {SPONGEBOB, FACE_HAPPY, "Wow, time flies! It's too bad holidays have to end... "
                                 "But it's good, too, so we can have other cool holidays later!"},
     },
+#include "snow_lines.inc"
     [TALK_BILL] = { // 40036: 846-850
         {DAVE, FACE_HAPPY, "I love this place! It's in the middle of nowhere so I can eat my burger in peace and quiet..."},
         {BILL, FACE_HAPPY, "So, this is where the delicious trail of greasy goodness is coming from?"},
@@ -280,6 +281,17 @@ int season_scene(const FirstDay *day)
         return day->season.goal > WINTER_CLARINET ? TALK_WINTER_END : TALK_WINTER_SHORT;
     int scene = TALK_WINTER+day->season.goal;
     return scene <= TALK_WINTER+WINTER_GOALS && story_line(scene,0) ? scene : -1;
+}
+
+int snow_scene(const FirstDay *day)
+{
+    switch (snow_dialogue(day)) {
+    case 0: return -1;
+    case SNOW_EUREKA: return TALK_SNOW_EUREKA;
+    case SNOW_END: return TALK_SNOW_END;
+    case SNOW_FAREWELL: return TALK_SNOW_FAREWELL;
+    default: return TALK_SNOW+(day->snow.step ? day->snow.step-1 : 0);
+    }
 }
 
 const StoryLine *story_line(int scene, int index) {
