@@ -354,8 +354,13 @@ first click or Enter on refocus. Ordinary moves can finish. The shooter, Stan
 and snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
 and gifts that were reached go to storage by themselves. What was won stays.
 Uncollected jobs pay automatically when the next event starts, including
-any outfit earned by the job. If a gift arrives then, its Storage notice
-takes priority over the greeting and the outfit banner still appears.
+any outfit earned by the job. On a direct return, the last load can deliver
+gifts one tick before those jobs do. `Game.storage_gifts` counts only the
+deliveries in the visible Storage notice. `editor_message` clears that count
+when another message replaces it. `turn_page` waits for a free message line
+before showing the new greeting once. The outfit banner runs independently.
+Both notice fields are temporary. `direct_return` in `tests/season_play_test.c`
+checks 112 and 119 bottles with one loaded and either one or both gifts due.
 A full wallet leaves the coins and XP due
 until there's room. This also covers the last load and completed treat goal.
 The event returns each December with a new counter and new goals. Changing
@@ -404,6 +409,18 @@ thaw, active jobs become ready for collection. The next winter resumes
 the unfinished story with a reminder. The Snow Wars button stays in town
 after winter while any pay awaits collection. After the ending, only free
 fights return.
+
+**Outfits during Snow Wars (HEX-302, HEX-790):** SpongeBob and Squidward
+can change clothes during a throw, a fight or an outfit job. Collect the
+resident's reward before assigning them to the other job. A cooldown
+only blocks repeating the same activity. When winter ends after January 6, the
+fight pays on collection and the outfit job keeps its production timer.
+`day_job()` in `src/core/work.c` reports either job. `snow_valid()` in
+`src/core/snow.c` rejects a second assignment, including an unclaimed
+reward. `tests/snow_test.c` checks both start orders, conflicting saves
+and reopening after the thaw. `tests/snow_play.c` changes clothes at
+release, checks Frown and Swagger alongside a throw, then collects
+outfit pay, Fort rent and Snow Wars pay through the HUD.
 
 `walk_step` reads each job and reserves places on the live street. Residents
 walk, use a bubble transfer if a long trip or traffic would overrun a leg,
@@ -969,6 +986,9 @@ regularly can earn more when ingredients and kitchen slots are available.
 | SpongeBob | Jellyfish Dance at home (after opening the Net Store) | 2 min | 15 XP, 1 jelly |
 | SpongeBob | Walk Gary (after Pineapple; follows at snail pace and waits at turns) | 5 min | 5 XP, 25 coins |
 | SpongeBob | Walk a jellyfish (after Net Store; releases it without a catch) | 5 min | 5 XP, 25 coins |
+| SpongeBob’s Abrasive Side | Frown Around Town | 5 min | 5 XP, 11 coins |
+| SpongeBob’s Abrasive Side | Make Prisoners Cry with Abrasive Remarks (Jail) | 90 min | 26 XP, 85 coins |
+| SpongeBob’s Abrasive Side | Practice Telling People Off in Mirror (Pineapple) | 2 hours | 30 XP, 120 coins |
 | SpongeBob + Patrick | Mermaid Man movie night at the Reef Cinema | 45 min | 27 XP, 120 coins, 1 jelly together |
 | SpongeBob + Patrick | Pretend trip to Mars in Sandy's rocket | 30 min | 25 XP, 100 coins, 1 jelly together |
 | Dave | Sightseeing with a camera | 3 min | 5 XP |
@@ -990,6 +1010,10 @@ regularly can earn more when ingredients and kitchen slots are available.
 | Patrick | Secret ice cream (after the Ice Cream Shop opens) | 30 min | 1 Sea Salt Ice Cream, 40 coins, 10 XP |
 | Squidward | Clarinet parade | 5 min | 5 XP, 11 coins |
 | Squidward | Look for Old Tuxedo at home (once per town) | 1 hour | 14 XP, 65 coins and his tuxedo |
+| Five-Star Squidward | Have a Fancy Dinner for One (and Only) at home | 45 min | 11 XP, 50 coins |
+| Five-Star Squidward | Be the Squid with Swagger | 1 hour | 14 XP, 65 coins |
+| Five-Star Squidward | Storm the Krusty Krab | 1 hour | 18 XP, 70 coins |
+| Five-Star Squidward | Mourn Hopes and Dreams at home | 75 min | 22 XP, 80 coins |
 | Sandy | Karate practice | 5 min | 5 XP, 11 coins |
 | Sandy + SpongeBob | Spar by the Treedome | 5 min | 12 XP, 22 coins together |
 | Judy | Sniff fresh buns | 5 min | 5 XP, 11 coins |
@@ -1007,8 +1031,49 @@ rock before beginning his reps. The other five performers roam the streets.
 Squilliam strolls with his mirror and stops to look into it after every
 eight seconds of walking.
 Their meals still work, rent walks wait and no one can fish and work at the
-same time. Squidward plays, takes a breath, then repeats, quieter at a distance.
+same time. During Clarinet parade and Spread Holiday Spirit, Squidward plays,
+takes a breath, then repeats, quieter at a distance. Be the Squid with Swagger
+keeps its own walk through clothing changes. The clarinet flourish after a meal
+can still interrupt it. `parading()` in `src/game.h` controls the parade pose
+and sound; `tests/outfit_render_test.c` and `tests/season_audio_test.c` check both.
 The indoor timers begin at the door. Grill, home kitchen and rent keep working.
+
+**Outfit jobs and wishes:** click SpongeBob or Squidward → Outfits and put on
+the Abrasive Side or Five-Star Squidward. The jobs under the cards join the
+usual choices. Start one, then change clothes: the job stays on the list
+until collected. Its walk, remaining time and reward survive a reload.
+Collect from its bubble or open the job again. Only that job rests for two
+production minutes. The Jail opens at level 18. Storm the Krusty Krab works
+without the original event quest 2708.
+
+Keep a spare Sea Sir Salad for SpongeBob (220 coins, 48 XP) or Banana Banana
+Bread for Squidward (125 coins, 20 XP), plus the usual bonus. These use the
+supplied Sauerkraut and English Toffee rewards with a lettuce dish from the
+grill and a sweet from the Bakery. Neither resident normally orders his
+special dish. Other residents also order these dishes, so both wish lines
+omit the claim that only the wearer wants them. Squidward still refuses
+patties. Each eligible new wish has a one-in-four chance while dressed.
+A special never follows another special, replaces a lesson, drink, jelly
+meal or Sea Sir Salad, or enters Lunch for Two. New orders count both a
+special and the usual meal it defers against available portions, even
+while queued. `day_story_servings` in `src/core/day.c` counts these orders
+even after a sale. `day_spare_servings` protects them when stocking counters
+and allocating scarce dishes to civilians. The food stays in the Pantry
+and can still be sold.
+The announcement waits for open menus and recipe discoveries. Click it to
+find the resident. Changing clothes before serving restores the ordinary
+order with five minutes left. After the drop, payment and stock are final.
+
+**Map payouts:** in Story, the level banner and the visible message below
+it take pointer hits within their rounded outlines. Activity rewards and
+timers make room for the second line while it is showing. The production
+grid stays fixed. A reward can move under a stationary click; if a banner
+covers the release, the reward stays unclaimed. During a level-up,
+`fitted_toast` in `src/ui/menus.c` fits a colliding meal hint beside the
+pinned resident menu within `level_notice_box`. `tests/wardrobe_test.c`
+checks ordinary work, task 225 and both ends of SpongeBob's ten-row menu
+after task 12 at 640×360 and 1280×720. Try the wish cloud and the Special
+Wish announcement, including a press held as each message fades.
 
 **Karate:** after Sandy moves in, click Sandy → Karate practice → Solo or
 With SpongeBob. SpongeBob → Karate with Sandy opens the duo preview. Sandy
@@ -1634,20 +1699,42 @@ to `STORY_PARTS` in `src/core/day_parts.c`. The same rows bound each writer
 and the compile-time sum. Check room before writing; return `SIZE_MAX` on
 failure and zero only for an absent part. `tests/save_capacity_test.c`
 checks both sides of the limit through the Story, City and slot APIs.
-The six current rows reserve 8,152 bytes with framing. A larger wrapper
-can identify a later writer but can never be loaded by exceeding the limit.
+A larger wrapper can identify a later writer but can never be loaded by
+exceeding the limit.
 For a known inner image, `day_newer_city` restores that image with the same
 parcel, seam and grower information as loading. It checks all known parts
-and `day_valid` before reporting an unfamiliar tag. A damaged known part
-keeps the normal unreadable-file retry path; neither case frees the slot.
-`OUTF` holds the LE32 masks of owned and worn outfits, `TUXE`
-the LE32 phase and ticks of Squidward's tuxedo search. The search can't use
-his work slot, because the fixed image refuses him indoors.
-`CRIT` holds the critic's phase, ticks, completed inspections and cooldown
-as four LE32 values. `tests/season_test.c` saves the first five parts together.
-`tests/snow_test.c` saves all six in order with a full prize list and checks
-both job clocks at 20×. `full_winter` carries both owed trees, two holiday
-gifts, a loaded bottle, a suit and two Fort deliveries across a winter change.
+and calls `finish_parts` to restore special wishes and run `day_valid`
+before reporting an unfamiliar tag. A later fixed image still allows
+checks of the masks against worn outfits and of the ordered job IDs.
+A damaged known part keeps the normal unreadable-file retry path.
+In both cases the slot stays occupied.
+
+The order is `OUTF`, `OJOB`, `TUXE`, `CRIT`, `PRIZ`, `SEAS`, `SNOW`. Their
+largest payloads are 12, 84, 8, 16, 5,124, 2,828 and 104 bytes. With seven
+headers and the wrapper the upper bound is 8,248 of the 16,384 optional
+bytes. `tests/season_test.c` checks the first six together. `combined_parts`
+in `tests/snow_test.c` checks Snow Wars with and without a resting outfit job,
+a full prize list, the ordinary dish inside the image, the restored special
+wish and jobs on both clocks at 20×. `full_winter` carries both owed trees,
+two holiday gifts, a loaded bottle, a suit and two Fort deliveries across
+a winter change.
+
+`OUTF` holds the LE32 masks of owned and worn outfits (8 bytes). Only while
+a special wish is open or queued, a third LE32 makes it 12 bytes. Bits use
+the resident IDs of outfit owners: Mr. Krabs (0), SpongeBob (1), Patrick
+(3) and Squidward (4). `outfit_owner_mask` rejects owners outside that
+32-bit word regardless of town size. Refuse unsupported bits, a wearer
+without a matching special wish or an ordinary meal that can't be deferred.
+The image retains the ordinary order. Only an unavailable special recipe
+falls back to it on load; running out of stock doesn't cancel a wish.
+`OJOB` holds one LE32 triple per active, unclaimed
+or resting outfit job in `outfit_job_defs` order: task number, phase and
+ticks. Idle with ticks left means cooldown. A cooldown allows other work
+and a change of clothes, but still requires the outfit in the wardrobe,
+the resident in town and the job's building open. `TUXE` holds the LE32 phase
+and ticks of Squidward's tuxedo search. The search can't use his work
+slot, because the fixed image refuses him indoors. `CRIT` holds the
+critic’s phase, ticks, completed inspections and cooldown as four LE32.
 `PRIZ` holds an LE32 count from 1 to 256, then five signed LE32 values per
 prize in the order they were won: code, x, y, facing (0–3) and placed (0 or
 1). `prize_code` and `prize_from_code` in `src/core/prizes.c` use the same
@@ -1695,22 +1782,24 @@ after five story jobs, and a finished track at least 1,080. Repeat jobs
 and launches can take the counter to 10,000 even while the story waits
 for Squidward. These are minimums, not spending thresholds.
 
-`tests/save_recovery_test.c` exercises the first four parts with test-only
-decorations and the first five with winter gifts. It checks the prize count, last
-prize code and winter checkpoint even with an unknown part appended in
-Story, BBC2, signed BBC3 and boardwalk BBCg. A failed write and retry keep
-the last gift's position, facing and City ID, with one tuxedo payout after
-time away.
+`tests/save_recovery_test.c` exercises pre-wardrobe towns and the first six
+parts with winter gifts. It compares an appended unknown part with a damaged
+wish, job, prize count, final prize code or checkpoint in Story, BBC2,
+signed BBC3 and boardwalk BBCg. A failed write and retry keep the last
+gift's position, facing and City ID, with single payouts for the tuxedo
+search and Frown Around Town after time away.
 `tests/save_loop.h` drives the real desktop loop with a hidden window,
 scripted clocks and audio initialization disabled for `tests/save_loop_test.c`
 and `tests/winter_recovery_test.c`. The latter crosses January 6 with town
 and sound writes blocked. Both window sizes exercise retry, deliberate
 discard, expired placement on refocus, storage notices, a full prize list
 and wearing the Santa Suit after reopening the last committed town.
+Save and switch across midnight, then return in December with 112 or 119
+bottles. The closed event survives the selector. Storage counts only the
+new gifts before the next greeting, even after an interrupted write.
 
-`SNOW` follows `SEAS` once the first Snow Wars scene is told. Its 104-byte
-payload and eight-byte header bring the maximum optional size to 8,152 of
-16,384 bytes. Its 26 signed LE32 fields hold step, scene state, completed
+`SNOW` follows `SEAS` once the first Snow Wars scene is told.
+Its 26 signed LE32 fields hold step, scene state, completed
 rows, pending Eureka and farewell scenes, owed tree bits, unpaid fighters,
 fight time and pause, Fort status, x, y, facing and rent, then task,
 work and travel ticks for Squidward, SpongeBob, Patrick and Plankton
@@ -1748,6 +1837,18 @@ The Expansion title includes the Story population above the two civilian goals.
 Build and Town progress to the City pages. `tests/{city_menu,expansion,demand}_test.c`,
 `CMakeLists.txt`, `packaging/controls.txt` cover thresholds, stock, scrolling
 and navigation. The Assigned filter lists civilians walking to stocked counters.
+`city_menu_render` runs `city_menu_test --draw` in a hidden window to check
+the Live wishes column headers and dish detail under sanitizers.
+
+**Live wishes (HEX-302, HEX-592):** Pantry shows physical stock. Free shows
+how many servings can go to civilians. `civilian_scarce` in
+`src/core/{housing.h,civilian_wishes.c}` identifies dishes with Story priority.
+When a civilian still needs one, To make includes Story orders outside the
+filter, including ordinary meals deferred by an outfit. Count each listed
+Story diner once. Subtract pantry stock, pickups and cooking. A counter
+assignment covers its own diner. With one loaf reserved and Lou waiting,
+the list shows Pantry 1, Free 0 and To make 1. Collect a second loaf to
+see Lou under Ready to serve.
 
 **Krusty Krab 2 (HEX-576, HEX-577, HEX-579, HEX-586, HEX-590, HEX-592):**
 
@@ -2027,8 +2128,8 @@ to check the straw against all 53 mouths in both directions.
 enable four optional spaces at each open Krusty Krab, Bakery, Juice Bar
 and Ice Cream Shop. KelpShake counters also require Dave's first
 transformation. The player chooses prepared meals and quantities.
-Stocking moves each serving out of `Kitchen.stock`,
-which always means free stock. Counter meals still occupy storage. A
+Stocking moves each serving out of `Kitchen.stock`, the physical pantry
+count. Counter meals still occupy storage. A
 withdrawal returns the serving, taking unclaimed food first. Named Story
 orders have priority when stocking. A manual delivery can use a separate
 serving and release the customer's claim.
@@ -2658,7 +2759,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | What to find | Path | Linear |
 |---|---|---|
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog,season}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-257, HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: stable prize codes, a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
-| Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
+| Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks event, outfit, tuxedo search and ordinary work in order. A resting outfit job leaves the resident free. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
 | Winter event in the street: decorations, Stan, bottle shooter and snow | `src/render/{winter.h,winter.c,actors.c,art.h,sprites.c,town.c,shadows.c,lighting.c,signage.c}`, `src/{catalog.h,catalog.c,game.h,editor.c}`, `src/ui/menus.c`, `assets/desktop/{bottle-shooter.png,rigs/stan.rig,rigs/bottle-shooter.rig}`, `tools/{bottle_shooter.py,rigs/export.py}`, `tests/{winter_render,catalog,decor}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv`. Sources under "Winter decorations" below. | HEX-305 · Kinds `WINTER_PLANT_2` to `BOTTLE_SHOOTER`. `Game.winter` holds what shows. The rules set `snow`, `loading` and `due` and send Stan to his post with `stan_send`; `animate_steps` runs `winter_step` once a tick. All zero is a town without the event, and none of it is saved. Stan and the shooter are posed once per frame in sheets of their own. The shooter's sheet takes the place of its still picture, so picking, shadow and outline need nothing extra. Its bottle is drawn separately and leaves every view. `draw_snow` works out each flake from its place in town and the clock and stores nothing. `Definition.foot` says how far a piece stands from the middle of its picture; `foot_across` turns it with the facing. A `Pane` with a color is a small light of its own. `season_pages` in `src/catalog.c` holds one list of kinds per season for the Sandbox tab. The CTest compares pictures in a hidden window and is skipped without a display. Review with `winter_render_test --pictures FOLDER` or `--clip FOLDER`. |
 | Outfits: names, owners, earned and worn, and the optional save parts (BBF1) | `src/core/{outfits.h,outfits.c,day_parts.c,day_codec.h,day_save.c,day.h,day.c}`, `tests/outfits_test.c`, `CMakeLists.txt` | HEX-279 · Outfit numbers are saved as bits, so append new ones. The two hero costumes aren't in the list. Grant an outfit with `outfit_earn()`; `story_outfits()` announces it. `Costumes.csv` 4 and 9 show while locked, the other nine once they're owned. Names from `!!COSTUME_*` in `assets/moves-in/data/localization-data/EN_Sheet1.xml`. |
@@ -2674,6 +2775,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Snow Wars: picking a thrower | `src/render/{actors.c,art.h,outfit_art.c,outfit_art.h,town.c}`, `src/ui/wishes.c`, `tests/snow_play.c` | HEX-790 · `street_hit` uses the last rendered body and outfit bounds for hover, clicks and overlap with City addresses. The walker’s ground position still determines depth and timer placement. CTest `snow_play` samples Plankton’s alpha and hover outline across the first throw in 3818, checks the Chum Bucket underneath and holds a press through landing. |
 | Snow Wars: City overlap | `src/render/{homes.h,town.c}`, `src/ui/wishes.c`, `src/platform/input.c`, `tests/snow_play.c` | HEX-790 · `pick_object_or_house` distinguishes a winning City address from empty street when testing a thrower. `hover_actor` respects `house_hover`. `city_clicks` exercises the Green Tower, its civilian with and without Follow, the gap under Plankton and presses held while the visible target changes. |
 | Fort Squidward and two winter gifts | `src/{catalog.h,catalog.c,core/prize_kinds.c,platform/loop.c}`, `src/render/{snowball.c,sprites.c,walk.c,lighting.c,shadows.c}`, `assets/desktop/{fort-squidward.png,rigs/fort-squidward.rig}`, `tools/fort_squidward.py`, `tests/{catalog,decor,snowball,winter_render}_test.c`, `docs/runtime-assets.tsv`, `docs/progression.html`, `packaging/controls.txt` | HEX-790 · `FORT_SQUIDWARD` takes 2×2 cells, facing 0. `building_door` uses (115,386) in the 146×408 original. `pose_snowballs` puts the animated sky behind the tower in Story and Sandbox. `PINK_CORAL_TREE` and `SILVER_TREE` are 1×1 flippable prizes. All three are in Sandbox → Seasons. Story jobs, rent and awarding the gifts belong to the rules. |
+| Outfit wishes, jobs, walks and `OJOB` | `src/core/{outfits.h,outfits.c,day.h,day.c,day_parts.c,civilian_wishes.c,housing.h,demand.c,demand.h,counter.c,quests.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk.c,actors.c,outfit_art.c,outfit_art.h}`, `src/ui/{activities,cinema,city,construction,dialogue,fields,fishing,leash,level,menus,museum,outings,tiki,wardrobe,widgets,work}.c`, `src/ui/widgets.h`, `tests/{city_menu,demand,outfits,wardrobe,outfit_walk,outfit_render}_test.c`, `CMakeLists.txt`, `tools/rigs/export.py`, `docs/progression.html`, `packaging/controls.txt` | HEX-302 · `wishes` uses `!!QUEST_ID2420_TEXT1` and `!!QUEST_ID2424_TEXT1` with desktop dish names. `outfit_job_defs` uses `Tasks.csv` 12–14 and 224–227. Use `day_job()` for a resident’s assigned job and `day_outfit_job()` for its outfit row. The two street walks use clip 1 in the outfit rigs below. |
 | Outfits on the residents: skins, hats and other parts, moods, portraits and shapes | `src/render/{outfit_art.h,outfit_art.c,actors.c,art.h,sprites.c,town.c,encounters.c,meal.c,hunt.h,hunt.c,net.h,net.c,routines.c,school.c,lighting.c,jellies.c,bubble_ride.c}`, `src/ui/{widgets.h,widgets.c,activities.c,city.c,destination.c,dialogue.c,fields.c,fishing.c,lagoon.c,level.c,outings.c,passport.c,production.c,school.c,tasks.c,tiki_cast.c,title.c,wishes.c,work.c}`, `src/{game.h,platform/loop.c}`, `assets/desktop/rigs/{krabs,spongebob,patrick,squidward}-outfits.rig`, `tools/rigs/{export,model}.py`, `tests/outfit_render_test.c`, `docs/runtime-assets.tsv`, `CMakeLists.txt`. Sources: `Costumes.csv`, the prefabs `SpongeBob_S_{XmasSuit,Cupid,Anchor}`, `Patrick_XmassTree_S` and `Squidward_S_Santa` in `catalog/unity-objects.tsv`, and the true portrait sizes in `data/atlas-data/portraits.json`. | HEX-279, HEX-300 · Each outfit is a row of `looks[]` in `outfit_art.c`. `outfit_art_sync()` reads its files while somebody wears it, and a town without outfits reads none. `resident_dress()` tells what to draw. `resident_box()` stays the body, `resident_shape()` is the box around hat and wings too, and `resident_hit()` tests a point. Show a resident's portrait with `ui_person()`, `ui_figure()` or `resident_picture()`, and an outfit in the wardrobe with `outfit_picture()`. Pajamas, the karate head guard and mitts, the builder's hard hat, Squidward's canoe clothes and film posters go before an outfit. Review with `outfit_render_test --sheets`, `--panels`, `--pictures`, `--film` or `--measure`. |
 | Frank, Martha and Tommy: homes, wishes, rent, jobs and BBEE | `src/core/{day.h,day.c,day_codec.h,day_save.c,city_save.c,preferences.c,gifts.c,work.c}`, `src/{catalog.h,catalog.c,game.h,story.c}`, `src/render/{actors,destination_land,encounters,lighting,meal,mood,rig_mood,sprites,town,walk}.c`, `src/ui/{activities,dialogue,level,museum,neighborhood,passport,pickups,school,tasks,title,work}.c`, `tests/{households,progression,pantry,signed_day}_test.c`, `tests/pots.h`, `CMakeLists.txt`, `docs/{runtime-assets.tsv,progression.html}`, `packaging/controls.txt`. Source `assets/moves-in/source/obb/assets/Spreadsheets/export/{CharacterBuildings,Units,Wishtables,Tasks}.csv`: buildings 9009, 9006 and 9000, units 3033, 3032 and 3030, tables 26, 25 and 23, tasks 56, 62 and 74. Story-only kinds, lots 52–54. `is_household` covers all three. Only the Krabby Patty of Martha's table exists here, so `preferences.c` names four stand-ins. `households_test` also saves older towns and compares every byte with the build before the homes. | HEX-297 |
 | The critic's inspection of the Krusty Krab, saved part `CRIT` | `src/core/{day.h,day.c,day_parts.c,elapsed.c,work.c}`, `src/{game.h,story.c}`, `src/platform/{input,loop}.c`, `src/render/{walk,actors,rig_mood,routines,mood,encounters,bubble_ride}.c`, `src/ui/{work,activities,cinema}.c`, `tests/{critic,critic_walk}_test.c`, `CMakeLists.txt`, `docs/progression.html`, `packaging/controls.txt`. Source: `assets/moves-in/source/obb/assets/Spreadsheets/export/Tasks.csv` 48, a quick meal at building 1018. Its hour takes 30 minutes on desktop. The verdicts are his lines in `assets/moves-in/data/localization-data/EN_Sheet1.xml`: `!!AUTOQUEST_{HEARTATTACK_GENE_INTRO,7ADAY_GENE_INTRO,FASTFOOD_GENE_OUTRO,7ADAY_GENE_OUTRO}`. `CRIT` holds four LE32 in the order of `CriticVisit`: phase, ticks, done and cooldown. It's written from the first inspection on. This job has its own record, so read `day_job(day,who)` instead of `day->work[who]` wherever any job counts. His spot isn't saved. `spot_cost` in `walk.c` finds it again. | HEX-600 |
@@ -2906,7 +3008,8 @@ one mesh and motion set but have separate materials and poses. The two
 officers share a uniform and motions, with individual head drawings, body
 proportions and stride lengths. The Glove World rides on the boardwalk use
 the same format and exporter with a single clip, which loops. The four
-residents with outfits have a second file each, read only when one is worn.
+residents with outfits have a second file each, read when one is worn or
+an outfit walk resumes in the usual clothes.
 The export is offline: `python tools/rigs/export.py` (Python 3.11+, NumPy and UnityPy
 1.25.4); append a slug to rebuild one actor or ride. The importer looks up
 `assets/moves-in/catalog/unity-objects.tsv`, uses serialized mesh, transform
@@ -2939,9 +3042,9 @@ and the referenced textures for the runtime. No Unity engine is required.
 | `neptune.rig` | KingNeptune_S · `characters/king-neptune/animations/KingNeptune_{Bare_Idle,Bare_Walk,S_Cheer,Eating}.json`. Export the cheer at ⅔ scale, restore at the feet in town. | `characters/king-neptune/obb/parts/KingNeptune_Body.png`, `characters/king-neptune/obb/portraits/Portrait_Neptune.png`. Mouth vertices 78–81, contest grip 64–67. | HEX-46, HEX-294, HEX-330 |
 | `gene.rig` | GeneScallops_S · `characters/gene/animations/GeneScallops_{Bare_Idle,Bare_Walk,S_Cheer,S_Eating}.json`. The lobby and work panel use the separate activity preview. `rig_critic` bends the idle pose for the inspection. | `characters/gene/obb/parts/GeneScallops_Body.png`, `characters/gene/obb/portraits/{Portrait_GeneScallops,GeneScallops_Cross,GeneScallops_Jovial}.png`. `tools/rigs/export.py`, `src/render/{art.h,actors.c,sprites.c,meal.c,rig_mood.c,mood.c}`, `src/ui/{tasks,dialogue,activities}.c`, `tests/{rig_data,mood}_test.c`, `docs/runtime-assets.tsv`. | [HEX-48](https://linear.app/hexdigest/issue/HEX-48), HEX-291, HEX-600 |
 
-| `spongebob-outfits.rig` | Same joints as `spongebob.rig`. Hat of SpongeBob_S_XmasSuit, wings of SpongeBob_S_Cupid, arms of SpongeBob_S_Anchor. No meal, that's in his own file. | `characters/spongebob/obb/costumes/SpongeBob_{SantaFull,S_Cupid,Costume_Anchor,Abrasive,Skeleton}.png`, parts on `characters/spongebob/obb/props/Spongebob_{T3,T4}.png` | HEX-279, HEX-300 |
+| `spongebob-outfits.rig` | Same joints as `spongebob.rig`. Hat of SpongeBob_S_XmasSuit, wings of SpongeBob_S_Cupid, arms of SpongeBob_S_Anchor. No meal, that's in his own file. Clip 1: task 12, `walk_abrasive`. | `characters/spongebob/animations/SpongeBob_S_WalkAbrasive.json`, `characters/spongebob/obb/costumes/SpongeBob_{SantaFull,S_Cupid,Costume_Anchor,Abrasive,Skeleton}.png`, parts on `characters/spongebob/obb/props/Spongebob_{T3,T4}.png` | HEX-279, HEX-300, HEX-302 |
 | `patrick-outfits.rig` | Same joints as `patrick.rig`. Treetop with the star and skirt of Patrick_XmassTree_S, then a card behind the head: the Martian's skin cuts off the back of his helmet, and his portrait has it. Clip 0 is Patrick_S_Eating, because his usual meal is a set of drawings in his usual clothes. | `characters/patrick/obb/costumes/Patrick_{ChristmasTree,Mummy,Martian}.png`, parts on `characters/patrick/obb/props/Patrick_T3.png` and `portraits/Portrait_Patrick_Martian.png` | HEX-279, HEX-300 |
-| `squidward-outfits.rig` | Same joints as `squidward.rig`. Coat and hat of Squidward_S_Santa. The beard is on the skin. Clip 0 is Squidward_S_Eating. | `characters/squidward/obb/costumes/Squidward_{Fancy,Santa}.png`, parts on `characters/squidward/obb/props/Squidward_T.png` | HEX-279, HEX-300 |
+| `squidward-outfits.rig` | Same joints as `squidward.rig`. Coat and hat of Squidward_S_Santa. The beard is on the skin. Clip 0 is Squidward_S_Eating. Clip 1: task 225, `walk_fancy`. | `characters/squidward/animations/Squidward_S_WalkFancy.json`, `characters/squidward/obb/costumes/Squidward_{Fancy,Santa}.png`, parts on `characters/squidward/obb/props/Squidward_T.png` | HEX-279, HEX-300, HEX-302 |
 | `krabs-outfits.rig` | Same joints as `krabs.rig`. Only clip 0, MrKrabs_S_Eating. The mesh is a single empty triangle. | `characters/mr-krabs/obb/costumes/MrKrabs_Navy_Outfit.png` | HEX-279, HEX-300 |
 | `worker-walk.rig`, `worker-work.rig` | `Worker_Bare` and `Worker_Work` · `characters/worker/animations/{Worker_Bare_Walk,Worker_Work_Hammering}.json`. Distinct meshes, one clip each (28 and 280 frames). Rebuild together with `tools/rigs/export.py worker-walk worker-work`. | `characters/worker/parts/Worker_Body.png`. Both hammers are painted on the body sheet. They follow the shoulders during the walk and the articulated elbows at work. | HEX-792 |
 | `ferris-wheel.rig` | FerrisWheel_Bare · `FerrisWheel@anim`, 120 frames. Turned round to match its icon and measured in town cells of 20 units. `TRIMS` pulls two corners of the rings back from the leg drawn beside them on the sheet. | `shared/obb/decorations/FerrisWheel_Bare.png`, which is the 512 px cell at (0,256) of the 2048 px building atlas the mesh was made for. The copy in `shared/decorations/` is blotchy. | HEX-301 |

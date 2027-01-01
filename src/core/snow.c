@@ -417,7 +417,7 @@ bool snow_fort_collect(FirstDay *day, Payout *paid)
 static bool available(const FirstDay *day, int who)
 {
     return day_present(day,who) && day->work[who].phase == WORK_IDLE && !season_task(day,who) &&
-           !(who == SQUIDWARD && day->tuxedo.phase) &&
+           day_outfit_job(day,who) < 0 && !(who == SQUIDWARD && day->tuxedo.phase) &&
            !(who == PATRICK && day->builder) && !(who == PLANKTON && day->lab_ticks > 0) &&
            !(who == SPONGEBOB && (day->leash.ticks || day_sparring(day))) && !beach_busy(day,who) &&
            !outing_busy(day,who) && !school_busy(day,who) && !tiki_busy(day,who) && !lagoon_busy(day,who);

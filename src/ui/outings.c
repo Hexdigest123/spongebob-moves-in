@@ -17,7 +17,7 @@ static const char *unavailable(const Game *g)
     if (d->outing.kind) return d->outing.ticks ? "Already out together" : "Collect reward first";
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         if (!(OUTING_PAIR & (1<<who))) continue;
-        if (d->work[who].phase == WORK_READY) return TextFormat("Claim %s's reward",resident_names[who]);
+        if (day_job(d,who).phase == WORK_READY) return TextFormat("Claim %s's reward",resident_names[who]);
         int trip = day_trip(d,who);
         if (trip >= 0 && !d->trips[trip].ticks) return "Collect the catch first";
         if (season_busy(g,who)) return TextFormat("%s: %s",resident_names[who],season_busy(g,who));

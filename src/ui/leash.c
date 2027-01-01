@@ -31,8 +31,9 @@ static const char *blocked(const Game *g)
     if (g->celebration_left[SPONGEBOB]) return "SpongeBob is blowing bubbles";
     if (d->visits[SPONGEBOB]) return "SpongeBob is visiting home";
     if (contest_member(d,SPONGEBOB)) return "Finish the grill contest first";
-    if (d->work[SPONGEBOB].phase == WORK_READY) return "Collect the dance reward first";
     if (season_busy(g,SPONGEBOB)) return season_busy(g,SPONGEBOB);
+    if (day_job(d,SPONGEBOB).phase == WORK_READY)
+        return day_outfit_job(d,SPONGEBOB) >= 0 ? "Collect SpongeBob's reward first" : "Collect the dance reward first";
     int trip = day_trip(d,SPONGEBOB);
     if (trip >= 0) return d->trips[trip].ticks ? "SpongeBob is fishing" : "Collect the catch first";
     if (!ui_activity_available(g,SPONGEBOB)) return "SpongeBob is busy";

@@ -124,17 +124,14 @@ uint64_t city_served(const City *city)
     return total;
 }
 
-static int spare_servings(const FirstDay *day, int food)
+bool civilian_scarce(int food)
 {
-    int left = day->kitchen.stock[food];
-    for (int i = 0; i < RESIDENT_COUNT && left > 0; ++i)
-        if (day->wishes[i].food == food && day_present(day,i)) --left;
-    return left;
+    return group(food) > COMMON;
 }
 
 bool civilian_reserved(const FirstDay *day, int food)
 {
-    return day && group(food) > COMMON && day->kitchen.stock[food] > 0 && !spare_servings(day,food);
+    return day && civilian_scarce(food) && day->kitchen.stock[food] > 0 && !day_spare_servings(day,food);
 }
 
 // One snapshot per batch of rolls. Story orders reduce the supply of that
@@ -152,7 +149,7 @@ static void summarize(const City *city, Demand *d)
         if (!on_menu(day,food)) continue;
         if (family[food] == COMMON) d->supply[food] = 1;
         else {
-            int held = counter_held(city,food), spare = spare_servings(day,food);
+            int held = counter_held(city,food), spare = day_spare_servings(day,food);
             d->supply[food] = spare > INT_MAX-held ? INT_MAX : spare+held;
         }
     }
@@ -162,7 +159,7 @@ static void summarize(const City *city, Demand *d)
         if (h->construction) continue;
         ++occupied;
         int food = h->wish.food;
-        if (h->wish.offer && group(food) > COMMON) {
+        if (h->wish.offer && civilian_scarce(food)) {
             ++d->used[family[food]];
             ++d->orders[food];
         }

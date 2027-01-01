@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: step %d: %s\n",__FILE__,__LINE__,day.snow.step,#expr); exit(EXIT_FAILURE); \
@@ -525,8 +526,8 @@ static uint32_t get32(const uint8_t *p)
     return p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
 }
 
-// One town, six optional parts, two different clocks and no free prize slots.
-static void combined_parts(void)
+// A resting outfit job may coexist with a holiday job and both snow throwers.
+static void combined_parts(bool wardrobe)
 {
     resume(10);
     Object cinema = room(CINEMA);
@@ -535,6 +536,18 @@ static void combined_parts(void)
     CHECK(outfit_earn(&day,OUTFIT_TREE));
     CHECK(outfit_wear(&day,PATRICK,OUTFIT_TREE));
     while (prize_count(&day,-1) < PRIZE_LIMIT) CHECK(prize_win(&day,HOLIDAY_TREE));
+    if (wardrobe) {
+        day.wishes[KRABS].served = day.wishes[SPONGEBOB].served = 1;
+        day.croutons_made = 1;
+        day.learned[0] = recipes[CROUTONS].did;
+        day.learned[1] = recipes[SEA_SIR_SALAD].did;
+        day.wishes[SPONGEBOB].food = SALAD;
+        day.kitchen.stock[SALAD] = day_story_servings(&day,SALAD);
+        CHECK(outfit_earn(&day,OUTFIT_ABRASIVE) && outfit_wear(&day,SPONGEBOB,OUTFIT_ABRASIVE));
+        CHECK(day_special_wish(&day,SPONGEBOB) && outfit_job_defs[0].did == 12);
+        CHECK(day_outfit_job_start(&day,0) && work_step(&day,outfit_job_defs[0].ticks));
+        CHECK(day_outfit_job_claim(&day,0,NULL));
+    }
     CHECK(day_tuxedo_start(&day) && day_work_enter(&day,SQUIDWARD));
     season_told(&day);
     CHECK(season_task_start(&day,season_goal(&day)->tasks[0]-1));
@@ -545,18 +558,30 @@ static void combined_parts(void)
     static uint8_t bytes[DAY_SAVE_BYTES];
     size_t size = day_encode(&day,bytes);
     CHECK(size && !memcmp(bytes,"BBF1",4));
-    static const char *const tags[] = {"OUTF","TUXE","CRIT","PRIZ","SEAS","SNOW"};
+    static const char *const tags[] = {"OUTF","OJOB","TUXE","CRIT","PRIZ","SEAS","SNOW"};
     size_t image = get32(bytes+4), pos = 12+image;
-    CHECK(pos < size && get32(bytes+pos-4) == 6);
-    for (int i = 0; i < 6; ++i) {
+    CHECK(pos < size && get32(bytes+pos-4) == (wardrobe ? 7u : 6u));
+    for (int i = 0; i < 7; ++i) {
+        if (i == 1 && !wardrobe) continue;
         CHECK(pos+8 <= size && !memcmp(bytes+pos,tags[i],4));
         pos += 8+get32(bytes+pos+4);
     }
-    CHECK(pos+4 == size && size-image <= 8152);
+    CHECK(pos+4 == size && size-image <= (wardrobe ? 8248 : 8152));
     reload();
     CHECK(day_job(&day,GENE).phase == WORK_GOING && day.tuxedo.ticks == TUXEDO_TICKS-20);
     CHECK(day_job(&day,SPONGEBOB).ticks == attic-1 && outfit_worn(&day,PATRICK) == OUTFIT_TREE);
     CHECK(snow_hand(&day,PATRICK)->travel == SNOW_TRAVEL-1 && snow_hand(&day,PLANKTON)->travel == SNOW_TRAVEL-1);
+    if (wardrobe) {
+        FirstDay plain;
+        CHECK(day_decode_image(&plain,bytes+8,image,0,false,NULL));
+        CHECK(plain.wishes[SPONGEBOB].food == SALAD && !plain.usual_wish[SPONGEBOB]);
+        CHECK(day.outfit_jobs[0].ticks == ACTIVITY_COOLDOWN_TICKS-20 && day_outfit_job(&day,SPONGEBOB) < 0);
+        CHECK(day.wishes[SPONGEBOB].food == SEA_SIR_SALAD && day.usual_wish[SPONGEBOB] == SALAD+1);
+        CHECK(day.kitchen.stock[SALAD] > 0 && !day_spare_servings(&day,SALAD));
+        CHECK(!day_special_wish(&day,SPONGEBOB) && outfit_wear(&day,SPONGEBOB,-1));
+        reload();
+        CHECK(day.wishes[SPONGEBOB].food == SALAD && !day.usual_wish[SPONGEBOB]);
+    }
 }
 
 static void clocks(void)
@@ -647,6 +672,111 @@ static void put32(uint8_t *p, uint32_t v)
     for (int i = 0; i < 4; ++i) p[i] = (uint8_t)(v >> (8*i));
 }
 
+static void sign(uint8_t *data, size_t size)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t j = 0; j < size-4; ++j) hash = (hash ^ data[j])*16777619u;
+    put32(data+size-4,hash);
+}
+
+// Changing a legal cooldown to a second job must fail even with a fresh checksum.
+static void conflicting_job(int row)
+{
+    static uint8_t bytes[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,bytes);
+    CHECK(size && !memcmp(bytes,"BBF1",4));
+    size_t job = 12+get32(bytes+4)+16;
+    CHECK(job+20 < size && !memcmp(bytes+job,"OJOB",4));
+    CHECK(get32(bytes+job+8) == (unsigned)outfit_job_defs[row].did);
+    for (int ready = 0; ready <= 1; ++ready) {
+        IndoorJob duplicate = ready ? (IndoorJob){WORK_READY,0} : (IndoorJob){WORK_OUTSIDE,1};
+        FirstDay bad = day, keep = {.name="keep"};
+        bad.outfit_jobs[row] = duplicate;
+        CHECK(!snow_valid(&bad) && !day_valid(&bad));
+        put32(bytes+job+12,duplicate.phase);
+        put32(bytes+job+16,duplicate.ticks);
+        sign(bytes,size);
+        CHECK(day_intact(bytes,size) && !day_decode(&keep,bytes,size) && !strcmp(keep.name,"keep"));
+    }
+}
+
+static void competing_jobs(int row, bool duel)
+{
+    resume(10);
+    const OutfitJobDef *job = &outfit_job_defs[row];
+    int who = outfit_defs[job->outfit].who, id = task(who == SQUIDWARD ? 0 : 2);
+    CHECK(outfit_earn(&day,job->outfit) && outfit_wear(&day,who,job->outfit));
+    CHECK(day_outfit_job_start(&day,row));
+    for (int ready = 0; ready <= 1; ++ready) {
+        if (ready) CHECK(work_step(&day,job->ticks));
+        reload();
+        CHECK(day_job(&day,who).phase == (ready ? WORK_READY : WORK_OUTSIDE));
+        CHECK(!day_idle(&day,who) && !snow_task_start(&day,id));
+        CHECK(!snow_fight_start(&day,who,SANDY) && !snow_fight_start(&day,SANDY,who));
+        CHECK(!snow_claim(&day,who,NULL));
+    }
+    CHECK(day_outfit_job_claim(&day,row,NULL) && day_idle(&day,who));
+    CHECK(duel ? snow_fight_start(&day,who,SANDY) : snow_task_start(&day,id));
+    for (int ready = 0; ready <= 1; ++ready) {
+        if (ready) CHECK(snow_run(&day,duel ? SNOW_FIGHT_TICKS : 2*MINUTE+2*SNOW_TRAVEL));
+        reload();
+        conflicting_job(row);
+        // Also try starting the outfit job without a cooldown hiding the conflict.
+        FirstDay trial = day;
+        CHECK(work_step(&trial,ACTIVITY_COOLDOWN_TICKS) && !trial.outfit_jobs[row].ticks);
+        CHECK(day_outfit_job_open(&trial,row) && !day_outfit_job_start(&trial,row));
+        CHECK(!day_outfit_job_claim(&trial,row,NULL));
+    }
+    CHECK(work_step(&day,ACTIVITY_COOLDOWN_TICKS));
+    CHECK(snow_claim(&day,who,NULL) && !snow_claim(&day,who,NULL));
+    CHECK(day_outfit_job_start(&day,row)); // His partner can still have a pickup.
+    if (duel) CHECK(snow_claim(&day,SANDY,NULL) && day.snow.fight_pause);
+    reload();
+}
+
+// Midnight finishes the duel. Swagger keeps its production clock across the cutoff.
+static void winter_close(bool fast)
+{
+    resume(10);
+    int row = 4;
+    CHECK(outfit_job_defs[row].did == 225 && outfit_earn(&day,OUTFIT_TUXEDO));
+    CHECK(outfit_wear(&day,SQUIDWARD,OUTFIT_TUXEDO) && day_outfit_job_start(&day,row));
+    CHECK(snow_fight_start(&day,SPONGEBOB,SANDY));
+    CHECK(outfit_earn(&day,OUTFIT_SQUIDWARD_SANTA) && outfit_wear(&day,SQUIDWARD,OUTFIT_SQUIDWARD_SANTA));
+    CHECK(outfit_earn(&day,OUTFIT_SANTA) && outfit_wear(&day,SPONGEBOB,OUTFIT_SANTA));
+    struct tm end = {.tm_year=127,.tm_mon=0,.tm_mday=7,.tm_isdst=-1};
+    int64_t midnight = (int64_t)mktime(&end)*SIM_HZ;
+    CHECK(midnight > SIM_HZ);
+    day.saved_at = midnight-SIM_HZ;
+    day.saved_fast = fast;
+    reload();
+    day_elapsed(&day,midnight-1);
+    CHECK(day.snow.fight_ticks == SNOW_FIGHT_TICKS-SIM_HZ+1);
+    day_elapsed(&day,midnight+2);
+    CHECK(day.season.closed && !day.snow.fight_ticks);
+    int left = outfit_job_defs[row].ticks-production_ticks(SIM_HZ+2,fast);
+    CHECK(day_job(&day,SQUIDWARD).ticks == left && snow_job(&day,SPONGEBOB).phase == WORK_READY);
+    reload();
+    day_elapsed(&day,midnight+2);
+    CHECK(day_job(&day,SQUIDWARD).ticks == left && season_date(&day,END) == SEASON_ENDED);
+    int coins = day.kitchen.coins, xp = day.kitchen.xp;
+    CHECK(snow_claim(&day,SANDY,NULL));
+    reload();
+    day_elapsed(&day,midnight+INT64_C(150)*86400*SIM_HZ);
+    CHECK(season_date(&day,20270606) == SEASON_SAME && !season_running(&day));
+    CHECK(day_job(&day,SQUIDWARD).phase == WORK_READY && !day_idle(&day,SPONGEBOB));
+    day.kitchen.coins = INT_MAX;
+    CHECK(!day_outfit_job_claim(&day,row,NULL) && !snow_claim(&day,SPONGEBOB,NULL));
+    reload();
+    day.kitchen.coins = coins+65;
+    CHECK(day_outfit_job_claim(&day,row,NULL) && snow_claim(&day,SPONGEBOB,NULL));
+    CHECK(season_date(&day,AGAIN) == SEASON_STARTED);
+    reload();
+    CHECK(!day_outfit_job_claim(&day,row,NULL) && !snow_claim(&day,SPONGEBOB,NULL) && !snow_claim(&day,SANDY,NULL));
+    CHECK(day.kitchen.coins == coins+195 && day.kitchen.xp == xp+42);
+    CHECK(outfit_worn(&day,SQUIDWARD) == OUTFIT_SQUIDWARD_SANTA && outfit_worn(&day,SPONGEBOB) == OUTFIT_SANTA);
+}
+
 static void damaged(void)
 {
     resume(14);
@@ -663,9 +793,7 @@ static void damaged(void)
     for (int i = -1; i < 26; ++i) {
         memcpy(bad,good,size);
         put32(bad+size-108+4*i,UINT32_MAX);
-        uint32_t hash = 2166136261u;
-        for (size_t j = 0; j < size-4; ++j) hash = (hash ^ bad[j])*16777619u;
-        put32(bad+size-4,hash);
+        sign(bad,size);
         CHECK(!day_decode(&keep,bad,size) && !strcmp(keep.name,"keep"));
     }
     CHECK(!day_decode(&keep,good,size-1));
@@ -701,7 +829,14 @@ int main(void)
     concurrency();
     fights();
     beside_winter();
-    combined_parts();
+    combined_parts(false);
+    combined_parts(true);
+    for (int duel = 0; duel <= 1; ++duel) {
+        competing_jobs(0,duel); // Frown Around Town
+        competing_jobs(4,duel); // Swagger
+    }
+    winter_close(false);
+    winter_close(true);
     clocks();
     check_slots();
     damaged();

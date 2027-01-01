@@ -513,7 +513,8 @@ int run_game(void) {
     if (game.mode == STORY && ticks) {
       game.level_ticks =
           game.level_ticks > ticks ? game.level_ticks - ticks : 0;
-      if (game.panel == NO_PANEL && game.tool == BROWSE)
+      if (game.panel == NO_PANEL && game.tool == BROWSE &&
+          !(game.activity_open && (game.new_outfit || game.special_wish)))
         game.discovery_ticks =
             game.discovery_ticks > ticks ? game.discovery_ticks - ticks : 0;
       FirstDay before = game.day;

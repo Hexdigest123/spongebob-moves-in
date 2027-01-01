@@ -9,6 +9,7 @@
 #include "editor.h"
 #include "render/boardwalk.h"
 #include "render/civilian.h"
+#include "render/outfit_art.h"
 #include "ui/widgets.h"
 
 #include <limits.h>
@@ -62,19 +63,24 @@ static void press(int code)
     key = 0;
 }
 
-static void choose(ActionType type, int value)
+static Vector2 control(ActionType type, int value)
 {
     for (int y = 10; y < VIEW_H; y += 20) {
         for (int x = 10; x < VIEW_W; x += 20) {
             game.pointer = (Vector2){x,y};
             Action a = menus(&game,&art,false);
             if (a.type != type || (value != INT_MIN && value != a.value)) continue;
-            click(game.pointer);
-            return;
+            return game.pointer;
         }
     }
     fprintf(stderr,"Missing control %d, value %d\n",type,value);
     CHECK(false);
+    return (Vector2){0};
+}
+
+static void choose(ActionType type, int value)
+{
+    click(control(type,value));
 }
 
 static void live(int ticks)
@@ -359,7 +365,9 @@ static void through_story(const FirstDay *stages)
     CHECK(game.talk_pause == TALK_PAUSE);
     press(KEY_ESCAPE);
     live(TALK_PAUSE-1);
-    CHECK(game.panel == NO_PANEL);
+    CHECK(game.panel == NO_PANEL && game.talk_pause == 1);
+    live(1);
+    CHECK(game.panel == TALK_PANEL && game.talk_scene == TALK_SNOW);
     int coins = day->kitchen.coins, xp = day->kitchen.xp;
     for (int i = 1; i <= SNOW_STEPS; ++i) {
         listen(TALK_SNOW+i-1);
@@ -642,6 +650,153 @@ static void competition(const FirstDay *stages)
     CHECK(day->kitchen.coins == coins+65+50 && !snow_hand(day,SQUIDWARD));
 }
 
+// Exchange outfits on the very last held frame. Neither changing nor drawing
+// may restart the other resident's walk, release the ball or advance a clock.
+static void dressed_throw(FirstDay initial, bool fast)
+{
+    int thrower = fast ? SPONGEBOB : SQUIDWARD, walker = fast ? SQUIDWARD : SPONGEBOB;
+    int row = fast ? 4 : 0, other = fast ? 0 : 4;
+    int suit = fast ? OUTFIT_SANTA : OUTFIT_SQUIDWARD_SANTA;
+    int coat = fast ? OUTFIT_SQUIDWARD_SANTA : OUTFIT_SANTA;
+    season_told(&initial);
+    CHECK(outfit_earn(&initial,OUTFIT_ABRASIVE) && outfit_earn(&initial,OUTFIT_TUXEDO));
+    CHECK(outfit_earn(&initial,suit) && outfit_earn(&initial,coat));
+    CHECK(outfit_wear(&initial,thrower,outfit_job_defs[other].outfit));
+    start_town(initial);
+    game.fast = fast;
+    editor_action(&game,(Action){ACT_OUTFITS,walker});
+    choose(ACT_WEAR,outfit_job_defs[row].outfit);
+    choose(ACT_OUTFIT_JOB,row);
+    choose(ACT_OUTFIT_JOB_START,row);
+    CHECK(day_outfit_job(day,walker) == row && !snow_can_send(&game,walker));
+    int ticks = day_job(day,walker).ticks;
+    send(fast ? 2 : 0);
+    press(KEY_ESCAPE);
+    CHECK(game.panel == NO_PANEL && !day_outfit_job_start(day,other));
+    view_town();
+    const Thrower *t = &game.snowballs.throwers[thrower];
+    int held = snow_release(thrower)+1, elapsed = 0;
+    while (t->frame != held && elapsed < 2*SNOW_TRAVEL) {
+        live(1);
+        ++elapsed;
+    }
+    CHECK(t->frame == held && !t->throws && !parading(&game,SQUIDWARD));
+    CHECK(snow_busy(&game,thrower) && !snow_busy(&game,walker));
+    CHECK(season_busy(&game,thrower) && !season_busy(&game,walker));
+    CHECK(snow_hand(day,thrower)->ticks == 2*60*SIM_HZ+SNOW_TRAVEL-elapsed);
+    CHECK(day_job(day,walker).ticks == ticks-production_ticks(elapsed,fast));
+    if (fast) {
+        game.camera.center.x -= 280;
+        game.camera.center.y += 60;
+    }
+    shot(fast ? "swagger-throw" : "frown-throw");
+    CHECK(!art.cast->snow_outfit[thrower].width);
+    CHECK(!resident_dress(&art,&game,thrower).walk && resident_dress(&art,&game,walker).walk);
+    editor_action(&game,(Action){ACT_OUTFITS,thrower});
+    choose(ACT_OUTFIT_JOB,other);
+    game.pointer = (Vector2){640,536};
+    CHECK(game.panel == WORK_PANEL && menus(&game,&art,false).type == ACT_BLOCK);
+    press(KEY_ESCAPE);
+    choose(ACT_WEAR,suit);
+    choose(ACT_OUTFITS,walker);
+    choose(ACT_WEAR,coat);
+    press(KEY_ESCAPE);
+    CHECK(game.panel == NO_PANEL);
+    shot(fast ? "swagger-changed" : "frown-changed");
+    CHECK(art.cast->snow_outfit[thrower].width > 0 && resident_dress(&art,&game,thrower).outfit == suit);
+    Dress walking = resident_dress(&art,&game,walker);
+    CHECK(walking.outfit == coat && walking.walk && !parading(&game,SQUIDWARD));
+    CHECK(t->frame == held && !t->throws && !t->ball.ticks);
+    live(1);
+    CHECK(snow_thrown(t) && t->throws == 1 && t->frame == held+1);
+    CHECK(snow_hand(day,thrower)->ticks == 2*60*SIM_HZ+SNOW_TRAVEL-elapsed-1);
+    CHECK(day_job(day,walker).ticks == ticks-production_ticks(elapsed+1,fast));
+    save_and_reload();
+    pose_actors(&game,&art);
+    CHECK(resident_dress(&art,&game,walker).walk && outfit_worn(day,walker) == coat);
+    CHECK(snow_task(day,thrower) && outfit_worn(day,thrower) == suit);
+    CHECK(day_job(day,walker).ticks == ticks-production_ticks(elapsed+1,fast));
+}
+
+// A pickup may move while the button is down. It cannot inherit a drag
+// from either tray or collect through a level-up confirmation.
+static void winter_pickups(FirstDay initial)
+{
+    Town town;
+    initial.kitchen.xp = passport_xp(FLOWER_LEVEL);
+    CHECK(day_town(&initial,&town));
+    CHECK(day_build(&initial,&town,(Object){FLOWER_SHOP,15,16}));
+    CHECK(day_build(&initial,&town,(Object){FLOWER_POT,19,17}));
+    initial.kitchen.stock[BOUQUET] = initial.kitchen.stock[BURGER] = 1;
+    season_told(&initial);
+    CHECK(outfit_earn(&initial,OUTFIT_TUXEDO) && outfit_wear(&initial,SQUIDWARD,OUTFIT_TUXEDO));
+    CHECK(outfit_job_defs[4].did == 225 && day_outfit_job_start(&initial,4));
+    CHECK(snow_task_start(&initial,snow_goal(&initial)->tasks[0]));
+    CHECK(work_step(&initial,outfit_job_defs[4].ticks) && snow_run(&initial,INT_MAX));
+    initial.snow.rent = 0;
+    start_town(initial);
+    live(1);
+    CHECK(!resident_dress(&art,&game,SQUIDWARD).walk);
+    CHECK(!season_busy(&game,SQUIDWARD) && season_busy(&game,SPONGEBOB));
+    CHECK(!snow_can_send(&game,SQUIDWARD) && !snow_can_send(&game,SPONGEBOB));
+    int coins = day->kitchen.coins, xp = day->kitchen.xp;
+    Vector2 p = game.walkers[SPONGEBOB].position;
+    game.camera = (TownCamera){project(p.x,p.y),ZOOM_HOME};
+    Vector2 reward = control(ACT_SNOW_CLAIM,SPONGEBOB);
+    for (int gift = 0; gift <= 1; ++gift) {
+        game.gift_tray = gift;
+        int food = gift ? BOUQUET : BURGER;
+        if (!gift) tray_reveal(&game,food);
+        frame(control(gift ? ACT_GIFT_DRAG : ACT_MEAL,food),PRESS);
+        CHECK(game.drag_food == food);
+        frame(reward,HOLD);
+        frame(reward,RELEASE);
+        CHECK(game.drag_food < 0 && day->kitchen.stock[food] == 1);
+        CHECK(day->kitchen.coins == coins && day->kitchen.xp == xp);
+    }
+    game.gift_tray = false;
+    game.level_ticks = SIM_HZ;
+    // Pan the reward into the area of the second line, currently empty.
+    for (int y = 0; y <= 240; y += 8) {
+        game.camera.center.y = project(p.x,p.y).y+y-60;
+        game.pointer = (Vector2){640,204};
+        Action a = menus(&game,&art,false);
+        if (a.type == ACT_SNOW_CLAIM && a.value == SPONGEBOB) break;
+    }
+    reward = game.pointer;
+    frame(reward,PRESS);
+    CHECK(game.pressed_action.type == ACT_SNOW_CLAIM);
+    editor_message(&game,"Squidward   +65 coins   +14 XP");
+    CHECK(menus(&game,&art,false).type == ACT_BLOCK);
+    frame(reward,RELEASE);
+    CHECK(day->kitchen.coins == coins && snow_job(day,SPONGEBOB).phase == WORK_READY);
+    game.message_time = game.level_ticks = 0;
+    view_town();
+    shot("winter-pickups");
+    const Action claims[] = {{ACT_OUTFIT_JOB_CLAIM,4},{ACT_FORT_RENT,0},{ACT_SNOW_CLAIM,SPONGEBOB}};
+    for (int i = 0; i < 3; ++i) {
+        if (i == 1) fort_view();
+        else {
+            p = game.walkers[i ? SPONGEBOB : SQUIDWARD].position;
+            game.camera = (TownCamera){project(p.x,p.y),ZOOM_HOME};
+        }
+        reward = control(claims[i].type,claims[i].value);
+        frame(reward,PRESS);
+        game.camera.center.x += 120;
+        game.pointer.x += 4;
+        Action moved = menus(&game,&art,false);
+        CHECK(moved.type != claims[i].type && moved.type != ACT_BLOCK);
+        frame((Vector2){reward.x+4,reward.y},RELEASE);
+        CHECK(game.cue == CUE_COLLECT);
+        game.message_time = 0;
+    }
+    CHECK(day->snow.rent == FORT_RENT_TICKS && !snow_pay_waiting(day) && day_outfit_job(day,SQUIDWARD) < 0);
+    CHECK(day->kitchen.coins == coins+65+180+75 && day->kitchen.xp == xp+14+2+36);
+    save_and_reload();
+    for (int i = 0; i < 3; ++i) editor_action(&game,claims[i]);
+    CHECK(day->kitchen.coins == coins+320 && day->kitchen.xp == xp+52);
+}
+
 // Find the bottom of the red door in the actual front elevation. A comparison
 // with building_door alone would also pass for a missing door at the lot origin.
 static Vector2 bakery_sill(void)
@@ -845,6 +1000,9 @@ int snow_play(const FirstDay *stages, const char *folder, bool clip)
         city_clicks(stages[10]);
         bakery_visit(stages[12]);
         competition(stages);
+        dressed_throw(stages[10],false);
+        dressed_throw(stages[10],true);
+        winter_pickups(stages[18]);
         stored_visits(stages);
         introductions(stages);
         boundaries(stages);

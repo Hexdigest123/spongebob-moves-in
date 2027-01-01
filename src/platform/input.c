@@ -257,12 +257,14 @@ static bool capture_ui(Game *game, const Art *art, int button, Action hit)
                         start.type == ACT_FISH_CLAIM || start.type == ACT_WORK_CLAIM ||
                         start.type == ACT_STASH_CLAIM || start.type == ACT_MUSEUM_CLAIM ||
                         start.type == ACT_CRITIC_CLAIM ||
-                        start.type == ACT_TUXEDO_CLAIM ||
+                        start.type == ACT_TUXEDO_CLAIM || start.type == ACT_OUTFIT_JOB_CLAIM ||
                         start.type == ACT_COOKOFF_CLAIM || start.type == ACT_ALLOWANCE_CLAIM ||
                         start.type == ACT_CLASS_CLAIM || start.type == ACT_POLICE_RENT ||
                         start.type == ACT_LEASH_CLAIM || start.type == ACT_OUTING_CLAIM ||
                         start.type == ACT_SEASON_CLAIM || start.type == ACT_SNOW_CLAIM || start.type == ACT_FORT_RENT);
-        if (pickup && fabsf(game->pointer.x-game->press_at.x) < 6 &&
+        // A moving reward can leave the pointer, but a newly arrived HUD
+        // message still owns the release when it covers the click.
+        if (pickup && hit.type != ACT_BLOCK && fabsf(game->pointer.x-game->press_at.x) < 6 &&
             fabsf(game->pointer.y-game->press_at.y) < 6) {
             story_deselect(game);
             editor_action(game,start);

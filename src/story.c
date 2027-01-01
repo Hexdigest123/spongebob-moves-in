@@ -1052,6 +1052,9 @@ static void focus_resident(Game *g, int who)
     g->gift_tray = false;
     bool shore = lagoon_tray(g);
     bool locate = who == -1 || g->panel != NO_PANEL;
+    // The board with his wish leads to him from anywhere in town.
+    if (who >= 0 && g->special_wish == who+1 && g->discovery_ticks > 0 && resident_available(g,who) &&
+        !CheckCollisionRecs(resident_box(g,who),view_bounds())) locate = true;
     if (shore) {
         if (who == -1) {
             who = g->day.lagoon.visitor;
@@ -1128,8 +1131,9 @@ static void focus_resident(Game *g, int who)
     if (day_hungry(&g->day,who)) {
         tray_reveal(g,w.food);
         Payout offer = day_offer(&g->day,who);
-        snprintf(text,sizeof text,"%s: %s   +%d coins   +%d XP   + bonus",
-                 resident_names[who],recipes[w.food].name,offer.coins,offer.xp);
+        snprintf(text,sizeof text,"%s%s: %s   +%d coins   +%d XP   + bonus",
+                 resident_names[who],g->day.usual_wish[who] ? "'s Special Wish" : "",
+                 recipes[w.food].name,offer.coins,offer.xp);
     } else if (w.wait) {
         int sec = (w.wait+SIM_HZ-1)/SIM_HZ;
         snprintf(text,sizeof text,"%s is full for %d:%02d.",resident_names[who],sec/60,sec%60);
@@ -1207,7 +1211,9 @@ void story_drop(Game *g, int who)
         g->discovery = knew_croutons ? SEA_SIR_SALAD : CROUTONS;
         // An outfit's board makes way and comes back afterwards.
         if (g->discovery_ticks > 0 && g->new_outfit) g->outfits_seen &= ~(UINT32_C(1) << (g->new_outfit-1));
-        g->new_outfit = 0;
+        if (g->discovery_ticks > 0 && g->special_wish > 0 && g->special_wish <= 32)
+            g->wishes_seen &= ~(UINT32_C(1) << (g->special_wish-1));
+        g->new_outfit = g->special_wish = 0;
         g->discovery_ticks = 5*SIM_HZ;
     }
     encounter_greet(g,who);
@@ -1251,6 +1257,12 @@ bool can_store_decor(const Game *g, int lot)
     // The pair can still be stepping out when the reward is collected.
     return lot != ROCKET_LOT || (g->walkers[SPONGEBOB].venue != ROCKET_LOT+1 &&
                                 g->walkers[PATRICK].venue != ROCKET_LOT+1);
+}
+
+static bool outfit_job_at(const Game *g, int who, int lot)
+{
+    int job = day_outfit_job(&g->day,who);
+    return job >= 0 && outfit_job_defs[job].place == lot;
 }
 
 void story_click(Game *g, int index)
@@ -1311,6 +1323,8 @@ void story_click(Game *g, int index)
     case MOAI:
         if (g->day.tuxedo.phase != WORK_IDLE && day_rent_left(&g->day,SQUIDWARD))
             story_action(g,(Action){ACT_TUXEDO_PANEL,SQUIDWARD});
+        else if (outfit_job_at(g,SQUIDWARD,SQUIDWARD_LOT) && day_rent_left(&g->day,SQUIDWARD))
+            story_action(g,(Action){ACT_OUTFIT_JOB,day_outfit_job(&g->day,SQUIDWARD)});
         else story_action(g, (Action){ACT_RENT, SQUIDWARD_LOT});
         break;
     case TREEDOME: story_action(g,(Action){ACT_RENT,SANDY_LOT}); break;
@@ -1569,6 +1583,7 @@ static void work_action(Game *g, Action action)
         g->critic_preview = action.type == ACT_CRITIC_PANEL;
         g->tuxedo_preview = action.type == ACT_TUXEDO_PANEL;
         g->spar_preview = action.type == ACT_SPAR_PANEL;
+        g->outfit_job = 0;
         g->panel = WORK_PANEL;
         g->message_time = 0;
         g->cue = CUE_OPEN;
@@ -1576,7 +1591,7 @@ static void work_action(Game *g, Action action)
     }
     bool bubble = (action.type == ACT_WORK_CLAIM || action.type == ACT_STASH_CLAIM ||
                    action.type == ACT_CRITIC_CLAIM || action.type == ACT_TUXEDO_CLAIM) && g->panel == NO_PANEL;
-    if (!bubble && (g->panel != WORK_PANEL || g->worker != who)) return;
+    if (!bubble && (g->panel != WORK_PANEL || g->worker != who || g->outfit_job)) return;
     if (action.type == ACT_STASH_START) {
         if (who != PATRICK || !g->stash_preview || !resident_available(g,who) ||
             enjoying_meal(g,who) || !day_stash_start(d)) return;
@@ -1701,6 +1716,50 @@ static void work_action(Game *g, Action action)
     story_follow_camera(g);
 }
 
+// Jobs that come with an outfit share the job panel, but not the work slot behind it.
+static void outfit_job_action(Game *g, Action action)
+{
+    FirstDay *d = &g->day;
+    int job = action.value;
+    if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || (unsigned)job >= OUTFIT_JOB_COUNT) return;
+    const OutfitJobDef *def = &outfit_job_defs[job];
+    int who = outfit_defs[def->outfit].who;
+    if (action.type == ACT_OUTFIT_JOB) {
+        // One that has begun can still be opened after a change of clothes.
+        if ((g->panel != NO_PANEL && g->panel != WARDROBE_PANEL) ||
+            (!day_outfit_job_open(d,job) && day_outfit_job(d,who) != job)) return;
+        g->worker = who;
+        g->work_return = g->panel;
+        g->movie_preview = g->stash_preview = g->critic_preview = g->tuxedo_preview = g->spar_preview = false;
+        g->outfit_job = job+1;
+        g->panel = WORK_PANEL;
+        g->message_time = 0;
+        g->cue = CUE_OPEN;
+        return;
+    }
+    bool shown = g->panel == WORK_PANEL && g->outfit_job == job+1;
+    if (action.type == ACT_OUTFIT_JOB_START) {
+        if (!shown || !resident_available(g,who) || reacting(g,who) || !day_outfit_job_start(d,job)) return;
+        if (def->place == JOB_WANDER) {
+            Vector2 p = g->walkers[who].position;
+            g->camera.center = project(p.x,p.y);
+            g->camera.center.y -= 50;
+        } else find_building(g,def->place == JOB_KRUSTY_KRAB ? KRUSTY_KRAB : lot_kinds[def->place]);
+        g->cue = CUE_TAP;
+        editor_message(g,TextFormat("%s: %s!",resident_names[who],def->name));
+    } else {
+        Payout paid;
+        if ((!shown && g->panel != NO_PANEL) || !day_outfit_job_claim(d,job,&paid)) return;
+        pickup_reward(g,g->pointer,paid);
+        g->cue = CUE_COLLECT;
+        editor_message(g,TextFormat("%s   +%d coins   +%d XP",resident_names[who],paid.coins,paid.xp));
+    }
+    story_deselect(g);
+    g->find_left = 0;
+    g->panel = g->work_return = NO_PANEL;
+    g->dirty = true;
+}
+
 // Changing is free and works everywhere, also for someone who's at work or out of town.
 static void wardrobe_action(Game *g, Action action)
 {
@@ -1726,10 +1785,19 @@ static void wardrobe_action(Game *g, Action action)
 // Each new outfit gets the discovery board once, whatever granted it. It waits behind
 // recipes, other outfits and an open menu that it would cover, and for a resident who
 // hasn't moved in yet.
+// A special wish brings its line along when the cloud can be seen.
 void story_outfits(Game *g)
 {
+    const FirstDay *d = &g->day;
     g->dirty |= outfits_step(&g->day);
+    // The announcement and OUTF both use the outfit owners' 32-bit mask.
+    for (int i = 0; i < RESIDENT_COUNT && i < 32; ++i) {
+        if (d->usual_wish[i]) continue;
+        g->wishes_seen &= ~(UINT32_C(1) << i);
+        if (g->special_wish == i+1) g->special_wish = g->discovery_ticks = 0;
+    }
     if (g->discovery_ticks > 0 || g->activity_open) return;
+    g->special_wish = 0;
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         uint32_t bit = UINT32_C(1) << i;
         if (!(g->day.outfits & ~g->outfits_seen & bit) || !day_present(&g->day,outfit_defs[i].who)) continue;
@@ -1737,6 +1805,15 @@ void story_outfits(Game *g)
         g->new_outfit = i+1;
         g->discovery_ticks = 5*SIM_HZ;
         if (g->cue == CUE_NONE) g->cue = CUE_COLLECT;
+        return;
+    }
+    for (int i = 0; i < RESIDENT_COUNT && i < 32; ++i) {
+        uint32_t bit = UINT32_C(1) << i;
+        if (!d->usual_wish[i] || (g->wishes_seen & bit) || !day_hungry(d,i) || !resident_available(g,i)) continue;
+        g->wishes_seen |= bit;
+        g->special_wish = i+1;
+        g->new_outfit = 0;
+        g->discovery_ticks = 8*SIM_HZ; // A whole sentence to read.
         return;
     }
 }
@@ -2330,7 +2407,7 @@ static void museum_action(Game *g, Action action)
 bool allowance_available(const Game *g, int who)
 {
     return (who == KRABS || who == PEARL) && !g->day.pearl_line &&
-           g->day.work[who].phase == WORK_IDLE && resident_available(g,who) &&
+           day_job(&g->day,who).phase == WORK_IDLE && resident_available(g,who) &&
            !g->day.visits[who] && !day_working(&g->day,who) && !reacting(g,who) &&
            !encounter_holds(g,who) && (who != KRABS || !g->coin.left);
 }
@@ -2686,6 +2763,9 @@ void story_action(Game *g, Action action)
     case ACT_TUXEDO_PANEL: case ACT_TUXEDO_START: case ACT_TUXEDO_CLAIM:
     case ACT_WORK_PANEL: case ACT_WORK_START: case ACT_WORK_CLAIM:
         work_action(g,action);
+        break;
+    case ACT_OUTFIT_JOB: case ACT_OUTFIT_JOB_START: case ACT_OUTFIT_JOB_CLAIM:
+        outfit_job_action(g,action);
         break;
     case ACT_BUILD_PAGE:
         if (g->panel == BUILD_PANEL && value >= 0 && value <= HOMES_PAGE) {

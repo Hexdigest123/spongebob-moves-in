@@ -2,6 +2,7 @@
 #include "core/demand.h"
 #include "core/city_internal.h"
 #include "core/level.h"
+#include "core/outfits.h"
 #include "core/quests.h"
 
 #include <limits.h>
@@ -115,7 +116,7 @@ static void crowd(void)
         city_demand(&city,&day,f,&summary);
         DishDemand d = summary.dish[BURGER];
         CHECK(d.story == named[f] && d.civilians == civilians[f] && !d.assigned && !d.held);
-        CHECK(d.wanted == d.story+d.civilians && d.stock == 2);
+        CHECK(d.wanted == d.story+d.civilians && d.stock == 2 && !d.reserved && d.spare == 2);
         CHECK(city_diners(&city,&day,f,BURGER,0,NULL,0) == d.wanted);
     }
     Diner rows[4] = {0};
@@ -170,6 +171,85 @@ static void wallet(void)
         accepted += named;
     }
     CHECK(accepted && accepted < 128);
+}
+
+static DishDemand bread_demand(const City *city, DemandFilter filter)
+{
+    CityDemand summary;
+    city_demand(city,city->story,filter,&summary);
+    DishDemand d = summary.dish[BANANA_BREAD];
+    CHECK(d.stock == city->story->kitchen.stock[BANANA_BREAD]);
+    CHECK(d.spare == counter_available(city,BANANA_BREAD));
+    CHECK(city_diners(city,city->story,filter,BANANA_BREAD,0,NULL,0) == d.wanted+d.assigned);
+    return d;
+}
+
+static void queued_special(void)
+{
+    FirstDay day;
+    City city;
+    CityHome home;
+    populate(&city,&day,&home,1);
+    CityBranch grill = {.id=CITY_DYNAMIC,.station=GRILL,.number=2,.slots=2,.jobs={{-1,0},{-1,0}}};
+    city.branches = &grill;
+    city.branch_count = 1;
+    day.learned[0] = recipes[CROUTONS].did;
+    day.learned[1] = recipes[SEA_SIR_SALAD].did;
+    day.croutons_made = 1;
+    day.kitchen.stock[BANANA_BREAD] = day.kitchen.stock[SEA_SIR_SALAD] = 1;
+    day.wishes[SPONGEBOB].food = home.wish.food = BANANA_BREAD;
+    CHECK(outfit_earn(&day,OUTFIT_ABRASIVE) && outfit_wear(&day,SPONGEBOB,OUTFIT_ABRASIVE));
+    CHECK(day_special_wish(&day,SPONGEBOB) && day.wishes[SPONGEBOB].wait);
+    CHECK(civilian_reserved(&day,BANANA_BREAD) && civilian_reserved(&day,SEA_SIR_SALAD));
+    CHECK(!counter_available(&city,BANANA_BREAD) && !counter_available(&city,SEA_SIR_SALAD));
+    CHECK(!city_deliver(&city,home.fish,home.wish.offer,BANANA_BREAD,NULL));
+    CHECK(day.usual_wish[SPONGEBOB] == BANANA_BREAD+1);
+    for (int stock = 1; stock <= 2; ++stock) {
+        day.kitchen.stock[BANANA_BREAD] = stock;
+        FirstDay before = day;
+        for (int f = 0; f < DEMAND_FILTERS; ++f) {
+            DishDemand d = bread_demand(&city,f);
+            bool shown = f == DEMAND_ALL || f == DEMAND_CIVILIANS || (f == DEMAND_READY && stock == 2);
+            CHECK(!d.story && d.civilians == shown && d.wanted == shown && !d.assigned && !d.held);
+            CHECK(d.stock == stock && d.reserved == 1 && d.spare == stock-1);
+            CHECK(d.missing == (shown && stock == 1) && d.make == d.missing);
+            CHECK(d.shortage == 4*d.make && d.ingredient == (d.make ? BANANA : -1));
+        }
+        CHECK(!memcmp(&before,&day,sizeof day));
+    }
+
+    // Dave's visible loaf counts once, alongside the deferred one and the civilian's.
+    day.wishes[DAVE].food = BANANA_BREAD;
+    DishDemand d = bread_demand(&city,DEMAND_ALL);
+    CHECK(d.wanted == 2 && d.story == 1 && d.reserved == 2 && !d.spare && d.make == 1);
+    CHECK(bread_demand(&city,DEMAND_CIVILIANS).make == 1);
+    CHECK(!bread_demand(&city,DEMAND_STORY).make && !bread_demand(&city,DEMAND_READY).make);
+    day.wishes[DAVE].food = BURGER;
+
+    // A sale leaves both orders to cover. One finished batch still falls short.
+    day.kitchen.stock[BANANA_BREAD] = 0;
+    int oven = job_slot(OVEN,0);
+    day.kitchen.jobs[oven] = (Job){BANANA_BREAD,0};
+    d = bread_demand(&city,DEMAND_ALL);
+    CHECK(d.missing == 2 && d.ready == 1 && d.make == 1 && d.shortage == 4);
+    day.kitchen.stock[BANANA_BREAD] = 1;
+    day.kitchen.jobs[oven].ticks = 1;
+    d = bread_demand(&city,DEMAND_CIVILIANS);
+    CHECK(d.missing == 1 && d.cooking == 1 && !d.make && !d.shortage);
+    day.kitchen.jobs[oven] = (Job){-1,0};
+    city.counters[COUNTER_BAKERY-1][0] = (CounterPortion){BANANA_BREAD,home.fish,home.wish.offer};
+    d = bread_demand(&city,DEMAND_ASSIGNED);
+    CHECK(d.held == 1 && d.assigned == 1 && !d.wanted && !d.spare && !d.make && !d.missing);
+    CHECK(!bread_demand(&city,DEMAND_ALL).make && !bread_demand(&city,DEMAND_READY).civilians);
+    city.counters[COUNTER_BAKERY-1][0] = (CounterPortion){0};
+    ++day.kitchen.stock[BANANA_BREAD];
+    CHECK(counter_available(&city,BANANA_BREAD) == 1);
+    CHECK(city_deliver(&city,home.fish,home.wish.offer,BANANA_BREAD,NULL));
+    CHECK(day.kitchen.stock[BANANA_BREAD] == 1 && civilian_reserved(&day,BANANA_BREAD));
+    day.wishes[SPONGEBOB].wait = 0;
+    CHECK(day_deliver(&day,SPONGEBOB,1,NULL));
+    CHECK(!day.kitchen.stock[SEA_SIR_SALAD] && !day.usual_wish[SPONGEBOB]);
+    CHECK(counter_available(&city,BANANA_BREAD) == (day.wishes[SPONGEBOB].food != BANANA_BREAD));
 }
 
 static void assigned(void)
@@ -421,6 +501,10 @@ static void reserved(void)
     CityDemand summary;
     city_demand(&city,&day,DEMAND_READY,&summary);
     CHECK(summary.dish[APPLE_JUICE].story == 1 && !summary.dish[APPLE_JUICE].civilians);
+    city_demand(&city,&day,DEMAND_ALL,&summary);
+    CHECK(summary.dish[APPLE_JUICE].wanted == 2 && summary.dish[APPLE_JUICE].make == 1);
+    city_demand(&city,&day,DEMAND_CIVILIANS,&summary);
+    CHECK(summary.dish[APPLE_JUICE].wanted == 1 && summary.dish[APPLE_JUICE].make == 1);
     ++day.kitchen.stock[APPLE_JUICE];
     CHECK(city_diners(&city,&day,DEMAND_READY,APPLE_JUICE,0,rows,2) == 2);
     CHECK(city_deliver(&city,rows[1].fish,rows[1].offer,rows[1].food,NULL));
@@ -475,6 +559,7 @@ int main(void)
     totals();
     story();
     crowd();
+    queued_special();
     assigned();
     shop_pickups();
     numbered_shops();

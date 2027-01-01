@@ -22,7 +22,7 @@ static SaveLock town_lock, sound_lock;
 static int slot, bottles;
 static bool claimed, full;
 static uint64_t revision;
-static time_t midnight;
+static time_t midnight, december;
 
 static void cleanup(void)
 {
@@ -203,6 +203,81 @@ static void settle(Game *g, const Mixer *m)
     }
 }
 
+// Switch towns across the cutoff, then return at the next opening. The
+// selector must keep the closed event intact until that town actually runs.
+static void next_winter(Game *g, const Mixer *m)
+{
+    FirstDay saved;
+    CHECK(day_load(&saved,paths[slot]) && !m->unsaved);
+    switch (++step) {
+    case 1:
+        play(g);
+        break;
+    case 2:
+        CHECK(save_lock(&town_lock,paths[slot]) == SAVE_LOCKED);
+        editor_action(g,(Action){ACT_TITLE,0});
+        break;
+    case 3:
+        CHECK(g->panel == SAVE_ERROR_PANEL && g->save_switch && g->dirty);
+        wall_seconds = midnight+1;
+        break;
+    case 4:
+        CHECK(g->day.season.closed && !saved.season.closed);
+        press(g,800,425,ACT_RETRY_SAVE);
+        break;
+    case 5:
+        CHECK(g->panel == SAVE_ERROR_PANEL && g->day.season.closed && !saved.season.closed);
+        save_unlock(&town_lock);
+        press(g,800,425,ACT_RETRY_SAVE);
+        break;
+    case 6: {
+        CHECK(g->panel == TITLE_PANEL && g->saves[slot].day.season.closed);
+        CHECK(saved.season.closed && !saved.season.over && saved.season.count == bottles);
+        CHECK(saved.kitchen.coins == 5000 && saved.kitchen.xp == 900);
+        // Simulate a partial write left behind before replacement.
+        FILE *f = fopen(TextFormat("%s.tmp",paths[slot]),"wb");
+        CHECK(f && fwrite("BBF1",1,4,f) == 4 && !fclose(f));
+        wall_seconds = december;
+        play(g);
+        break;
+    }
+    case 7: case 8:
+        CHECK(saved.season.over && saved.season.count == bottles+1);
+        CHECK(saved.kitchen.coins == 5006 && saved.kitchen.xp == 901);
+        CHECK(!FileExists(TextFormat("%s.tmp",paths[slot])));
+        CHECK(g->storage_gifts == 1 + (bottles == 119) - claimed);
+        // The script clock starts at launch. Only the second frame has elapsed time.
+        if (step == 8) key(g,0);
+        break;
+    case 9:
+        CHECK(saved.season.opened == 20271201 && !saved.season.count);
+        CHECK(g->new_outfit == OUTFIT_SQUIDWARD_SANTA+1 && g->pending_season_greeting);
+        CHECK(g->storage_gifts == 2-claimed && strstr(g->message,claimed ? "1 gift is" : "2 gifts are"));
+        CHECK(bottles == 119 ? g->message_time < 2.5f : g->message_time == 2.5f);
+        g->message_time = .01f;
+        key(g,0);
+        break;
+    case 10:
+        CHECK(!g->pending_season_greeting && !g->storage_gifts);
+        CHECK(!strcmp(g->message,season_def(&g->day)->opening));
+        editor_action(g,(Action){ACT_TITLE,0});
+        break;
+    case 11:
+        CHECK(g->saves[slot].day.kitchen.coins == 5076);
+        play(g);
+        break;
+    case 12:
+        CHECK(!g->pending_season_greeting && !g->storage_gifts && !g->message_time);
+        CHECK(!season_task_claim(&g->day,SQUIDWARD,NULL) && !season_claim(&g->day,0));
+        CHECK(saved.kitchen.coins == 5076 && saved.kitchen.xp == 919);
+        CHECK(outfit_owned(&saved,OUTFIT_SQUIDWARD_SANTA));
+        CHECK(prizes_stored(&saved,WINTER_PLANT_2) == 1 && prizes_stored(&saved,WINTER_PLANT_5) == 1);
+        close_window = true;
+        break;
+    default: CHECK(false);
+    }
+}
+
 static void preview(Game *g, const Mixer *m)
 {
     static unsigned long long tick;
@@ -262,8 +337,10 @@ static void run(void (*scenario)(Game *, const Mixer *), int steps)
 int main(void)
 {
     struct tm end = {.tm_year=127,.tm_mday=7,.tm_isdst=-1};
+    struct tm start = {.tm_year=127,.tm_mon=11,.tm_mday=1,.tm_isdst=-1};
     midnight = mktime(&end);
-    CHECK(midnight > 0 && !atexit(cleanup));
+    december = mktime(&start);
+    CHECK(midnight > 0 && december > midnight && !atexit(cleanup));
     frame_seconds = .08;
     for (scale = 2; scale >= 1; --scale) {
         prepare(0,0,false,false);
@@ -277,6 +354,11 @@ int main(void)
             paid(&saved);
             printf("%dx%d slot %d: %d bottles, %d outstanding, full=%d, paid once, suit worn\n",
                    VIEW_W/scale,VIEW_H/scale,slot+1,bottles,2-claimed,full);
+            if (!full) {
+                prepare(slot,bottles,claimed,false);
+                run(next_winter,12);
+                printf("Closed-event retry: %d new gifts, then greeting, +76 coins and +19 XP once\n",2-claimed);
+            }
         }
     }
     return 0;

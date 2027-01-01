@@ -31,6 +31,7 @@ static const char *busy(const Game *g, int who)
     int trip = day_trip(d,who);
     if (d->work[who].phase == WORK_READY)
         return who == JUDY ? "Collect Judy's bun reward first" : "Collect the Jellyfish Dance reward first";
+    if (day_job(d,who).phase == WORK_READY) return TextFormat("Collect %s's reward first",resident_names[who]);
     if (trip >= 0 && !d->trips[trip].ticks) return "Collect the catch first";
     if (season_busy(g,who)) return TextFormat("%s: %s",resident_names[who],season_busy(g,who));
     const char *reason = "busy";
@@ -191,7 +192,7 @@ void cookoff_panel(Ui *ui)
     show_grill(ui);
     bool ready = king.phase == WORK_READY;
     bool inside = king.phase == WORK_INSIDE && cook.phase == WORK_INSIDE;
-    bool sponge_free = !cook.phase && ui_activity_available(g,SPONGEBOB);
+    bool sponge_free = !day_job(d,SPONGEBOB).phase && ui_activity_available(g,SPONGEBOB);
     bool available = sponge_free && ui_activity_available(g,NEPTUNE);
     bool space = city_contest_room(g->city,d);
     bool room = space && day_can_credit(d,work_reward(NEPTUNE));

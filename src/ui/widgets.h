@@ -55,6 +55,8 @@ bool ui_hover(const Ui *ui, Rectangle r);
 bool ui_hover_circle(const Ui *ui, Vector2 c, float radius);
 /* Claims the pointer when it is inside r: ACT_BLOCK for UI background. */
 void ui_block(Ui *ui, Rectangle r);
+/* Only the painted part of a rounded notification covers the Story map. */
+void ui_block_notice(Ui *ui, Rectangle r, float outline);
 
 /* Round icon button with an optional outlined caption under it. A disabled button
  * still blocks clicks. Returns true when hovered. */
@@ -95,6 +97,10 @@ void full_panel(Ui *ui);
 // Keep drawing and pointer tests on the same fitted layout.
 enum { TOAST_TEXT = 700, TOAST_PAD = 28 };
 typedef struct { float toast_text; bool compact_discovery; } PickupHud;
+static inline Rectangle level_notice_box(bool second)
+{
+    return (Rectangle){212,view_bounds().y+109,847,second ? 123 : 58};
+}
 static inline Rectangle discovery_box(bool compact)
 {
     return compact ? (Rectangle){464,525,352,72} : (Rectangle){392,510,496,87};
@@ -109,10 +115,11 @@ void task_panel(Ui *ui);
 Action ui_producer_target(const Game *g, int food, int *seconds);
 bool task_branch_target(const Game *g, int index);
 void dialogue_panel(Ui *ui);
+void ui_sentence(const Ui *ui, const char *text, Rectangle box, float size, Color fill);
 void level_panel(Ui *ui);
 void passport_panel(Ui *ui);
 void daily_panel(Ui *ui);
-void level_banner(const Ui *ui, float y);
+void level_banner(Ui *ui, float y);
 void fishing_panel(Ui *ui);
 void activity_hud(Ui *ui);
 void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count);
@@ -138,12 +145,15 @@ void snow_panel(Ui *ui);
 void season_button(Ui *ui);
 Rectangle season_button_box(void);
 UiImage season_unit(const FirstDay *day); // What its currency looks like
+const char *errand_name(const FirstDay *day, int who); // The job a resident is on, for status lines.
 void wardrobe_panel(Ui *ui);
 // The one place that picks and proportions the picture of an outfit. -1 is the usual clothes.
 // Both stand on the bottom edge of the box. Icons only show the upper part, or Squidward
 // would be a thin line.
 void outfit_portrait(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
 void outfit_icon(const Ui *ui, int who, int outfit, Rectangle box, Color tint);
+// The name of an outfit or its job around a point. A long one takes two lines.
+void outfit_label(const Ui *ui, const char *text, Vector2 center, float size, float width, Color fill);
 Action wardrobe_card(const Game *g, int index); // Click or number key. Card 0 is the usual clothes.
 Action wardrobe_tab(const Game *g, int step);
 void cinema_panel(Ui *ui);

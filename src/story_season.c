@@ -24,12 +24,21 @@ static void turn_page(Game *g)
         g->dirty = true;
     int won = prizes_stored(d,-1)-stored;
     const SeasonDef *def = season_def(d);
-    // An opening can collect last winter's work. Tell the player where the gift went.
-    if (won > 0) editor_message(g,TextFormat("%s%d %s in Build > Decor > Storage.",
-                                            change == SEASON_ENDED ? "The event is over! " : "",won,
-                                            won == 1 ? "gift is" : "gifts are"));
-    else if (change == SEASON_STARTED) editor_message(g,def->opening);
-    else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
+    // On a long absence the building pays on load and the jobs on the next tick.
+    // Count only new deliveries and let the visible notice finish before greeting.
+    if (change == SEASON_STARTED) g->pending_season_greeting = true;
+    if (change == SEASON_ENDED) g->pending_season_greeting = false;
+    if (won > 0) {
+        int gifts = won + (g->message_time > 0 ? g->storage_gifts : 0);
+        editor_message(g,TextFormat("%s%d %s in Build > Decor > Storage.",
+                                    change == SEASON_ENDED ? "The event is over! " : "",gifts,
+                                    gifts == 1 ? "gift is" : "gifts are"));
+        g->storage_gifts = gifts;
+    } else if (change == SEASON_ENDED) editor_message(g,"The event is over!");
+    else if (g->pending_season_greeting && g->message_time <= 0) {
+        editor_message(g,def->opening);
+        g->pending_season_greeting = false;
+    }
     if (change != SEASON_ENDED) {
         g->dirty |= change != SEASON_SAME || won;
         return;

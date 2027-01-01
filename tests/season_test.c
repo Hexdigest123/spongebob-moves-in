@@ -832,7 +832,7 @@ static void prize_codes(void)
     }
 }
 
-// A busy holiday town can need all five parts at once. The tuxedo search
+// A busy holiday town without outfit jobs keeps the same five parts. The tuxedo search
 // shares Squidward's time with the event, but runs on the town's clock.
 static void combined_jobs(void)
 {
@@ -872,6 +872,68 @@ static void combined_jobs(void)
     CHECK(day_job(&day,PATRICK).ticks == left-1 && !day_work_claim(&day,SQUIDWARD,NULL));
     CHECK(day_tuxedo_claim(&day,NULL) && season_task_start(&day,hide));
     CHECK(season_run(&day,HOUR) && !day_tuxedo_claim(&day,NULL) && season_task_claim(&day,SQUIDWARD,NULL));
+    reload();
+}
+
+// One resident can hold a special wish alongside either job, but never both jobs.
+static void outfit_and_season(void)
+{
+    start(G_HIDE);
+    season_told(&day);
+    day.lots[CINEMA_LOT] = room(CINEMA);
+    CHECK(day_welcome_gene(&day) && day_town(&day,&town) && day_critic_start(&day));
+    CHECK(day_tuxedo_start(&day) && day_work_enter(&day,SQUIDWARD));
+    for (int i = 0; i < PRIZE_LIMIT; ++i) CHECK(prize_win(&day,HOLIDAY_TREE));
+    day.wishes[KRABS].served = day.wishes[SPONGEBOB].served = 1;
+    day.croutons_made = 1;
+    day.learned[0] = recipes[CROUTONS].did;
+    day.learned[1] = recipes[SEA_SIR_SALAD].did;
+    day.wishes[SPONGEBOB].food = SALAD;
+    CHECK(outfit_earn(&day,OUTFIT_ABRASIVE) && outfit_wear(&day,SPONGEBOB,OUTFIT_ABRASIVE));
+    CHECK(day_special_wish(&day,SPONGEBOB));
+    int cocoa = task_named(SPONGEBOB,false);
+    CHECK(cocoa >= 0 && outfit_job_defs[0].did == 12 && day_outfit_job_start(&day,0));
+    CHECK(!season_task_start(&day,cocoa) && season_task_start(&day,task_named(PATRICK,false)));
+    int left = day_job(&day,PATRICK).ticks;
+    day_advance(&day,1,true);
+    CHECK(day_job(&day,PATRICK).ticks == left-1 && day_job(&day,SQUIDWARD).ticks == TUXEDO_TICKS-20);
+    CHECK(day_job(&day,SPONGEBOB).ticks == outfit_job_defs[0].ticks-20);
+
+    static const char *const tags[] = {"OUTF","OJOB","TUXE","CRIT","PRIZ","SEAS"};
+    static uint8_t data[DAY_SAVE_BYTES];
+    size_t size = day_encode(&day,data);
+    CHECK(size && !memcmp(data,"BBF1",4));
+    size_t pos = 12+get32(data+4);
+    CHECK(pos < size && get32(data+pos-4) == 6 && get32(data+pos+4) == 12);
+    CHECK(get32(data+pos+16) == (1u << SPONGEBOB));
+    for (int i = 0; i < 6; ++i) {
+        CHECK(pos+8 <= size && !memcmp(data+pos,tags[i],4));
+        pos += 8+get32(data+pos+4);
+    }
+    CHECK(pos+4 == size);
+    reload();
+    CHECK(day.usual_wish[SPONGEBOB] == SALAD+1 && day.wishes[SPONGEBOB].food == SEA_SIR_SALAD);
+    CHECK(outfit_wear(&day,SPONGEBOB,OUTFIT_SANTA) && day.wishes[SPONGEBOB].food == SALAD);
+    CHECK(day_encode(&day,data) == size-4 && get32(data+16+get32(data+4)) == 8);
+    CHECK(work_step(&day,outfit_job_defs[0].ticks) && !season_task_start(&day,cocoa));
+    CHECK(day_outfit_job_claim(&day,0,NULL) && !day_outfit_job_claim(&day,0,NULL));
+    CHECK(season_task_start(&day,cocoa)); // The cooldown leaves him free.
+    reload();
+    FirstDay bad = day;
+    bad.outfit_jobs[0] = (IndoorJob){WORK_READY,0};
+    CHECK(!day_valid(&bad) && !day_encode(&bad,data));
+    size = day_encode(&day,data);
+    CHECK(size);
+    size_t job = 12+get32(data+4)+8+8;
+    CHECK(job+20 < size && !memcmp(data+job,"OJOB",4) && get32(data+job+8) == 12);
+    put32(data+job+12,WORK_READY);
+    put32(data+job+16,0);
+    sign(data,size);
+    CHECK(!day_decode(&day,data,size) && day.outfit_jobs[0].phase == WORK_IDLE);
+    CHECK(work_step(&day,ACTIVITY_COOLDOWN_TICKS) && outfit_wear(&day,SPONGEBOB,OUTFIT_ABRASIVE));
+    CHECK(!day_outfit_job_start(&day,0));
+    CHECK(season_run(&day,HOUR) && !day_outfit_job_start(&day,0));
+    CHECK(season_task_claim(&day,SPONGEBOB,NULL) && day_outfit_job_start(&day,0));
     reload();
 }
 
@@ -1168,6 +1230,7 @@ int main(void)
     full_wallet();
     ended_treats();
     combined_jobs();
+    outfit_and_season();
     prize_codes();
     damaged();
     currency_gates();

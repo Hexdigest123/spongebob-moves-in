@@ -783,31 +783,82 @@ static void help_panel(Ui *ui)
 
 /* ---------------------------------------------------------------- messages */
 
-static void fitted_toast(const Ui *ui, float y, float width)
+static void fitted_toast(Ui *ui, float y, float width)
 {
     const Game *g = ui->game;
-    if (!ui->draw || g->message_time <= 0 || !g->message[0])
-        return;
-    float a = fminf(1.0f, g->message_time / 0.4f);
+    if (g->message_time <= 0 || !g->message[0]) return;
+    if (!ui->draw && g->panel != NO_PANEL) return;
     Font bf = body_font(ui);
     float ts = ui_fit(bf, g->message, 28, width);
     Vector2 m = ui_measure(bf, g->message, ts);
     Rectangle r = {640 - m.x / 2 - TOAST_PAD, y, m.x + 2*TOAST_PAD, m.y + 20};
+    bool wrap = false;
+    if (g->panel == NO_PANEL && g->level_ticks && g->focus_hint && g->activity_open) {
+        // Keep the pinned menu still. Fit only its hint on the wider side
+        // of the second line, leaving room for both outlines.
+        Rectangle b = g->activity_box;
+        const float gap = 9;
+        Rectangle menu = {b.x-gap,b.y-gap,b.width+2*gap,b.height+2*gap};
+        if (CheckCollisionRecs(r,menu)) {
+            Rectangle area = level_notice_box(true);
+            float left = menu.x-area.x, right = area.x+area.width-(menu.x+menu.width);
+            float space = fmaxf(left,right);
+            r.width = fminf(r.width,space);
+            r.x = (left > right ? area.x : menu.x+menu.width)+(space-r.width)/2;
+            ts = ui_fit(bf,g->message,ts,r.width-2*TOAST_PAD);
+            wrap = ts < 18;
+            r.height = wrap ? 48 : ts+20;
+        }
+    }
+    ui_block_notice(ui,r,2.5f);
+    if (!ui->draw) return;
+    float a = fminf(1.0f, g->message_time / 0.4f);
     DrawRectangleRounded((Rectangle){r.x, r.y + 4, r.width, r.height}, 1.0f, 12, ColorAlpha(BLACK, 0.25f * a));
     DrawRectangleRounded(r, 1.0f, 12, ColorAlpha(UI_SEA, 0.86f * a));
     DrawRectangleRoundedLinesEx(r, 1.0f, 12, 2.5f, ColorAlpha(UI_AQUA, 0.7f * a));
-    DrawTextEx(bf, g->message, (Vector2){roundf(640 - m.x / 2), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
+    if (wrap)
+        ui_sentence(ui,g->message,(Rectangle){r.x+TOAST_PAD,r.y,r.width-2*TOAST_PAD,r.height},20,ColorAlpha(UI_CREAM,a));
+    else
+        DrawTextEx(bf, g->message, (Vector2){roundf(r.x+TOAST_PAD), roundf(r.y + 10)}, ts, ts * 0.02f, ColorAlpha(UI_CREAM, a));
 }
 
-static void toast(const Ui *ui, float y)
+static void toast(Ui *ui, float y)
 {
     fitted_toast(ui,y,TOAST_TEXT);
+}
+
+// What he says about his special wish. A click finds him.
+static void special_wish(Ui *ui, int who, bool compact)
+{
+    const Game *g = ui->game;
+    int outfit = outfit_worn(&g->day,who);
+    const OutfitWish *wish = outfit_wish(outfit);
+    if (!wish || !g->day.usual_wish[who]) return;
+    Rectangle board = discovery_box(compact);
+    bool hover = ui_hover(ui,board);
+    ui_block(ui,board);
+    if (hover) ui->act = (Action){ACT_RESIDENT,who};
+    if (!ui->draw) return;
+    if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
+    DrawRectangleRounded(board,.54f,12,UI_SEA);
+    DrawRectangleRoundedLinesEx(board,.54f,12,4,hover ? WHITE : UI_HONEY);
+    float r = compact ? 24 : 33;
+    Vector2 p = {board.x+r+(compact ? 10 : 16),board.y+board.height/2};
+    DrawCircleV(p,r+2,(Color){22,87,117,255});
+    outfit_icon(ui,who,outfit,(Rectangle){p.x-r,p.y-r,2*r,2*r-3},WHITE);
+    float left = p.x+r+10;
+    ui_sentence(ui,wish->line,(Rectangle){left,board.y,board.x+board.width-18-left,board.height},compact ? 17 : 21,WHITE);
 }
 
 static void discovery(Ui *ui, bool compact)
 {
     const Game *g = ui->game;
     if (g->discovery_ticks <= 0 || g->tool != BROWSE || g->drag_food >= 0) return;
+    if (g->activity_open && (g->new_outfit || g->special_wish)) return;
+    if (g->special_wish) {
+        special_wish(ui,g->special_wish-1,compact);
+        return;
+    }
     Rectangle board = discovery_box(compact);
     ui_block(ui,board);
     bool hover = g->new_outfit && ui_hover(ui,board);

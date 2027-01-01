@@ -272,22 +272,30 @@ static void locations(Ui *ui, const CityPage *v)
 static void demand_figures(const Ui *ui, bool counters, const DishDemand *d, float y)
 {
     if (!ui->draw) return;
+    const DishDemand empty = {0};
     bool header = !d;
-    if (header) d = &(DishDemand){0};
+    if (header) d = &empty;
+    int pantry = counters ? 708 : 604, spare = counters ? 777 : 706;
     const struct { const char *name; size_t value; int x; Color ink; } columns[] = {
-        {counters ? "Waiting" : "Wanted",d->wanted,counters ? 473 : 496,UI_CREAM},
-        {"Assigned",d->assigned,counters ? 572 : 0,UI_HONEY},
-        {counters ? "Free" : "Pantry",d->stock,counters ? 664 : 621,UI_KELP},
-        {"Held",d->held,counters ? 738 : 0,UI_HONEY},
-        {"To collect",d->ready,counters ? 830 : 745,UI_HONEY},
-        {"Cooking",d->cooking,counters ? 935 : 868,UI_AQUA},
-        {"To make",d->make,counters ? 1038 : 1011,d->make ? UI_CORAL : UI_CREAM}
+        {counters ? "Waiting" : "Wanted",d->wanted,counters ? 470 : 486,UI_CREAM},
+        {"Assigned",d->assigned,counters ? 562 : 0,UI_HONEY},
+        {"Held",d->held,counters ? 640 : 0,UI_HONEY},
+        {"Pantry",d->stock,pantry,UI_CREAM},
+        {"Free",d->spare,spare,UI_KELP},
+        {"Collect",d->ready,counters ? 853 : 817,UI_HONEY},
+        {"Cooking",d->cooking,counters ? 947 : 928,UI_AQUA},
+        {"To make",d->make,1040,d->make ? UI_CORAL : UI_CREAM}
     };
     for (size_t i = 0; i < sizeof columns/sizeof columns[0]; ++i) {
         if (!columns[i].x) continue;
+        bool split = d->reserved && (columns[i].x == pantry || columns[i].x == spare);
         label(ui,header ? columns[i].name : TextFormat("%zu",columns[i].value),
-              columns[i].x,y,counters ? 87 : 115,header ? 24 : 30,header ? UI_CREAM : columns[i].ink);
+              columns[i].x,y-(split ? 10 : 0),counters ? 80 : 96,
+              header ? 23 : 30,header ? UI_CREAM : columns[i].ink);
     }
+    if (d->reserved)
+        label(ui,TextFormat(d->reserved > d->stock ? "%d for Story" : "%d reserved",d->reserved),
+              (pantry+spare)/2,y+16,134,20,UI_HONEY);
 }
 
 static void demand_row(Ui *ui, int food, const DishDemand *d, float y, bool counters)
@@ -351,15 +359,20 @@ static void dish_header(Ui *ui, int food, const DishDemand *d)
         label(ui,d->assigned ? TextFormat("%zu short   /   %zu to make   /   %d of %d slots busy",
                                          d->missing,d->make,d->active,d->slots) :
               TextFormat("%zu to make    /    %d of %d slots busy",d->make,d->active,d->slots),
-              697,252,404,24,UI_CREAM);
+              697,d->reserved ? 244 : 252,404,24,UI_CREAM);
+        if (d->reserved)
+            label(ui,TextFormat(d->reserved > d->stock ? "Pantry: %d   /   Story needs %d   /   %d free" :
+                                "Pantry: %d   /   %d reserved for Story   /   %d free",d->stock,d->reserved,d->spare),
+                  697,270,404,21,UI_HONEY);
         const char *hint = !d->wanted && d->assigned ?
-            TextFormat("%d held at counters   /   %d free",d->held,d->stock) :
+            (d->reserved ? TextFormat("%d held at counters",d->held) :
+                           TextFormat("%d held at counters   /   %d free",d->held,d->spare)) :
             !d->wanted ? "No matching orders" :
             d->shortage && (unsigned)d->ingredient < FOOD_COUNT ?
-            TextFormat("Pantry short: %zu %s",d->shortage,recipes[d->ingredient].name) :
+            TextFormat("%s: need %zu more",recipes[d->ingredient].name,d->shortage) :
             d->ready ? TextFormat("%d ready for collection",d->ready) :
             d->make ? "Ingredients in stock" : d->missing ? "Already cooking" : "In the pantry";
-        label(ui,hint,697,286,404,23,d->shortage ? UI_CORAL : UI_KELP);
+        label(ui,hint,697,d->reserved ? 295 : 286,404,23,d->shortage ? UI_CORAL : UI_KELP);
     }
     int source = recipe_source(food);
     // Include pickups across all diner pages, even when the original has none.

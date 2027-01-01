@@ -178,6 +178,19 @@ static bool fits(const RigData *extra, const RigData *own, const Look *look)
     return true;
 }
 
+static bool load_parts(Cast *cast, int outfit)
+{
+    int who = outfit_defs[outfit].who;
+    RigData *extra = &cast->outfits.rigs[who];
+    if (!extra->points) {
+        char path[1024];
+        snprintf(path,sizeof path,"%sassets/desktop/rigs/%s-outfits.rig",GetApplicationDirectory(),rigs[who]);
+        if (!rig_load(extra,path)) TraceLog(LOG_WARNING,"Missing or invalid outfit parts: %s",path);
+    }
+    return fits(extra,&cast->models[who],&looks[outfit]) &&
+           (who == SPONGEBOB || extra->clips[0].count == MEAL_TICKS);
+}
+
 static bool dress(const Art *art, int outfit)
 {
     Cast *cast = art->cast;
@@ -185,14 +198,7 @@ static bool dress(const Art *art, int outfit)
     const Look *look = &looks[outfit];
     int who = outfit_defs[outfit].who;
     // SpongeBob's own rig has his meal.
-    if (look->vertices || who != SPONGEBOB) {
-        char path[1024];
-        snprintf(path,sizeof path,"%sassets/desktop/rigs/%s-outfits.rig",GetApplicationDirectory(),rigs[who]);
-        RigData *extra = &o->rigs[who];
-        if (!extra->points && !rig_load(extra,path)) TraceLog(LOG_WARNING,"Missing or invalid outfit parts: %s",path);
-        if (!fits(extra,&cast->models[who],look)) return false;
-        if (who != SPONGEBOB && extra->clips[0].count != MEAL_TICKS) return false;
-    }
+    if ((look->vertices || who != SPONGEBOB) && !load_parts(cast,outfit)) return false;
     if (look->sheet && !load(&o->sheet[outfit],look->sheet,0,0)) return false;
     if (who == SPONGEBOB && look->hand.skin.a && !load_wand(&o->detail[outfit],look->hand)) return false;
     if (outfit == OUTFIT_SQUIDWARD_SANTA && !load_grin(&o->detail[outfit],look->pictures[FACE_HAPPY])) return false;
@@ -211,7 +217,16 @@ void outfit_art_sync(const Art *art, const FirstDay *day)
             if (o->unusable[i]) take_off(o,i);
         }
     }
-    if (day) return;
+    if (day) {
+        // A saved walk can resume in the usual clothes. It only needs the motion.
+        for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+            if (day->outfit_jobs[i].phase != WORK_OUTSIDE) continue;
+            int outfit = outfit_job_defs[i].outfit;
+            if (!o->unusable[outfit] && !o->rigs[outfit_defs[outfit].who].points)
+                o->unusable[outfit] = !load_parts(art->cast,outfit);
+        }
+        return;
+    }
     for (int i = 0; i < OUTFIT_WEARERS; ++i) rig_free(&o->rigs[i]);
     for (int i = 0; i < OUTFIT_COUNT; ++i)
         for (int j = 0; j < FACE_COUNT; ++j) drop(&o->pictures[i][j]);
@@ -231,12 +246,16 @@ Dress resident_dress(const Art *art, const Game *g, int who)
     Dress usual = {.outfit = -1, .skin = cast->skin[who], .wand = cast->wand};
     int i = shown(g,who);
     const OutfitArt *o = &cast->outfits;
+    int job = day_outfit_job(&g->day,who);
+    if (job >= 0 && g->day.outfit_jobs[job].phase == WORK_OUTSIDE &&
+        !o->unusable[outfit_job_defs[job].outfit] && o->rigs[who].clips[1].count)
+        usual.walk = &o->rigs[who];
     if (i < 0 || !o->skin[i].id) return usual;
     const Look *look = &looks[i];
     bool bob = who == SPONGEBOB;
     return (Dress){
         .outfit = i, .skin = o->skin[i], .wand = bob && o->detail[i].id ? o->detail[i] : cast->wand,
-        .meal = bob ? NULL : &o->rigs[who], .rig = &o->rigs[who],
+        .meal = bob ? NULL : &o->rigs[who], .rig = &o->rigs[who], .walk = usual.walk,
         .sheet = look->sheet ? o->sheet[i] : bob ? cast->wand : cast->clarinet,
         .vertex = look->vertex, .vertices = look->vertices, .first = look->first, .end = look->end,
         .hat = look->hat, .grin = bob ? (Texture2D){0} : o->detail[i], .hand = look->hand

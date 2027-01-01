@@ -44,24 +44,76 @@ static uint32_t checksum(const uint8_t *data, size_t size)
 
 /* ---- the parts ------------------------------------------------------------ */
 
-enum { OUTFITS_BYTES = 8, TUXEDO_BYTES = 8, CRITIC_BYTES = 16, PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
+enum { OUTFITS_BYTES = 8, SPECIAL_BYTES = 4, OUTFIT_JOB_BYTES = 12, TUXEDO_BYTES = 8, CRITIC_BYTES = 16,
+       PRIZE_BYTES = 20, PRIZES_BYTES = 4 + PRIZE_LIMIT * PRIZE_BYTES };
 
-// OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers.
+// OUTF: two LE32 masks, owned and worn. Bits are Outfit numbers. A third one follows while
+// somebody has a special wish, with bits at outfit owners' resident IDs. The image keeps his usual wish.
 static size_t write_outfits(const FirstDay *day, uint8_t *data, size_t room)
 {
     if (!day->outfits) return 0;
-    if (room < OUTFITS_BYTES) return SIZE_MAX;
+    uint32_t special = 0;
+    for (int who = 0; who < RESIDENT_COUNT && who < 32; ++who)
+        if (day->usual_wish[who]) special |= UINT32_C(1) << who;
+    size_t size = OUTFITS_BYTES + (special ? SPECIAL_BYTES : 0);
+    if (room < size) return SIZE_MAX;
     put32(data, day->outfits);
     put32(data + 4, day->outfits_worn);
-    return OUTFITS_BYTES;
+    if (special) put32(data + OUTFITS_BYTES, special);
+    return size;
 }
 
 static bool read_outfits(FirstDay *day, const uint8_t *data, size_t size)
 {
-    if (size != OUTFITS_BYTES) return false;
+    bool asking = size == OUTFITS_BYTES + SPECIAL_BYTES;
+    if (size != OUTFITS_BYTES && !asking) return false;
     day->outfits = get32(data);
     day->outfits_worn = get32(data + 4);
-    return day->outfits != 0;
+    uint32_t special = asking ? get32(data + OUTFITS_BYTES) : 0;
+    if (!day->outfits || !outfits_valid(day) || (asking && !special) || (special & ~outfit_owner_mask())) return false;
+    // Even a later image lets us check the masks against the worn outfits.
+    // Defer the meal and recipe checks until we know the image was decoded.
+    for (int who = 0; who < RESIDENT_COUNT && who < 32; ++who) {
+        if (!(special & (UINT32_C(1) << who))) continue;
+        if (!outfit_wish(outfit_worn(day,who))) return false;
+        day->usual_wish[who] = day->wishes[who].food + 1;
+    }
+    return true;
+}
+
+// OJOB: LE32 task number, phase and ticks for each job of an outfit that's under way or resting.
+static size_t write_outfit_jobs(const FirstDay *day, uint8_t *data, size_t room)
+{
+    int rows[OUTFIT_JOB_COUNT], count = 0;
+    for (int i = 0; i < OUTFIT_JOB_COUNT; ++i) {
+        IndoorJob job = day->outfit_jobs[i];
+        if (job.phase != WORK_IDLE || job.ticks) rows[count++] = i;
+    }
+    size_t size = (size_t)count * OUTFIT_JOB_BYTES;
+    if (room < size) return SIZE_MAX;
+    for (int row = 0; row < count; ++row) {
+        int i = rows[row];
+        IndoorJob job = day->outfit_jobs[i];
+        uint8_t *p = data + row * OUTFIT_JOB_BYTES;
+        put32(p, (uint32_t)outfit_job_defs[i].did);
+        put32(p + 4, (uint32_t)job.phase);
+        put32(p + 8, (uint32_t)job.ticks);
+    }
+    return size;
+}
+
+static bool read_outfit_jobs(FirstDay *day, const uint8_t *data, size_t size)
+{
+    if (size % OUTFIT_JOB_BYTES) return false;
+    int row = 0;
+    for (const uint8_t *p = data; p < data + size; p += OUTFIT_JOB_BYTES, ++row) {
+        while (row < OUTFIT_JOB_COUNT && (uint32_t)outfit_job_defs[row].did != get32(p)) ++row;
+        if (row == OUTFIT_JOB_COUNT || get32(p + 4) > INT_MAX || get32(p + 8) > INT_MAX) return false;
+        IndoorJob job = {(int)get32(p + 4), (int)get32(p + 8)};
+        if (job.phase == WORK_IDLE && !job.ticks) return false;
+        day->outfit_jobs[row] = job;
+    }
+    return true;
 }
 
 // TUXE: LE32 phase and ticks of Squidward's search.
@@ -314,7 +366,8 @@ typedef struct {
 
 // Append in wire order. One list supplies both the dispatch table and its bound.
 #define STORY_PARTS(X) \
-    X("OUTF", outfits, OUTFITS_BYTES) \
+    X("OUTF", outfits, OUTFITS_BYTES + SPECIAL_BYTES) \
+    X("OJOB", outfit_jobs, OUTFIT_JOB_COUNT * OUTFIT_JOB_BYTES) \
     X("TUXE", tuxedo, TUXEDO_BYTES) \
     X("CRIT", critic, CRITIC_BYTES) \
     X("PRIZ", prizes, PRIZES_BYTES) \
@@ -332,10 +385,26 @@ _Static_assert(IMAGE_AT + 4 + 4 DAY_PARTS(PART_BYTES) <= DAY_PART_BYTES,
 
 /* ---- the wrapper ---------------------------------------------------------- */
 
+// The image refuses a dish that its resident never orders on his own, so it gets the usual wishes.
+static size_t encode_image(const FirstDay *day, uint8_t *data)
+{
+    int who = 0;
+    while (who < RESIDENT_COUNT && !day->usual_wish[who]) ++who;
+    if (who == RESIDENT_COUNT) return day_encode_image(day, data);
+    if (!day_valid(day)) return 0;
+    FirstDay plain = *day;
+    for (; who < RESIDENT_COUNT; ++who) {
+        if (!plain.usual_wish[who]) continue;
+        plain.wishes[who].food = plain.usual_wish[who] - 1;
+        plain.usual_wish[who] = 0;
+    }
+    return day_encode_image(&plain, data);
+}
+
 size_t day_encode(const FirstDay *day, uint8_t data[DAY_SAVE_BYTES])
 {
     if (!day || !data) return 0;
-    size_t image = day_encode_image(day, data);
+    size_t image = encode_image(day, data);
     if (!image || image > DAY_IMAGE_BYTES) return 0;
     uint8_t *start = data + IMAGE_AT + image + 4, *p = start;
     size_t left = DAY_PART_BYTES - IMAGE_AT - 4 - 4; // count and final checksum
@@ -407,6 +476,16 @@ static bool read_parts(FirstDay *day, const uint8_t *data, size_t at, size_t end
     return at == end;
 }
 
+static bool finish_parts(FirstDay *day)
+{
+    for (int who = 0; who < RESIDENT_COUNT; ++who) {
+        if (!day->usual_wish[who]) continue;
+        day->usual_wish[who] = 0;
+        if (!day_restore_special_wish(day,who)) return false;
+    }
+    return day_valid(day);
+}
+
 bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_parcels,
                      bool outer_cleared, const DayLayout *layout)
 {
@@ -419,7 +498,7 @@ bool day_decode_city(FirstDay *day, const uint8_t *data, size_t size, int outer_
         !day_intact(data, size)) return false;
     FirstDay next;
     if (!day_decode_image(&next, data + IMAGE_AT, image, outer_parcels, outer_cleared, layout)) return false;
-    if (!read_parts(&next, data, IMAGE_AT + image + 4, end, NULL) || !day_valid(&next)) return false;
+    if (!read_parts(&next, data, IMAGE_AT + image + 4, end, NULL) || !finish_parts(&next)) return false;
     *day = next;
     return true;
 }
@@ -455,5 +534,5 @@ bool day_newer_city(const uint8_t *data, size_t size, int outer_parcels,
         !day_decode_image(&scratch, base, image, outer_parcels, outer_cleared, layout)) return false;
     bool unknown = false;
     if (!read_parts(&scratch, data, IMAGE_AT + image + 4, end, &unknown)) return false;
-    return later || (unknown && day_valid(&scratch));
+    return later || (unknown && finish_parts(&scratch));
 }

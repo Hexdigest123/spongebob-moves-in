@@ -12,7 +12,8 @@ typedef enum {
 
 typedef struct {
     size_t story, civilians, assigned, wanted; // Assigned diners are included in civilians.
-    int stock, held;    // Free pantry servings and all counter portions, respectively.
+    int stock, held;    // Physical pantry stock and all counter portions, respectively.
+    int reserved, spare; // Story orders with priority and pantry stock free for civilians.
     int ready, cooking; // Servings, including the full yield of each job.
     size_t missing, make;
     int slots, active; // Station capacity and occupied slots, including pending pickups.
@@ -23,7 +24,7 @@ typedef struct {
 typedef struct { DishDemand dish[FOOD_COUNT]; } CityDemand;
 typedef struct { size_t waiting, assigned; } ShopDemand;
 
-// Recompute wanted (unassigned), missing (after free stock) and make (after jobs).
+// Recompute spare, wanted (unassigned), missing (before pickups) and make (after jobs).
 void demand_totals(DishDemand *dish);
 
 // Filters affect diners only. Supply is shared by the entire town.
