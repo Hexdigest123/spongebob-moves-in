@@ -10,7 +10,7 @@ Review examples and feedback live on the corresponding Linear tickets.
 
 | What to find | Path | Context |
 |---|---|---|
-| Chum Shake, Chum Fries and ingredients | `src/core/{production,day,dishes}.{c,h}`, `src/core/{day_parts,day_save,preferences,branch_jobs,city,selling}.c`, `src/ui/{production,recipes,wishes}.c`, `src/render/{sprites,meal}.c`, `tests/{chum_order,dish_save}_test.c`, `assets/moves-in/shared/frames/debrisdeco/{Paprika,ChumSlurry,ChumGrease,ChumShake,ChumFries}.png`, `docs/{runtime-assets.tsv,food.html,progression.html}`, `packaging/controls.txt` | HEX-788 · Food dependency. Saved IDs 51–55, optional `CHUM` part and successful pickups in `day_craft_collected`. |
+| Chum Shake, Chum Fries and ingredients | `src/core/{production,day,dishes}.{c,h}`, `src/core/{day_parts,day_save,preferences,branch_jobs,city,selling}.c`, `src/ui/{production,recipes,wishes}.c`, `src/render/{sprites,meal}.c`, `tests/{chum_order,chum_space,dish_save}_test.c`, `assets/moves-in/shared/frames/debrisdeco/{Paprika,ChumSlurry,ChumGrease,ChumShake,ChumFries}.png`, `docs/{runtime-assets.tsv,food.html,progression.html}`, `packaging/controls.txt` | HEX-788, HEX-257 · Food dependency. Saved IDs 51–55, bounded `CHUM` part and successful pickups in `day_craft_collected`. |
 | Agent entry point | `AGENTS.md` | Maintenance rules |
 | Player introduction and installation steps | `README.md`, `docs/town-scenes.jpg` · Include the strip in the Source ZIP only. | [HEX-497](https://linear.app/hexdigest/issue/HEX-497) |
 | [Fish of Bikini Bottom](fish.html) | `docs/fish.html`, `docs/fish-poses.js`, `docs/fish-portraits.png`, `tools/fish_portraits.py` | HEX-578, HEX-598 · Offline gallery of 53 civilian designs, seven Story fish, three beach swimmers, extra portraits and other cast. Compare multiple IDs with a comma-separated search or [review the seven corrections](fish.html?q=24,24A,71,38,38A,40,27&pose=walk). Select a pose, open a card and use Pause or the frame slider. The gallery loads the same 14 animation sheets as the game. Rebuild the static cast portraits with Pillow and the full local import. |
@@ -1632,12 +1632,23 @@ A wait beyond the earlier menu’s limit goes in the new part even when the
 next wish is Toast. Empty state uses zero bytes. A market branch job alone
 uses the existing signed City job pair, with no change to the Story image.
 
-The fixed Story image remains at most 6,915 bytes. For the 8,192 optional
-bytes the static check allows all 72 jobs and 25 wishes in **each** list
-pair: `DISH` 1,228 and `CHUM` 1,192 payload bytes. Including its header,
-`CHUM` thus reserves 1,200 more bytes (7,640 total, 552 left). It actually
-adds 36–180 bytes to a wrapped file: at most eight jobs (3 market, 2 mill,
-3 Bucket) and four wishes. Add 16 bytes if this is the first part.
+The fixed Story image remains at most 6,915 bytes. `STORY_PARTS` reserves
+6,620 of the 8,192 optional bytes, including framing (1,572 free). Pass
+the payload room to each writer. Check before writing; return `SIZE_MAX`
+on failure and zero only for an omitted part. `DISH` retains all 72 Story
+job and 25 resident indices (1,228 payload bytes). Each new resident adds
+12 bytes to that allowance.
+
+`CHUM` adds 36–180 bytes including its header. Add 16 bytes if it is the
+first part. The 172-byte payload bound is five stocks, two counts and at
+most eight jobs (3 market, 2 mill, 3 Bucket) and four diners (Plankton
+and the three Toasterbots). Count a changed meal, a longer wait or both
+as one triple per resident. `plan_chum` scans every job and ordinary wish
+before projecting the older image. Check both list counts on read and
+measure the restored state again before canonical re-encoding. Revisit
+the bound when changing station runs, recipes or diner eligibility.
+`tests/chum_space_test.c` covers exact and short writes, mixed and wait-only
+records, refused files and full-width `DISH` lists.
 
 Long assignment timers retain their original units on disk. Convert the
 remaining fraction to desktop ticks on load, rounding up. Reverse the

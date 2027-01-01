@@ -154,21 +154,31 @@ void kitchen_init(Kitchen *k)
 }
 
 /* Saved runs in append order. Each station's ordinals continue in its next run. */
+#define STORY_RUNS(X) \
+    X(FARM, START_PLOTS) X(GRILL, 2) X(OVEN, 3) \
+    X(FARM, PLOT_COUNT - START_PLOTS) X(GRILL, GRILL_COUNT - 2) X(OVEN, OVEN_COUNT - 3) \
+    X(HOME_KITCHEN, 1) X(FRUIT, FRUIT_COUNT) X(JUICER, JUICER_COUNT) \
+    X(HOME_KITCHEN, HOME_COUNT - 1) \
+    X(CHUM_MILL, MILL_COUNT) X(CHUM_GRILL, CHUM_GRILL_COUNT) \
+    /* Level 6–10 jobs, in level_jobs order. */ \
+    X(OVEN, 1) X(FRUIT, 1) X(JUICER, 1) X(CHUM_GRILL, 1) X(GRILL, 1) \
+    X(SHAKE_BAR, SHAKE_COUNT) X(FREEZER, FREEZER_COUNT) \
+    X(POTS, POT_COUNT) X(FLORIST, GIFT_SLOTS) X(PERFUMERY, GIFT_SLOTS)
+#define ALL_SLOTS(s, n) + (n)
+#define CHUM_SLOTS(s, n) + ((s) == FRUIT || (s) == CHUM_MILL || (s) == CHUM_GRILL ? (n) : 0)
+_Static_assert(0 STORY_RUNS(ALL_SLOTS) == STORY_JOBS, "Count every saved Story slot");
+_Static_assert(0 STORY_RUNS(CHUM_SLOTS) == CHUM_JOB_LIMIT, "Revisit the CHUM job bound");
+#define JOB_RUN(s, n) {s, n},
 static const struct { Station station; int count; } runs[] = {
-    {FARM, START_PLOTS}, {GRILL, 2}, {OVEN, 3},
-    {FARM, PLOT_COUNT - START_PLOTS}, {GRILL, GRILL_COUNT - 2}, {OVEN, OVEN_COUNT - 3},
-    {HOME_KITCHEN, 1}, {FRUIT, FRUIT_COUNT}, {JUICER, JUICER_COUNT},
-    {HOME_KITCHEN, HOME_COUNT - 1},
-    {CHUM_MILL, MILL_COUNT}, {CHUM_GRILL, CHUM_GRILL_COUNT},
-    // Level 6–10 jobs, in level_jobs order.
-    {OVEN, 1}, {FRUIT, 1}, {JUICER, 1}, {CHUM_GRILL, 1}, {GRILL, 1},
-    {SHAKE_BAR, SHAKE_COUNT},
-    {FREEZER, FREEZER_COUNT},
-    {POTS, POT_COUNT}, {FLORIST, GIFT_SLOTS}, {PERFUMERY, GIFT_SLOTS},
+    STORY_RUNS(JOB_RUN)
     // Keep each run fixed: later plots follow the previous paid pot jobs.
     {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 72–83, 84–89
     {FARM, 2 * CITY_PLOT_STEP}, {POTS, 2 * CITY_POT_STEP}, // 90–113, 114–125
 };
+#undef JOB_RUN
+#undef CHUM_SLOTS
+#undef ALL_SLOTS
+#undef STORY_RUNS
 
 // From plot 49 onward each expansion appends twelve plots then six pots.
 // The earlier double run above must keep its original order.
