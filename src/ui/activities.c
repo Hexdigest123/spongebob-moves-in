@@ -33,9 +33,9 @@ static Rectangle around(Vector2 p, float w, float h)
     return (Rectangle){p.x-w/2,p.y-h/2,w,h};
 }
 
-static bool clear(Rectangle box, const Rectangle *others, int count)
+static bool clear(Rectangle box, const Rectangle *others, size_t count)
 {
-    for (int i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i)
         if (CheckCollisionRecs(box,others[i])) return false;
     return true;
 }
@@ -49,7 +49,7 @@ static Rectangle action_area(Rectangle view, float top)
 
 // Prefer either side of the anchor, then above and below. In a crowd,
 // search outwards. Never stack two actions, even if the street is full.
-static Rectangle place(const Game *g, const Layout *layout, Rectangle anchor, float w, float h)
+static Rectangle place(const Layout *layout, Rectangle anchor, float w, float h)
 {
     Rectangle view = view_bounds();
     Rectangle area = action_area(view,120);
@@ -86,14 +86,14 @@ static Rectangle place(const Game *g, const Layout *layout, Rectangle anchor, fl
                 }
                 if (box.x < area.x || box.x+w > area.x+area.width) continue;
                 if (CheckCollisionRecs(box,anchor) || !clear(box,layout->placed,layout->used)) continue;
-                if (covers_rent(g,layout->sites->roofs,box)) continue;
+                if (!clear(box,layout->sites->neighbors,layout->sites->used)) continue;
                 if (!fallback.width) fallback = box;
                 if (clear(box,layout->busy,layout->count)) return box;
             }
         }
         // Distant bubbles lose their connection to the resident. Keep the
-        // search local when the map has pickups and use the HUD for overflow.
-        if (ring >= 6 && (fallback.width || layout->pickups)) break;
+        // search local around pickups and crowded homes; the HUD takes overflow.
+        if (ring >= 6 && (fallback.width || layout->pickups || layout->sites->used)) break;
     }
     return fallback;
 }
@@ -388,7 +388,7 @@ static void timer_at(Ui *ui, Rectangle box, Action act, int ticks, int total)
 static void activity(Ui *ui, Layout *layout, Rectangle anchor, Activity item)
 {
     if (!CheckCollisionRecs(anchor,view_bounds())) return;
-    Rectangle box = place(ui->game,layout,anchor,item.timed ? 114 : BUBBLE,item.timed ? 52 : BUBBLE);
+    Rectangle box = place(layout,anchor,item.timed ? 114 : BUBBLE,item.timed ? 52 : BUBBLE);
     if (!box.width) {
         layout->overflow[layout->pending++] = item;
         return;
@@ -623,6 +623,23 @@ void pin_activity_popup(Game *g)
     // Prefer the nearer side when a wish sits beside the actor, leaving
     // the existing pickup or countdown beside the wish within reach.
     bool prefer_left = right-center(anchor).x > center(anchor).x-left+1;
+    // Keep room for the sign beside the resident and the wish that moved
+    // around it. Pin once, so a finishing job cannot move an open menu.
+    SiteLayout sites = sign_layout(g,NULL);
+    if (sites.count) {
+        Rectangle meal, gift;
+        street_clouds(g,&sites,who,&meal,&gift);
+        if (meal.width) {
+            left = fminf(left,meal.x);
+            right = fmaxf(right,meal.x+meal.width);
+        }
+        for (int i = 0; i < sites.count; ++i) {
+            Rectangle sign = sites.signs[i];
+            if (!CheckCollisionRecs(sign,(Rectangle){left,top,right-left,anchor.y+anchor.height-top})) continue;
+            left = fminf(left,sign.x);
+            right = fmaxf(right,sign.x+sign.width);
+        }
+    }
     bool on_left = right+10+width > area.x+area.width || (prefer_left && left-10-width >= area.x);
     float x = on_left ? left-10-width : right+10;
     float y = (top+anchor.y+anchor.height-height)*.5f;
@@ -822,7 +839,7 @@ void activity_hud_avoiding(Ui *ui, const Rectangle *pickups, int count)
     sites.pickups = pickups;
     sites.pickup_count = count;
     street_activities(ui,&sites);
-    free_home_view(sites.roofs);
+    free_site_layout(sites);
 }
 
 void street_activities(Ui *ui, const SiteLayout *sites)

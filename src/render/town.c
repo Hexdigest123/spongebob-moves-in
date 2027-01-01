@@ -40,7 +40,7 @@ static Footprint preview_footprint(const Game *game)
 static Placement place_object(const Game *game, const Art *art, Object obj, int flipped)
 {
     const Footprint fp = oriented(footprints[obj.kind],flipped);
-    const Texture2D tex = art->objects[obj.kind];
+    const Texture2D tex = art ? art->objects[obj.kind] : (Texture2D){0};
     int campus = game->mode == STORY && obj.kind == BOATING_SCHOOL ? campus_size(game,obj,flipped) : 0;
     const float width = (campus ? 148.f*campus/CAMPUS_SIZE : catalog[obj.kind].width) *
                         zoom_scale(game->camera.zoom);
@@ -272,6 +272,26 @@ void draw_site_timer(const Game *g, const Art *art, Rectangle sign, int ticks, i
     rlPopMatrix();
 }
 
+static void sign_face(const Game *g, const Art *art, Rectangle sign, int ticks, int target,
+                      bool queued, bool hovered)
+{
+    float s = sign.width/108;
+    Color ink = {47,34,41,255}, paint = {255,135,31,255};
+    Color trim = hovered ? HL_AQUA : (Color){255,220,128,255};
+    rlPushMatrix();
+    rlTranslatef(sign.x,sign.y,0);
+    rlScalef(s,s,1);
+    DrawRectangleRounded((Rectangle){0,0,108,48},.22f,8,ink);
+    DrawRectangleRounded((Rectangle){3,3,102,42},.15f,8,trim);
+    DrawRectangle(5,5,98,10,paint);
+    for (int i = 0; i < 5; ++i)
+        DrawLineEx((Vector2){11+19*i,13},(Vector2){19+19*i,7},6,WHITE);
+    DrawRectangleRounded((Rectangle){5,16,98,27},.18f,8,(Color){13,52,76,255});
+    for (int x = 11; x <= 97; x+=86) DrawCircle(x,29,2.4f,trim);
+    rlPopMatrix();
+    draw_site_timer(g,art,sign,ticks,target,queued,1);
+}
+
 // Keep the full blueprint faintly visible and assemble the painted building
 // from its base upward. The striped sawhorse faces the player on both sides.
 static void paint_site(const Game *g, const Art *art, Placement p, int k, int facing, int ticks, int total,
@@ -292,26 +312,17 @@ static void paint_site(const Game *g, const Art *art, Placement p, int k, int fa
     DrawTexturePro(tex,src,built,(Vector2){0},0,WHITE);
 
     float s = sign.width/108;
-    Color ink = {47,34,41,255}, wood = {179,102,47,255}, paint = {255,135,31,255};
-    Color trim = hovered ? HL_AQUA : (Color){255,220,128,255};
     rlPushMatrix();
     rlTranslatef(sign.x,sign.y,0);
     rlScalef(s,s,1);
     DrawEllipse(54,56,53,6,(Color){43,26,38,78});
     for (int i = -1; i <= 1; i+=2) {
         Vector2 a = {54+i*32,15}, b = {54+i*39,57};
-        DrawLineEx(a,b,13,ink);
-        DrawLineEx(a,b,8,wood);
+        DrawLineEx(a,b,13,(Color){47,34,41,255});
+        DrawLineEx(a,b,8,(Color){179,102,47,255});
     }
-    DrawRectangleRounded((Rectangle){0,0,108,48},.22f,8,ink);
-    DrawRectangleRounded((Rectangle){3,3,102,42},.15f,8,trim);
-    DrawRectangle(5,5,98,10,paint);
-    for (int i = 0; i < 5; ++i)
-        DrawLineEx((Vector2){11+19*i,13},(Vector2){19+19*i,7},6,WHITE);
-    DrawRectangleRounded((Rectangle){5,16,98,27},.18f,8,(Color){13,52,76,255});
-    for (int x = 11; x <= 97; x+=86) DrawCircle(x,29,2.4f,trim);
     rlPopMatrix();
-    draw_site_timer(g,art,sign,ticks,target,queued,1);
+    sign_face(g,art,sign,ticks,target,queued,hovered);
 }
 
 static void draw_site(const Game *g, const Art *art, Placement p, int index, int lot, float zoom)
@@ -948,7 +959,12 @@ static void draw_nap_body(const Game *g, const Art *art, Rectangle box, bool mas
     else DrawTexturePro(tex,src,dst,(Vector2){0},-90,WHITE);
 }
 
-static bool hovering(const Game *g) { return g->panel == NO_PANEL && g->tool == BROWSE; }
+static bool hovering(const Game *g)
+{
+    // A pedestrian crossing a highlighted site is not the click target.
+    return g->panel == NO_PANEL && g->tool == BROWSE &&
+           (g->drag_food >= 0 || (g->hovered < 0 && !g->house_hover));
+}
 
 static bool hover_actor(const Game *g, int who, Rectangle box)
 {
@@ -1376,18 +1392,25 @@ static ShopBadge branch_badge(const Game *g, HomeSprite s)
     return shop_badge(g,chain_kind(s.branch->station),s.box,s.branch->facing,s.branch,false);
 }
 
-// Reserve the two countdowns in work order, including signed City addresses.
+typedef struct {
+    Rectangle box;
+    int index, target;
+    CityId address;
+    const int *timer;
+} SiteSign;
+
 // Use the painted geometry: the school is off center and some shops have shorter signs.
-int construction_signs(const Game *g, const Art *art, Rectangle signs[TOWN_WORK_LIMIT])
+static int project_signs(const Game *g, const Art *art, SiteSign signs[TOWN_WORK_LIMIT])
 {
-    if (g->mode != STORY || g->tool != BROWSE || !art) return 0;
+    if (g->mode != STORY || g->tool != BROWSE) return 0;
     int n = 0;
     for (int lot = 0; lot < FIRST_CITY_POT && n < TOWN_WORK_LIMIT; ++lot) {
         if (!g->day.construction[lot]) continue;
         int i = day_lot_index(&g->day,lot);
         if (i < 0 || i >= g->town.count) continue;
         Placement p = place_object(g,art,g->town.objects[i],g->town.flipped[i]);
-        signs[n++] = barricade(p,zoom_scale(g->camera.zoom),(ShopBadge){0});
+        Rectangle box = barricade(p,zoom_scale(g->camera.zoom),(ShopBadge){0});
+        signs[n++] = (SiteSign){box,i,lot+1,0,&g->day.construction[lot]};
     }
     size_t homes = city_home_count(g->city), branches = city_branch_count(g->city);
     for (size_t i = 0; i < homes+branches && n < TOWN_WORK_LIMIT; ++i) {
@@ -1399,9 +1422,47 @@ int construction_signs(const Game *g, const Art *art, Rectangle signs[TOWN_WORK_
         Footprint f = oriented(footprints[o.kind],facing);
         s.depth = 2*((double)o.x+o.y)+f.w+f.h-2;
         s.box = object_box(g,art,o,facing);
-        signs[n++] = home_barricade(g,s,branch_badge(g,s));
+        int target = s.branch ? branch_target(s.branch->station,s.branch->number) : 0;
+        ShopBadge badge = art ? branch_badge(g,s) : (ShopBadge){0};
+        signs[n++] = (SiteSign){home_barricade(g,s,badge),-1,target,
+                               home_sprite_id(s),home_sprite_timer(s)};
     }
     return n;
+}
+
+int construction_signs(const Game *g, const Art *art, Rectangle signs[TOWN_WORK_LIMIT])
+{
+    SiteSign sites[TOWN_WORK_LIMIT];
+    int n = project_signs(g,art,sites);
+    for (int i = 0; i < n; ++i) signs[i] = sites[i].box;
+    return n;
+}
+
+// Only the digits take precedence over a crossing pedestrian. Leave the
+// rest of the sawhorse in street depth order and allow meal drops as usual.
+bool countdown_hit(Rectangle sign, Vector2 point)
+{
+    float s = sign.width/108;
+    return CheckCollisionPointRec(point,(Rectangle){sign.x+22*s,sign.y+16*s,64*s,26*s});
+}
+
+static SiteSign pick_countdown(const Game *g, const Art *art, Vector2 point)
+{
+    if (g->drag_food >= 0 || g->panel != NO_PANEL || !in_view(point) || (point.x == -1 && point.y == -1))
+        return (SiteSign){0};
+    SiteSign sites[TOWN_WORK_LIMIT];
+    int n = project_signs(g,art,sites), best = -1;
+    float nearest = INFINITY;
+    for (int i = 0; i < n; ++i) {
+        Rectangle b = sites[i].box;
+        if (!countdown_hit(b,point)) continue;
+        float distance = hypotf(point.x-b.x-b.width/2,point.y-b.y-b.height/2);
+        if (distance < nearest) {
+            nearest = distance;
+            best = i;
+        }
+    }
+    return best < 0 ? (SiteSign){0} : sites[best];
 }
 
 // The depth-only replay uses the same pose, billboard and sawhorse. Never
@@ -1755,6 +1816,13 @@ void draw_town(const Game *game, const Art *art)
         (game->pinned || game->over_world))
         draw_course(game,game->preview,campus_size(game,game->preview,game->preview_flipped),
                     game->preview_flipped,true);
+    // Reveal the highlighted face over a passing hat or a foreground roof.
+    // Leave the posts and the rest of the site at their normal depth.
+    if (game->over_world && (game->hovered >= 0 || game->house_hover)) {
+        SiteSign sign = pick_countdown(game,art,game->pointer);
+        if (sign.timer && (sign.address ? sign.address == game->house_hover : sign.index == game->hovered))
+            sign_face(game,art,sign.box,*sign.timer,sign.target,city_work_queued(game->city,&game->day,sign.timer),true);
+    }
     draw_scene_lighting(game,art,homes);
     draw_snow(game,art); // Below bubbles, coins and markers, so it never hides one.
     draw_encounters(game,art);
@@ -1874,7 +1942,7 @@ static CityId pick_address(const Game *g, const Art *art, Vector2 point, int64_t
 {
     // Include the sign overhang at minimum zoom and the bubble above the roof.
     Rectangle area = {point.x-68,point.y-68,136,140};
-    if (g->tool == BROWSE && city_branch_count(g->city)) area.height += RENT_RISE;
+    if (g->tool == BROWSE && city_home_count(g->city)) area.height += RENT_RISE;
     HomeView near = visible_homes(g,art,area);
     HomeSprite hit = {0};
     for (size_t i = near.count; i > 0; --i) {
@@ -1896,6 +1964,8 @@ CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
     if (fish) *fish = false;
     if (!has_city_sprites(g) || !isfinite(point.x) || !isfinite(point.y) ||
         (point.x == -1 && point.y == -1)) return 0;
+    SiteSign sign = pick_countdown(g,art,point);
+    if (sign.timer) return sign.address;
     int64_t depth;
     pick_lot(g,art,point,&depth);
     return pick_address(g,art,point,depth,fish);
@@ -1903,6 +1973,8 @@ CityId pick_house(const Game *g, const Art *art, Vector2 point, bool *fish)
 
 int pick_object(const Game *g, const Art *art, Vector2 point)
 {
+    SiteSign sign = pick_countdown(g,art,point);
+    if (sign.timer) return sign.index;
     int64_t depth;
     int i = pick_lot(g,art,point,&depth);
     if (i >= 0 && has_city_sprites(g) && pick_address(g,art,point,depth,NULL)) return -1;

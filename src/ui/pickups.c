@@ -1003,7 +1003,7 @@ static void place_cached(Layout *layout)
     }
 }
 
-static void trail(const Ui *ui, Vector2 source, Vector2 p, float r, Color tint)
+static void trail(const Ui *ui, const SiteLayout *sites, Vector2 source, Vector2 p, float r, Color tint)
 {
     float length = hypotf(source.x-p.x,source.y-p.y);
     if (length < r+8) return;
@@ -1011,7 +1011,11 @@ static void trail(const Ui *ui, Vector2 source, Vector2 p, float r, Color tint)
     for (int i = 0; i < dots; ++i) {
         float t = (i+.65f)/dots;
         Vector2 q = between(source,p,t*(length-r)/length);
-        ui_image(ui,ui->art->ui[UI_BUBBLE],square(q,3+4*t),tint,true);
+        Rectangle dot = square(q,3+4*t);
+        bool covered = false;
+        for (int j = 0; j < sites->count; ++j)
+            if (CheckCollisionRecs(dot,sites->signs[j])) covered = true;
+        if (!covered) ui_image(ui,ui->art->ui[UI_BUBBLE],dot,tint,true);
     }
 }
 
@@ -1052,7 +1056,7 @@ static int markers(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud, Si
     if (ui->draw)
         for (int i = 0; i < layout.count; ++i) {
             Marker m = layout.markers[i];
-            trail(ui,m.source,m.center,m.radius,tint);
+            trail(ui,sites,m.source,m.center,m.radius,tint);
         }
     float time = (float)fmod(seconds(ui->game), 120*PI);
     for (int i = 0; i < layout.count; ++i) {
@@ -1133,7 +1137,7 @@ int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud)
 {
     SiteLayout sites = site_layout(ui);
     int count = markers(ui,bounds,hud,&sites,false);
-    free_home_view(sites.roofs);
+    free_site_layout(sites);
     return count;
 }
 

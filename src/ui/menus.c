@@ -861,7 +861,6 @@ Action menus(const Game *game, const Art *art, bool draw)
             return ui.act;
         }
         if (draw && game->clock.ticks < game->cake.until) cake_burst(&ui);
-        finds_map(&ui);
         if (game->tool == BROWSE) {
             hud = story_hud(&ui);
             finds_button(&ui);

@@ -12,6 +12,7 @@
 
 #include <limits.h>
 #include <math.h>
+#include <stdlib.h>
 
 static const int meals[] = {
     APPLE_JUICE, ORANGE_JUICE, BURGER, TOAST, SALAD, SEA_SIR_SALAD, JELLIED_TOAST, JELLY_PATTY,
@@ -320,25 +321,61 @@ static Rectangle meal_clearance(Rectangle cloud)
     return (Rectangle){cloud.x-5,cloud.y-18,cloud.width+10,cloud.height+20};
 }
 
-SiteLayout site_layout(const Ui *ui)
+static void reserve_neighbor(SiteLayout *sites, Rectangle box)
+{
+    if (sites->used < sites->capacity && CheckCollisionRecs(box,view_bounds()))
+        sites->neighbors[sites->used++] = box;
+}
+
+SiteLayout sign_layout(const Game *g, const Art *art)
 {
     SiteLayout sites = {0};
-    int n = construction_signs(ui->game,ui->art,sites.signs);
+    int n = construction_signs(g,art,sites.signs);
     for (int i = 0; i < n; ++i) {
         Rectangle b = sites.signs[i];
-        if (CheckCollisionRecs(b,view_bounds()))
+        if (CheckCollisionRecs(b,view_bounds())) {
+            if (countdown_hit(b,g->pointer)) sites.on_countdown = true;
             sites.signs[sites.count++] = (Rectangle){b.x-4,b.y-4,b.width+8,b.height+10};
+        }
     }
-    if (sites.count && city_home_count(ui->game->city))
-        sites.roofs = scene_homes(ui->game,ui->art);
     return sites;
 }
 
-static bool occupied(const Game *g, const SiteLayout *sites, Rectangle box)
+SiteLayout site_layout(const Ui *ui)
+{
+    SiteLayout sites = sign_layout(ui->game,ui->art);
+    if (sites.count && city_home_count(ui->game->city)) {
+        HomeView view = scene_homes(ui->game,ui->art);
+        // Each visible sprite contributes at most one rent coin or a
+        // walker with a wish. Measure once for all the timer candidates.
+        if (view.count) sites.neighbors = malloc(2*view.count*sizeof *sites.neighbors);
+        if (sites.neighbors) {
+            sites.capacity = 2*view.count;
+            for (size_t i = 0; i < view.count; ++i) {
+                Rectangle coin = rent_bounds(ui->game,view.items[i]);
+                if (coin.width) reserve_neighbor(&sites,coin);
+            }
+            sites.rents = sites.used;
+            for (size_t i = 0; i < view.count; ++i)
+                if (view.items[i].fish) reserve_neighbor(&sites,view.items[i].box);
+        }
+        free_home_view(view);
+    }
+    return sites;
+}
+
+void free_site_layout(SiteLayout sites)
+{
+    free(sites.neighbors);
+}
+
+static bool occupied(const SiteLayout *sites, Rectangle box)
 {
     for (int i = 0; i < sites->pickup_count; ++i)
         if (CheckCollisionRecs(box,sites->pickups[i])) return true;
-    return covers_rent(g,sites->roofs,box);
+    for (size_t i = 0; i < sites->rents; ++i)
+        if (CheckCollisionRecs(box,sites->neighbors[i])) return true;
+    return false;
 }
 
 // Project from the upper right of the sign, easing around corners. A
@@ -347,20 +384,53 @@ static Vector2 slide(Rectangle b, Rectangle space, float bottom)
 {
     float left = b.x-space.width-space.x, right = b.x+b.width-space.x;
     float up = b.y-space.height-space.y, down = b.y+b.height-space.y;
-    float origin = space.width*.5f+b.width*.875f;
-    float x = -left < origin ? -1-left/origin : 1-right/(right-left-origin);
     // When there's no room below, slide along the side instead.
     bool narrow = b.y < bottom && b.y+b.height+space.height > bottom;
-    float top = narrow ? bottom-b.y : space.height*.5f+b.height*.25f;
-    float y = -up < top ? -1-up/top : narrow ? 0 : 1-down/(down-up-top);
+    Rectangle view = view_bounds();
+    float origin = space.width*.5f+b.width*.875f;
+    float x = -left < origin ? -1-left/origin : 1-right/(right-left-origin);
+    if (narrow && b.x-space.width < view.x+146) x = -left/(right-left);
+    if (narrow && b.x+b.width+space.width > view.x+view.width) x = -right/(right-left);
+    // The top edge passes through the center of the meal, below its clock.
+    float top = narrow ? bottom-b.y : space.height*.4f;
+    // At the bottom rail both axes could collapse to zero: two different
+    // walkers then shared one corner, or jumped straight across the sign.
+    // Keep an upward component to take the long way around that corner.
+    float y = -1-up/top;
+    if (narrow) y = fminf(-.35f,y);
+    else if (y >= 0) y = 1-down/(down-up-top);
     float edge = fmaxf(fabsf(x),fabsf(y));
     if (!edge) return (Vector2){0,up};
     float dx = x < 0 ? left : right, dy = y <= 0 ? up : down;
-    if (down < 0) dx *= 1+down/(VIEW_H-view_bounds().y-b.y-b.height);
-    return (Vector2){dx*fmaxf(0,2*fabsf(x)/edge-1),dy*fmaxf(0,2*fabsf(y)/edge-1)};
+    if (down < 0) dx *= 1+down/(VIEW_H-view.y-b.y-b.height);
+    dx *= fmaxf(0,2*fabsf(x)/edge-1);
+    if (narrow) dx = fminf(view.x+view.width-space.width-space.x,fmaxf(view.x+146-space.x,dx));
+    return (Vector2){dx,dy*fmaxf(0,2*fabsf(y)/edge-1)};
 }
 
-static Rectangle street_cloud(const Game *g, const SiteLayout *sites, Rectangle cloud)
+// A Story resident gets the click when a civilian wish moves onto them.
+// Prefer a free center, using the final positions of earlier wishes.
+typedef struct {
+    Rectangle boxes[2*RESIDENT_COUNT+2];
+    int count;
+    size_t first_wish;
+} WishTargets;
+
+static bool crowded(const SiteLayout *sites, const WishTargets *targets, Rectangle cloud)
+{
+    Vector2 center = {cloud.x+cloud.width/2,cloud.y+cloud.height/2};
+    for (int i = 0; i < targets->count; ++i)
+        if (CheckCollisionCircleRec(center,2,targets->boxes[i])) return true; // Allow for pixel rounding.
+    // Two pedestrians in the same column can slide onto the same point.
+    // The closest wish wins a click, so leave a small target on each.
+    for (size_t i = targets->first_wish; i < sites->used; ++i) {
+        Rectangle b = sites->neighbors[i];
+        if (fabsf(b.x-cloud.x) < 12 && fabsf(b.y-cloud.y) < 12) return true;
+    }
+    return false;
+}
+
+static Rectangle street_cloud(const SiteLayout *sites, Rectangle cloud, const WishTargets *targets, bool seated)
 {
     if (!sites->count) return cloud;
     Rectangle space = meal_clearance(cloud);
@@ -393,8 +463,15 @@ static Rectangle street_cloud(const Game *g, const SiteLayout *sites, Rectangle 
         if (!CheckCollisionRecs(space,block)) continue;
         float left = b.x-space.width-space.x, right = b.x+b.width-space.x;
         float up = b.y-space.height-space.y, down = b.y+b.height-space.y;
-        Vector2 offsets[] = {slide(b,space,bottom),{0,up},{left,0},{right,0},{0,down},
-                             {left,up},{right,up},{left,down},{right,down}};
+        // The helper stays at his seat. Keep his wish on the near side
+        // instead of sending it around the sign like a walking resident's.
+        Vector2 side = {fabsf(left) < fabsf(right) ? left : right,0};
+        // In a crowd try a small step along the same edge before resorting
+        // to an occupied point. Keep the usual smooth path when it's free.
+        float dx = cloud.width/3, dy = cloud.height/2;
+        Vector2 offsets[] = {seated ? side : slide(b,space,bottom),{0,up},{left,0},{right,0},{0,down},
+                             {left,up},{right,up},{left,down},{right,down},
+                             {dx,up},{-dx,up},{left,dy},{left,-dy},{right,dy},{right,-dy},{dx,down},{-dx,down}};
         for (size_t j = 0; j < sizeof offsets/sizeof *offsets; ++j) {
             Vector2 d = offsets[j];
             Rectangle at = {space.x+d.x,space.y+d.y,space.width,space.height};
@@ -402,14 +479,15 @@ static Rectangle street_cloud(const Game *g, const SiteLayout *sites, Rectangle 
             for (int k = 0; k < sites->count; ++k)
                 if (k != i && CheckCollisionRecs(at,sites->signs[k])) clear = false;
             if (!clear) continue;
+            Rectangle moved = {cloud.x+d.x,cloud.y+d.y,cloud.width,cloud.height};
             float cost = hypotf(d.x,d.y);
             if (at.x < view.x+146 || at.x+at.width > view.x+view.width ||
-                at.y < view.y+164 || (j && at.y+at.height > bottom)) cost += VIEW_W;
-            if (occupied(g,sites,at)) cost += 2*VIEW_W;
-            if (!j && cost < VIEW_W)
-                return (Rectangle){cloud.x+d.x,cloud.y+d.y,cloud.width,cloud.height};
+                at.y < view.y+164 || (j && at.y+at.height > bottom)) cost += 4*VIEW_W;
+            if (occupied(sites,at)) cost += 2*VIEW_W;
+            if (targets && crowded(sites,targets,moved)) cost += VIEW_W;
+            if (!j && cost < VIEW_W) return moved;
             if (cost < distance) {
-                best = (Rectangle){cloud.x+d.x,cloud.y+d.y,cloud.width,cloud.height};
+                best = moved;
                 distance = cost;
             }
         }
@@ -430,7 +508,7 @@ int street_clouds(const Game *g, const SiteLayout *sites, int who, Rectangle *me
         both.x = fminf(meal->x,gift->x);
         both.width += fabsf(meal->x-gift->x);
     }
-    Rectangle at = street_cloud(g,sites,both);
+    Rectangle at = street_cloud(sites,both,NULL,who == PATRICK && g->day.builder > 0);
     meal->x += at.x-both.x;
     meal->y += at.y-both.y;
     gift->x += at.x-both.x;
@@ -471,7 +549,7 @@ static void civilian_tag(const Ui *ui, const CityHome *h, Rectangle cloud, bool 
 
 // Draw matching clouds last. Resolve both casts by distance to the nearest
 // matching body or cloud, with Story winning an exact tie.
-static void civilian_markers(Ui *ui, float named_distance, const SiteLayout *sites)
+static void civilian_markers(Ui *ui, float named_distance, SiteLayout *sites, const WishTargets *targets)
 {
     const Game *g = ui->game;
     if (g->mode != STORY || g->panel != NO_PANEL || g->tool != BROWSE ||
@@ -488,11 +566,12 @@ static void civilian_markers(Ui *ui, float named_distance, const SiteLayout *sit
     float z = zoom_scale(g->camera.zoom);
     float width = fminf(78,fmaxf(50,z*64)), height = width*.70f;
     for (int pass = 0; pass <= (int)carrying; ++pass) {
+        size_t next = targets->first_wish;
         for (size_t i = 0; i < city_home_count(g->city); ++i) {
             const CityHome *h = city_home(g->city,i);
             if (!civilian_hungry(h)) continue;
             bool matches = carrying && civilian_match(g,i,h);
-            if ((int)matches != pass) continue;
+            if (!sites->count && (int)matches != pass) continue;
             Vector2 pos = civilian_position(h);
             Vector2 p = cell_screen(g->camera,pos.x,pos.y);
             Rectangle cloud = {p.x-width*.5f,p.y-78*z-height-4,width,height};
@@ -501,7 +580,16 @@ static void civilian_markers(Ui *ui, float named_distance, const SiteLayout *sit
             // turning around cannot change which nearby wish wins a tie.
             Rectangle body = {p.x-span*.5f-8,p.y-78*z-5,span+16,78*z+10};
             if (!CheckCollisionRecs(view,cloud) && !CheckCollisionRecs(view,body)) continue;
-            cloud = street_cloud(g,sites,cloud);
+            // Lay out in address order even when matching wishes paint last.
+            if (sites->count) {
+                if (pass && next < sites->used) cloud = sites->neighbors[next];
+                else {
+                    cloud = street_cloud(sites,cloud,targets,false);
+                    if (sites->used < sites->capacity) sites->neighbors[sites->used++] = cloud;
+                }
+                ++next;
+                if ((int)matches != pass) continue;
+            }
             p.x = cloud.x+width/2;
             bool on_cloud = ui_hover(ui,cloud);
             bool on_body = carrying && ui_hover(ui,body);
@@ -551,15 +639,20 @@ static void civilian_markers(Ui *ui, float named_distance, const SiteLayout *sit
         ui->act = (Action){ACT_CIVILIAN,best};
 }
 
-static void wishes(Ui *ui, const SiteLayout *sites)
+static void wishes(Ui *ui, SiteLayout *sites)
 {
     const Game *g = ui->game;
     bool shore = lagoon_tray(g);
     bool carrying = g->drag_food >= 0;
+    // Let the world picker handle the digits. Still draw and measure each
+    // wish, but don't highlight a pedestrian under the same pointer.
+    bool live = ui->live;
+    if (sites->on_countdown && !carrying) ui->live = false;
     Color cloud_tint = ui->draw ? bubble_tint(g->sky_ticks) : WHITE;
     int body = -1, cloud = -1, recipient = -1, heart = -1;
     float depth = -INFINITY, nearest = INFINITY;
     float closest_meal = INFINITY;
+    WishTargets targets = {.first_wish=sites->used};
     for (int i = 0; i < RESIDENT_COUNT; ++i) {
         if (shore ? !meal_target(g,i) : !resident_available(g,i)) continue;
         Rectangle b = shore ? lagoon_box(g,g->destination.views[LAGOON],NULL) : resident_box(g,i);
@@ -577,6 +670,10 @@ static void wishes(Ui *ui, const SiteLayout *sites)
         Rectangle box, meal;
         int gift = street_clouds(g,sites,i,&meal,&box);
         bool hungry = meal.width > 0;
+        if (sites->neighbors && !gifts) {
+            targets.boxes[targets.count++] = outfit_worn(&g->day,i) >= 0 ? resident_shape(g,i,b) : hit;
+            if (hungry) targets.boxes[targets.count++] = meal;
+        }
         bool over_meal = hungry && ui_hover(ui,meal);
         bool matches = carrying && !g->receiving[i].left &&
                        (gifts ? gift == g->drag_food : hungry && g->day.wishes[i].food == g->drag_food);
@@ -650,27 +747,31 @@ static void wishes(Ui *ui, const SiteLayout *sites)
     int who = recipient >= 0 ? recipient : cloud >= 0 ? cloud : body;
     if (who >= 0) ui->act = (Action){ACT_RESIDENT,who};
     if (!carrying && heart >= 0) ui->act = (Action){ACT_GIFT_FIND,heart};
-    if (!shore && g->gary.visible && !carrying && cloud < 0) {
+    if (!shore && g->gary.visible) {
         Rectangle pet = gary_box(g);
-        if (pet.y+pet.height >= depth && ui_hover(ui,pet) && (g->gary.transfer || visible_body(ui,pet)))
+        targets.boxes[targets.count++] = pet;
+        if (!carrying && cloud < 0 && pet.y+pet.height >= depth && ui_hover(ui,pet) &&
+            (g->gary.transfer || visible_body(ui,pet)))
             ui->act = (Action){ACT_GARY,0};
     }
-    if (!shore && g->winter.visitor && !g->winter.leaving && !carrying && cloud < 0) {
+    if (!shore && g->winter.visitor && !g->winter.leaving) {
         Rectangle stan = stan_box(g);
-        if (stan.y+stan.height >= depth && ui_hover(ui,stan) && visible_body(ui,stan))
+        targets.boxes[targets.count++] = stan;
+        if (!carrying && cloud < 0 && stan.y+stan.height >= depth && ui_hover(ui,stan) && visible_body(ui,stan))
             ui->act = (Action){ACT_STAN,0};
     }
-    if (!shore) civilian_markers(ui,closest_meal,sites);
+    if (!shore) civilian_markers(ui,closest_meal,sites,&targets);
+    ui->live = live;
 }
 
 void wish_markers(Ui *ui)
 {
     SiteLayout sites = lagoon_tray(ui->game) ? (SiteLayout){0} : site_layout(ui);
     wishes(ui,&sites);
-    free_home_view(sites.roofs);
+    free_site_layout(sites);
 }
 
-void street_wishes(Ui *ui, const SiteLayout *sites)
+void street_wishes(Ui *ui, SiteLayout *sites)
 {
     wishes(ui,sites);
     const Game *g = ui->game;

@@ -119,7 +119,7 @@ static bool clear_of_numbers(RentPoint p, float r, const RentPlate *plates, int 
 }
 
 // Include originals whose other addresses are offscreen.
-enum { MAX_NUMBERS = BRANCH_LIMIT*STATION_COUNT, RENT_PASSES = 3 };
+enum { MAX_NUMBERS = BRANCH_LIMIT*STATION_COUNT, MAX_PLATES = MAX_NUMBERS+TOWN_WORK_LIMIT, RENT_PASSES = 3 };
 static int rent_numbers(const Game *g, const Art *art, Rectangle area, Vector2 step, RentPlate *plates)
 {
     bool numbered[KIND_COUNT] = {0};
@@ -188,7 +188,7 @@ static void shift_rent(const RentCoin *coin, float r, const RentPlate *plates, i
 {
     HomeSprite *s = coin->sprite;
     RentPoint p = coin->roof;
-    RentPlate nearby[MAX_NUMBERS];
+    RentPlate nearby[MAX_PLATES];
     int n = 0;
     float down = near ? fminf(RENT_RISE,s->box.height) : s->box.height;
     float reach = s->box.width*.5f+r+6;
@@ -261,9 +261,10 @@ static bool separate_rents(RentCoin *coins, RentPoint *near, size_t n, float r, 
     return conflict;
 }
 
-static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle area)
+static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle area,
+                        const Rectangle *signs, int sites)
 {
-    RentPlate plates[MAX_NUMBERS];
+    RentPlate plates[MAX_PLATES];
     int count = -1;
     float r = rent_radius(g);
     Vector2 step = project(zoom_scale(g->camera.zoom),0);
@@ -274,7 +275,15 @@ static void place_rents(const Game *g, const Art *art, HomeView view, Rectangle 
         HomeSprite *s = &view.items[i];
         if (s->fish || s->home->rent || s->home->construction) continue;
         if (count < 0) {
-            count = rent_numbers(g,art,area,step,plates);
+            count = city_branch_count(g->city) ? rent_numbers(g,art,area,step,plates) : 0;
+            // Rent is drawn above the street. Treat the countdown like a
+            // shop number, in the same camera-independent space as the roofs.
+            double z = zoom_scale(g->camera.zoom);
+            for (int j = 0; j < sites; ++j) {
+                Rectangle b = signs[j];
+                plates[count++] = (RentPlate){g->camera.center.x*z+b.x-VIEW_W/2,
+                                              g->camera.center.y*z+b.y-VIEW_H/2,b.width,b.height};
+            }
             coins = malloc(view.count*sizeof *coins);
             near = malloc(view.count*sizeof *near);
         }
@@ -311,7 +320,9 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     // a pointer query that barely touches a house. All offsets stay within
     // the house width and [-RENT_RISE,height] relative to the roof marker.
     // The marker's r+8 lift plus r+6 plate clearance also covers both rims.
-    bool rents = g->tool == BROWSE && city_branch_count(g->city);
+    Rectangle signs[TOWN_WORK_LIMIT];
+    int sites = count ? construction_signs(g,art,signs) : 0;
+    bool rents = g->tool == BROWSE && (city_branch_count(g->city) || sites);
     float gap = 2*rent_radius(g)+14, pad = max_width+gap, rise = max_height+RENT_RISE+gap;
     Rectangle roofs = expanded(area,RENT_PASSES*pad,RENT_PASSES*rise);
     for (size_t i = 0; i < count; ++i) {
@@ -341,7 +352,7 @@ HomeView visible_homes(const Game *g, const Art *art, Rectangle area)
     }
     count = city_branch_count(g->city);
     if (rents && view.count) {
-        place_rents(g,art,view,expanded(roofs,pad,rise));
+        place_rents(g,art,view,expanded(roofs,pad,rise),signs,sites);
         // Extra neighbors affect placement only, never drawing or picking.
         size_t n = 0;
         for (size_t i = 0; i < view.count; ++i)
@@ -533,14 +544,15 @@ bool rent_hit(const Game *g, HomeView view, HomeSprite s, Vector2 point)
     return r && CheckCollisionPointCircle(point,p,r+3);
 }
 
-bool covers_rent(const Game *g, HomeView view, Rectangle box)
+Rectangle rent_bounds(const Game *g, HomeSprite s)
 {
-    for (size_t i = 0; i < view.count; ++i) {
-        Vector2 p;
-        float r = rent_marker(g,view,view.items[i],&p);
-        if (r && CheckCollisionCircleRec(p,r+6,box)) return true;
-    }
-    return false;
+    // Reserve the same space during a meal drag, even when a foreground
+    // recipient temporarily hides this coin. Include hover and bob travel.
+    Vector2 p;
+    float r = rent_marker(g,(HomeView){0},s,&p);
+    if (!r) return (Rectangle){0};
+    r += 6;
+    return (Rectangle){p.x-r,p.y-r,2*r,2*r};
 }
 
 void draw_rents(const Game *g, const Art *art, HomeView view)

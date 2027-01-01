@@ -97,8 +97,9 @@ PickupHud story_hud(Ui *ui)
 {
     const Game *g = ui->game;
     Rectangle view = view_bounds();
-    locator(ui);
     SiteLayout sites = site_layout(ui);
+    if (!sites.on_countdown) finds_map(ui);
+    locator(ui);
     Rectangle pickups[PICKUP_CAPACITY];
     PickupHud hud = {.toast_text=TOAST_TEXT};
     street_markers(ui,pickups,&hud,&sites);
@@ -113,7 +114,7 @@ PickupHud story_hud(Ui *ui)
     ui_icon_button(ui,UI_INVENTORY,GLYPH_NONE,(Vector2){1044-view.x,635-view.y},102,"Pantry",(Action){ACT_PANTRY,0},true);
     ui_icon_button(ui,UI_BUILD,GLYPH_NONE,(Vector2){1180-view.x,624-view.y},126,"Build",(Action){ACT_BUILD,0},true);
     street_activities(ui,&sites);
-    free_home_view(sites.roofs);
+    free_site_layout(sites);
     return hud;
 }
 

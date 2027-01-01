@@ -3341,6 +3341,42 @@ static void panned_harvest(Ui *ui, Viewport window, const Action *hits, Rectangl
     restore_shops(old,MOVES);
 }
 
+// Use a disposable copy so the new houses don't spend the harvest's coins.
+// Adjacent countdowns share part of their trim at minimum zoom.
+static void holiday_sites(Ui *ui, Viewport window, const Action *hits, int n)
+{
+    static Game saved;
+    saved = game;
+    const char *path = "pantry-sites.town";
+    City *copy = NULL;
+    CHECK(city_slot_save(game.city,path) && city_slot_load(&copy,path,0) && !remove(path));
+    game.city = copy;
+    CHECK(city_attach(copy,&game.day));
+    game.day.work[PATRICK] = (IndoorJob){0};
+    game.day.visits[PATRICK] = 0;
+    CHECK(season_task_start(&game.day,16)); // Patrick spreads holiday spirit outside.
+    street_position(PATRICK,(Vector2){20,19});
+    CityId a = city_house_buy(copy,&game.town,(Cell){3,28},0);
+    CityId b = city_house_buy(copy,&game.town,(Cell){1,28},2);
+    CHECK(a && b && city_slot_save(copy,path) && !remove(path));
+    game.camera.zoom = ZOOM_MIN;
+    game.camera.center.x -= 140;
+    game.discovery_ticks = 5*SIM_HZ;
+    street_position(SPONGEBOB,(Vector2){18,15});
+    pin_from_street(window);
+    pinned_pickups(ui,window,hits,n);
+    CHECK(button(ACT_SEASON,PATRICK)); // Even if the timer had to use the overflow strip.
+    Rectangle signs[TOWN_WORK_LIMIT];
+    CHECK(construction_signs(&game,&art,signs) == 2);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(pixel_hit(window,center(signs[i])).type == ACT_NONE);
+        bool fish;
+        CHECK(pick_house(&game,&art,game.pointer,&fish) == (i ? b : a) && !fish);
+    }
+    city_free(copy);
+    game = saved;
+}
+
 // The same harvest in the middle of an event: a full launcher adds a bubble, and
 // the event's button takes a piece of the street.
 static void holiday_harvest(Ui *ui, Viewport window, const Action *hits, Rectangle *boxes, int n)
@@ -3359,6 +3395,7 @@ static void holiday_harvest(Ui *ui, Viewport window, const Action *hits, Rectang
     CHECK(day_valid(d) && day_town(d,&game.town) && city_sync_story(game.city,&game.town));
     story_deselect(&game);
     game.camera.center = project(18.75f,17.25f);
+    Action winter[PICKUP_CAPACITY];
     for (int banner = 1; banner >= 0; --banner) {
         game.discovery_ticks = banner ? 5*SIM_HZ : 0;
         for (int menu = 0; menu < 2; ++menu) {
@@ -3368,6 +3405,7 @@ static void holiday_harvest(Ui *ui, Viewport window, const Action *hits, Rectang
             int launcher = -1;
             for (int i = 0, k = 0; i <= n; ++i) {
                 Action hit = pickup_hit(window,boxes,i);
+                winter[i] = hit;
                 CHECK(!CheckCollisionCircleRec(center(boxes[i]),boxes[i].width/2,season_button_box()));
                 if (hit.type == ACT_SEASON_LAUNCH) {
                     CHECK(launcher < 0);
@@ -3383,6 +3421,7 @@ static void holiday_harvest(Ui *ui, Viewport window, const Action *hits, Rectang
             story_deselect(&game);
         }
     }
+    holiday_sites(ui,window,winter,n+1);
     *d = before;
     CHECK(day_town(d,&game.town) && city_sync_story(game.city,&game.town));
 }
