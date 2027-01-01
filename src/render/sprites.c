@@ -318,6 +318,10 @@ static Image load_image(const char *rel, LoadReport *report)
     // Match the boots and helmet to Sandy's wider, outstretched poses.
     if (rel == people_paths[SANDY]) ImageResizeCanvas(&img,192,256,16,0,BLANK);
     if (rel == face_paths[SANDY][FACE_ANNOYED-1]) ImageResizeCanvas(&img,144,256,0,0,BLANK);
+    // Register the empty pad on the transport canvas before generating the
+    // silhouette, shadow and mipmaps. Both visible corner beacons stay put.
+    if (rel == catalog[TOY_FACTORY_DOCK].path && img.width == 426 && img.height == 237)
+        ImageResizeCanvas(&img,438,423,11,185,BLANK);
     if (img.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 || img.data == NULL ||
         !bleed_alpha(&img)) {
         TraceLog(LOG_WARNING, "ART: Could not prepare RGBA8 image: %s", path);
@@ -706,6 +710,33 @@ static void load_font(Font *out, const char *file, int size, LoadReport *report)
     *out = font;
 }
 
+static void load_transport(Art *art, LoadReport *report)
+{
+    const char *path = "shared/frames/building/LoadingDock&Vechicle_Origin.png";
+    Image *mask = &art->transport_mask;
+    load_texture(&art->transport,mask,path,false,report);
+    if (!mask->data || mask->width != 438 || mask->height != 423 ||
+        art->objects[TOY_FACTORY_DOCK].width != mask->width ||
+        art->objects[TOY_FACTORY_DOCK].height != mask->height) {
+        ++report->failed;
+        return;
+    }
+    // The supplied picture includes faint black shadows from the antlers
+    // and hook. Keep them in the uploaded color image only: they shouldn't
+    // intercept clicks, block light or carry a selection outline.
+    Color *pixels = mask->data;
+    for (int i = 0; i < mask->width*mask->height; ++i) {
+        Color c = pixels[i];
+        if (!c.r && !c.g && !c.b && c.a < 128) pixels[i].a = 0;
+    }
+    upload(&art->transport_cutout,mask,false,path,report);
+    Image bulbs = transport_light_mask(*mask);
+    if (bulbs.data) {
+        upload(&art->transport_lights,&bulbs,false,path,report);
+        UnloadImage(bulbs);
+    } else ++report->failed;
+}
+
 bool art_load(Art *art)
 {
     if (art == NULL) return false;
@@ -790,6 +821,7 @@ bool art_load(Art *art)
             UnloadImage(glass);
         }
     }
+    load_transport(art,&report);
     for (int i = 0; i < UI_COUNT; i++) {
         Image *mask = i >= UI_TRAP && i <= UI_STADIUM ? &art->venue_masks[i-UI_TRAP] : NULL;
         load_texture(&art->ui[i], mask, ui_paths[i], false, &report);
@@ -895,6 +927,12 @@ void art_unload(Art *art)
     if (art->lifted_rear_mask.data) UnloadImage(art->lifted_rear_mask);
     art->lifted_rear_mask = (Image){0};
     free_texture(&art->garden_closed);
+    free_texture(&art->transport);
+    free_texture(&art->transport_cutout);
+    free_texture(&art->transport_lights);
+    if (art->transport_mask.data) UnloadImage(art->transport_mask);
+    art->transport_mask = (Image){0};
+    art->dock_occupied = false;
     art_sync_civilians(art,NULL,false);
     outfit_art_sync(art,NULL);
     for (int i = 0; i < TREE_TYPES; ++i) {

@@ -28,9 +28,9 @@ static inline void cafe_block(Game *g)
         CHECK(city_pave(g->city,(Cell){BLOCK+8,BLOCK+y},true));
 }
 
-static inline void cafe_street(Game *g)
+static inline void cafe_neighborhood(Game *g, int stage)
 {
-    factory_neighborhood(g,CAFE_STREET);
+    factory_neighborhood(g,stage);
     static const int pieces[][4] = {
         {HOLIDAY_TREE,11,-9}, {LAWN_REINDEER,11,-8,1},
         {WINTER_PLANT_5,6,-6}, {CIVILIAN_TERRACE,12,-13,1},
@@ -40,6 +40,8 @@ static inline void cafe_street(Game *g)
     };
     for (size_t i = 0; i < sizeof pieces/sizeof *pieces; ++i) {
         int k = pieces[i][0], x = pieces[i][1], y = pieces[i][2];
+        // Leave the near lane clear for the longer walk past the café.
+        if (stage == DOCK_STREET && k == STREET_LIGHT) { ++x; ++y; }
         Footprint f = oriented(footprints[k],pieces[i][3]);
         for (int u = 0; u < f.w; ++u)
             for (int v = 0; v < f.h; ++v) {
@@ -49,6 +51,11 @@ static inline void cafe_street(Game *g)
         street_piece(g,k,x,y,pieces[i][3]);
     }
     CHECK(city_validate_layout(g->city,&g->town));
+}
+
+static inline void cafe_street(Game *g)
+{
+    cafe_neighborhood(g,CAFE_STREET);
 }
 
 #endif

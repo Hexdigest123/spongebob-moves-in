@@ -92,6 +92,7 @@ const Image *object_mask(const Game *g, const Art *art, Object object, int facin
 {
     int kind = object.kind;
     if (growing_tree(g,object)) return &art->growing_masks[kind-APPLE_TREE];
+    if (kind == TOY_FACTORY_DOCK && art->dock_occupied) return &art->transport_mask;
     if (kind == ROCK_HOME && rock_lift(g) > 0)
         return facing >= 2 ? &art->lifted_rear_mask : &art->lifted_rock_mask;
     return facing >= 2 ? &art->rear_masks[kind] : &art->masks[kind];
@@ -1264,9 +1265,15 @@ static Texture2D lot_texture(const Game *g, const Art *art, Object o, int facing
 {
     int kind = o.kind;
     if (growing_tree(g,o)) return art->growing[kind-APPLE_TREE];
+    if (kind == TOY_FACTORY_DOCK && art->dock_occupied) return art->transport;
     if (kind == ROCK_HOME && rock_lift(g) > 0)
         return facing >= 2 ? art->lifted_rear : art->lifted_rock;
     return facing >= 2 ? art->rear[kind] : art->objects[kind];
+}
+
+static Texture2D lot_cutout(const Art *art, Object o, Texture2D tex)
+{
+    return o.kind == TOY_FACTORY_DOCK && art->dock_occupied ? art->transport_cutout : tex;
 }
 
 static bool driving(const Game *g, int kind)
@@ -1485,7 +1492,7 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         Placement p = place_object(g,art,o,facing);
         if (driving(g,o.kind)) draw_driving_mask(g,art,o,town_footprint(town,footprints,i).w,facing);
         if (o.kind != GARDEN && o.kind != FLOWER_POT && !CheckCollisionRecs(region,p.dst)) continue;
-        Texture2D tex = lot_texture(g,art,o,facing);
+        Texture2D tex = lot_cutout(art,o,lot_texture(g,art,o,facing));
         if (interactive(o.kind) && (i == g->selected || i == g->hovered))
             outline_layers(tex,p.dst,WHITE,z,facing & 1);
         int site = construction_site(g,o.kind);
@@ -1699,8 +1706,9 @@ void draw_town(const Game *game, const Art *art)
         if (!on_screen(p.dst,lesson ? 280*scale : o.kind == GOO_SIGN ? 110*scale : 16.0f)) continue;
 
         if (interactive(o.kind) && index != game->moving) {
-            if (index == game->selected) draw_outline(tex,p.dst,HL_GOLD,scale,flipped & 1);
-            else if (index == game->hovered) draw_outline(tex,p.dst,HL_AQUA,scale,flipped & 1);
+            Texture2D shape = lot_cutout(art,o,tex);
+            if (index == game->selected) draw_outline(shape,p.dst,HL_GOLD,scale,flipped & 1);
+            else if (index == game->hovered) draw_outline(shape,p.dst,HL_AQUA,scale,flipped & 1);
         }
         int lot = construction_site(game,o.kind);
         if (lot >= 0 && index != game->moving) {

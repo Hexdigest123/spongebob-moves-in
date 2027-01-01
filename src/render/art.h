@@ -113,6 +113,10 @@ typedef struct {
     Texture2D bathers[3];
     Image tiki_masks;
     Texture2D glass[KIND_COUNT], shadow[KIND_COUNT], spill;
+    // Alternate exposure of the review dock. Both frames share the pad's shadow.
+    Texture2D transport, transport_cutout, transport_lights;
+    Image transport_mask;
+    bool dock_occupied;
     Texture2D food[FOOD_COUNT], crops[FOOD_COUNT][3], people[RESIDENT_COUNT];
     Texture2D gary_portrait, stan_portrait, stan_figure, flake;
     Texture2D garden_closed;

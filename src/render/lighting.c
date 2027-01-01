@@ -110,6 +110,31 @@ enum { PANES = 14 };
 #define BAUBLE_GREEN {112,255,96,255}
 #define BAUBLE_BLUE {84,178,255,255}
 #define BAUBLE_GOLD {255,204,72,255}
+// Source pixels on the common 438x423 canvas. The hook covers part of
+// the right beacon; the entire back beacon disappears under the transport.
+#define DOCK_BLUE {84,236,255,255}
+#define BULB(x,y,r,c) {(x)*220.f/438,(y)*220.f/423,(r)*220.f/438,(r)*220.f/423,c}
+#define PAD_LIGHTS BULB(40,289,12,DOCK_BLUE),BULB(220,381,12,DOCK_BLUE),BULB(401,289,12,DOCK_BLUE)
+static const Pane transport[] = {
+    PAD_LIGHTS,
+    // Both antlers.
+    BULB(204,31,6,BAUBLE_GOLD), BULB(204,48,5,BAUBLE_RED),
+    BULB(197,69,5,DOCK_BLUE), BULB(204,76,5,BAUBLE_GOLD),
+    BULB(38,133,6,DOCK_BLUE), BULB(34,149,5,BAUBLE_GOLD),
+    BULB(50,178,6,BAUBLE_GOLD), BULB(61,189,6,BAUBLE_RED),
+    BULB(77,175,5,BAUBLE_GOLD), BULB(89,172,4,BAUBLE_RED),
+    BULB(91,160,4,BAUBLE_RED), BULB(106,168,6,BAUBLE_RED),
+    // Two loops around the cabin.
+    BULB(182,208,6,BAUBLE_RED), BULB(195,215,5,BAUBLE_GOLD),
+    BULB(216,229,5,DOCK_BLUE), BULB(224,231,6,BAUBLE_RED),
+    BULB(239,247,6,BAUBLE_RED), BULB(259,243,5,DOCK_BLUE),
+    BULB(271,255,6,BAUBLE_GOLD), BULB(286,239,4,BAUBLE_RED),
+    BULB(299,255,5,BAUBLE_GOLD), BULB(306,234,6,BAUBLE_GOLD),
+    BULB(313,248,6,BAUBLE_RED), BULB(324,185,4,DOCK_BLUE),
+    BULB(325,197,3,BAUBLE_RED), BULB(328,202,5,BAUBLE_GOLD),
+    BULB(327,218,5,DOCK_BLUE), BULB(328,236,4,DOCK_BLUE)
+};
+_Static_assert(sizeof transport/sizeof *transport <= 32, "Each bulb needs a visibility bit");
 // Both elevations share the two turret windows, the gable and both stars.
 #define ELF_WINDOWS {31,112,13,10},{30,168,13,10},{174,165.5f,14,10}, \
                     {59,15,23,14,BAUBLE_GOLD},{158,68,11,7,BAUBLE_GOLD}
@@ -161,6 +186,7 @@ static const Pane panes[KIND_COUNT][PANES] = {
     [MILK_COOKIE_CAFE] = {{127,165,10.5f,21},{155,149,10.5f,21},{183,133,10,21},
                           {20,151,9,11},{49,168,9,11},{90,194,6,14},
                           {114,175,4,4,BAUBLE_GOLD},{206,124,4,4,BAUBLE_GOLD}},
+    [TOY_FACTORY_DOCK] = {PAD_LIGHTS,BULB(220,198,12,DOCK_BLUE)},
     [CIVILIAN_HOME]  = {{54,149.5f,8,7},{167,105.5f,8,11}},
     [CIVILIAN_TOWER] = {{75,93,13,6},{85,143,10,5}},
     [CIVILIAN_BEND]  = {{156,110,11,8},{52,187,10,8},{119,195,6,4}},
@@ -238,6 +264,23 @@ static const Pane *windows(int kind, int facing)
     return (facing & 2) ? rear_panes[kind] : panes[kind];
 }
 
+static int pane_count(const Pane *row)
+{
+    if (row == transport) return sizeof transport/sizeof *transport;
+    int n = 0;
+    while (n < PANES && row[n].rx) ++n;
+    return n;
+}
+
+static float dock_bulb(Pane p, Color c)
+{
+    // The string crosses the deck and the striped hook. Keep only the
+    // bulb's own hue, including the blue crescent behind the hook.
+    if (p.color.r < p.color.b) return smooth((c.b-c.r-24.f)/80)*smooth((c.g-99.f)/103);
+    if (p.color.g > 2*p.color.b) return smooth((c.r-c.b-44.f)/105)*smooth((c.g-71.f)/93);
+    return smooth((c.r-c.g-62.f)/130);
+}
+
 static float factory_glass(Pane p, Color c, float glass)
 {
     // The porthole has a darker bevel. On the other windows leave the
@@ -277,7 +320,8 @@ static Image glass_mask(int kind, Image source, const Pane *row)
     if (!mask.data) return mask;
     Color *pixels = mask.data;
     float sx = 220.f/source.width, sy = 220.f/source.height;
-    for (int j = 0; j < PANES && row[j].rx; ++j) {
+    int count = pane_count(row);
+    for (int j = 0; j < count; ++j) {
         Pane p = row[j];
         float rx = p.rx*1.35f, ry = p.ry*1.35f;
         if (kind == JACK_LANTERN) rx *= 1.12f;
@@ -299,6 +343,7 @@ static Image glass_mask(int kind, Image source, const Pane *row)
                                smooth((c.b-96.f)/64)*smooth((c.b-c.r-5.f)/30);
                 if (kind == TOY_FACTORY) strength = factory_glass(p,c,strength);
                 if (kind == MILK_COOKIE_CAFE) strength = cafe_glass(p,c);
+                if (kind == TOY_FACTORY_DOCK) strength = dock_bulb(p,c);
                 if (kind == LAWN_REINDEER) strength = smooth((c.g-104.f)/66); // Not the brown coat.
                 if (!strength) continue;
                 float u = fabsf((x+.5f)*sx-p.x)/rx, v = fabsf((y+.5f)*sy-p.y)/ry;
@@ -366,6 +411,11 @@ Image light_mask(int kind, Image source)
     return glass_mask(kind,source,panes[kind]);
 }
 
+Image transport_light_mask(Image source)
+{
+    return glass_mask(TOY_FACTORY_DOCK,source,transport);
+}
+
 Image rear_light_mask(int kind, Image source)
 {
     if (kind == TREEDOME) return treedome_mask(source,true);
@@ -419,9 +469,12 @@ static void pane_tint(const Art *art, int kind, Rectangle box, Color color, floa
                       unsigned visible, int facing)
 {
     Texture2D mask = (facing & 2) ? art->rear_glass[kind] : art->glass[kind];
+    bool occupied = kind == TOY_FACTORY_DOCK && art->dock_occupied;
+    if (occupied) mask = art->transport_lights;
     if (!mask.id) return;
-    const Pane *row = windows(kind,facing);
-    for (int j = 0; j < PANES && row[j].rx; ++j) {
+    const Pane *row = occupied ? transport : windows(kind,facing);
+    int count = pane_count(row);
+    for (int j = 0; j < count; ++j) {
         if (!(visible & (1u<<j))) continue;
         Pane p = row[j];
         float w = p.rx*2.7f/220, h = p.ry*2.7f/220;
@@ -768,8 +821,7 @@ typedef enum { GROUND_LIGHT, LIT_GLASS, SOFT_LIGHT } LightPass;
 static void source_glow(const Art *art, const Pane *row, Rectangle box, int facing, Vector2 foot,
                         float radius, Color light, float brightness, bool lamp)
 {
-    int n = 0;
-    while (n < PANES && row[n].rx) ++n;
+    int n = pane_count(row);
     if (!n) return;
     float weight = brightness/sqrtf(n);
     float r = radius*(lamp ? .45f : .54f);
@@ -830,7 +882,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
                        Sprite s, float night, float z, float time, LightPass pass)
 {
     int k = s.kind;
-    const Pane *row = windows(k,s.facing);
+    const Pane *row = k == TOY_FACTORY_DOCK && art->dock_occupied ? transport : windows(k,s.facing);
     if (!row[0].rx || s.address.site) return;
     if (s.preview && preview_result(g) != PLACE_OK) return;
     bool glass = pass == LIT_GLASS;
@@ -868,6 +920,7 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (k == JUKEBOX) light = jukebox_color(time);
     // Colored bulbs add up to a warm white. The globe's light comes off its snow.
     if (row[0].color.a) light = k == SNOW_GLOBE ? (Color){206,228,255,255} : (Color){255,192,108,255};
+    if (k == TOY_FACTORY_DOCK) light = (Color){100,213,255,255};
     if (lamp) {
         int mode = s.town_index < 0 ? 0 : g->town.light_mode[s.town_index];
         if (mode == 5) return;
@@ -919,7 +972,8 @@ static void illuminate(const Game *g, const Art *art, const LightScene *scene,
     if (ground) ground_spill(art,foot,radius,light,brightness*(lamp ? .39f : .34f));
     else if (glass) {
         unsigned visible = 0;
-        for (int j = 0; j < PANES && row[j].rx; ++j) {
+        int count = pane_count(row);
+        for (int j = 0; j < count; ++j) {
             Vector2 p = frame_point(b,s.facing,row[j].x,row[j].y);
             if (!covered(g,scene,s,art,p)) visible |= 1u<<j;
         }

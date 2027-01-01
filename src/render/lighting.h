@@ -19,6 +19,7 @@ void island_light(const Game *g, const Art *art, int kind, Rectangle box, bool f
 float light_source(const Game *g, const Art *art, Object o, int index, int facing, Vector2 *foot, float *range);
 Color fixture_color(int kind, int mode);
 Image light_mask(int kind, Image source);
+Image transport_light_mask(Image source);
 Image rear_light_mask(int kind, Image source);
 Image spill_gradient(void);
 void lamp_preview(const Art *art, int kind, int mode, Rectangle box, bool flipped);

@@ -44,7 +44,7 @@ static inline void factory_neighborhood(Game *g, int stage)
     toy_neighborhood(g,stage);
     // Keep Patchy's arch, reindeer and globe on the factory's left, but
     // move the arch clear of the star and the garland clear of the posts.
-    static const int pieces[][4] = {
+    static const int pieces[][5] = {
         {CANDY_ARCH,-2,1}, {LAWN_REINDEER,-1,3,1}, {HOLIDAY_TREE,-2,0},
         {SNOW_GLOBE,-7,1}, {GARLAND_POLE,3,-1,1},
         {WINTER_PLANT_5,-1,4}, {STREET_LIGHT,1,6},
@@ -52,12 +52,13 @@ static inline void factory_neighborhood(Game *g, int stage)
         {CIVILIAN_BEND,2,-4}, {WINTER_PLANT_2,4,-2},
         {CIVILIAN_HOME,-5,0}, {CIVILIAN_BEND,-6,5}, {NUTCRACKER_1,-4,4},
         {HOLIDAY_TREE,-4,6}, {GIFT_STACK_3,-2,5}, {CIVILIAN_TOWER,-2,15},
-        {CIVILIAN_PIER,0,13}, {HOLIDAY_TREE,5,10}, {GIFT_STACK_2,7,6},
-        {GARLAND_POLE,8,9}, {WINTER_PLANT_5,8,5}, {STREET_LIGHT,10,6,1},
-        {HOLIDAY_TREE,13,3}, {OLIVE_CORAL,10,8}
+        {CIVILIAN_PIER,0,13}, {HOLIDAY_TREE,5,10,0,DOCK_STREET}, {GIFT_STACK_2,7,6,0,DOCK_STREET},
+        {GARLAND_POLE,8,9,0,DOCK_STREET}, {WINTER_PLANT_5,8,5}, {STREET_LIGHT,10,6,1,DOCK_STREET},
+        {HOLIDAY_TREE,13,3}, {OLIVE_CORAL,10,8,0,DOCK_STREET}
     };
     for (size_t i = 0; i < sizeof pieces/sizeof *pieces; ++i) {
         int k = pieces[i][0], x = FACTORY_X+pieces[i][1], y = FACTORY_Y+pieces[i][2];
+        if (pieces[i][4] && stage >= pieces[i][4]) continue;
         for (int u = 0; u < footprints[k].w; ++u) {
             for (int v = 0; v < footprints[k].h; ++v) {
                 Cell c = {BLOCK+x+u,BLOCK+y+v};

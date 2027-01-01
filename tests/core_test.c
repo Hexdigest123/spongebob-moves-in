@@ -331,7 +331,7 @@ static void test_facing(void)
     // A review build must not give an unassigned Sandbox number a new meaning.
     decor.objects[0].kind = SIGN;
     CHECK(town_load(&loaded, footprints, SAVE_FILE) && town_equal(&loaded, &decor));
-    const int reviews[] = {ELF_APARTMENTS, TOY_FACTORY, MILK_COOKIE_CAFE};
+    const int reviews[] = {ELF_APARTMENTS, TOY_FACTORY, MILK_COOKIE_CAFE, TOY_FACTORY_DOCK};
     for (size_t i = 0; i < sizeof reviews/sizeof *reviews; ++i) {
         Town stage = {0};
         CHECK(town_place(&stage, footprints, (Object){reviews[i],2,2}, -1));

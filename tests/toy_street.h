@@ -77,12 +77,12 @@ static inline int street_piece(Game *g, int kind, int x, int y, int facing)
     return i;
 }
 
-enum { APARTMENT_STREET, FACTORY_STREET, CAFE_STREET };
+enum { APARTMENT_STREET, FACTORY_STREET, CAFE_STREET, DOCK_STREET };
 
 static inline void toy_neighborhood(Game *g, int stage)
 {
     // The last field says when to retire scenery: 1 for the factory
-    // forecourt, 2 for the café. Keep insertion order for earlier shots.
+    // forecourt, 2 for the café, 3 for the dock. Keep the earlier shots intact.
     static const int pieces[][5] = {
         {PINEAPPLE,-5,3}, {MAILBOX,-4,5}, {HOLIDAY_TREE,-3,1}, {GIFT_STACK_2,-4,-1},
         {STREET_LIGHT,-1,2}, {WINTER_PLANT_2,-2,0}, {WINTER_PLANT_5,-2,1},
@@ -92,7 +92,7 @@ static inline void toy_neighborhood(Game *g, int stage)
         {GIFT_STACK_3,6,-6,0,2}, {HOLIDAY_TREE,5,-5},
         {SNOW_GLOBE,-3,-6}, {REEF,-6,0}, {SEA_BULB,-5,2},
         {CANDY_ARCH,10,0,0,2}, {HOLIDAY_TREE,9,2,0,2},
-        {WINTER_PLANT_5,6,3}, {SUNSET_LIGHT,9,1,0,2}, {WINTER_PLANT_2,5,4},
+        {WINTER_PLANT_5,6,3,0,DOCK_STREET}, {SUNSET_LIGHT,9,1,0,2}, {WINTER_PLANT_2,5,4,0,DOCK_STREET},
         {WINTER_PLANT_5,4,7}, {GIFT_STACK_3,1,9}, {HOLIDAY_TREE,3,7,0,1}, {SHELL,3,6},
         {STREET_LIGHT,0,9,1,1}, {SEA_GRASS,0,10},
         {GIFT_STACK_2,5,5}, {CORAL,4,9}, {SEAWEED,7,7}, {SNOW_SNORKELER,9,4},
