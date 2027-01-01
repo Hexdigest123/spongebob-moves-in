@@ -1,6 +1,8 @@
-/* HEX-791: physical pointer coordinates and pressed keys, no sound, no files
- * unless --pictures DIR. --lines prints the compiled script in source order. */
+/* HEX-791: physical pointer coordinates and pressed keys. --lines prints the
+ * script, --pictures DIR exports the original review. --street [DIR] runs
+ * the four-building review, --clip DIR exports its silent 30 Hz frames. */
 #include "ui/toy_dialogue.h"
+#include "toy_cast_street.h"
 #include "core/day_codec.h"
 #include "core/level.h"
 #include "core/season.h"
@@ -25,6 +27,7 @@ static Viewport view;
 static Art art;
 static RenderTexture2D target;
 static const char *pictures;
+static bool street;
 static int pages, groups, seen[772], objectives, smallest, longest;
 
 #define CHECK(expr) do { if (!(expr)) { \
@@ -173,10 +176,13 @@ static void render(void)
     if (!target.id) return;
     bool keep = pictures && sample(q.reading);
     int id = q.reading ? q.reading : q.goal;
+    ToyPortraits guests = {0};
+    if (street && q.reading) guests = cast_page(&game,&q);
     if (keep) pose_actors(&game,&art);
     BeginTextureMode(target);
     ClearBackground(UI_SEA);
     BeginMode2D((Camera2D){.offset={view.x,view.y},.zoom=view.scale});
+    if (street && q.reading) cast_draw();
     if (keep) {
         draw_landscape(&game,&art);
         draw_boardwalk(&game,boardwalk_state(&game),&art);
@@ -189,7 +195,7 @@ static void render(void)
     spoken[0] = '\0';
     bottom = gap = 0;
     if (q.reading) {
-        Action a = toy_dialogue_panel(&q,&game,&art,NULL,true);
+        Action a = toy_dialogue_panel(&q,&game,&art,street ? &guests : NULL,true);
         CHECK(a.type == ACT_BLOCK);
         check_words();
     } else {
@@ -202,6 +208,7 @@ static void render(void)
     checking = false;
     EndMode2D();
     EndTextureMode();
+    if (street && q.reading) cast_compare(&game,&q);
     if (keep) {
         Image image = LoadImageFromTexture(target.texture);
         CHECK(image.width == view.width && image.height == view.height);
@@ -454,6 +461,7 @@ static void journey(bool fast)
     game_init(&game);
     game.mode = STORY;
     game.fast = fast;
+    if (street) cast_start(view,target,fast);
     game.sky_ticks = 300*SIM_HZ;
     game.walk_seed = 1357;
     day_init(day);
@@ -492,12 +500,20 @@ static void journey(bool fast)
     exchange(2082);
     const int elves[] = {3045,3046,3047,3048,3050};
     for (int i = 0; i < 5; ++i) cookies(elves[i]);
-    exchange(2084); cook(TOY_HANDOFF,0,3046);
-    make(TOY_CHEER); cook(TOY_SERVE,TOY_CHEER,3046);
-    exchange(2086); cook(TOY_HANDOFF,0,0);
-    for (int i = 0; i < 5; ++i) {
-        make(TOY_CHEER);
-        cook(TOY_SERVE,TOY_CHEER,elves[i]);
+    exchange(2084);
+    if (street) cast_orders(&q,&world);
+    else {
+        cook(TOY_HANDOFF,0,3046);
+        make(TOY_CHEER); cook(TOY_SERVE,TOY_CHEER,3046);
+    }
+    exchange(2086);
+    if (street) cast_orders(&q,&world);
+    else {
+        cook(TOY_HANDOFF,0,0);
+        for (int i = 0; i < 5; ++i) {
+            make(TOY_CHEER);
+            cook(TOY_SERVE,TOY_CHEER,elves[i]);
+        }
     }
     exchange(2088);
     for (int i = 0; q.goal != 2092111; ++i) {
@@ -537,15 +553,19 @@ int main(int argc, char **argv)
     bool print = argc == 2 && !strcmp(argv[1],"--lines");
     transcript(print);
     if (print) return 0;
+    bool clip = argc == 3 && !strcmp(argv[1],"--clip");
+    street = clip || ((argc == 2 || argc == 3) && !strcmp(argv[1],"--street"));
     if (argc == 3 && !strcmp(argv[1],"--pictures")) pictures = argv[2];
-    else CHECK(argc == 1);
+    else CHECK(street || argc == 1);
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(VIEW_W,VIEW_H,"Toy Factory conversations");
     bool display = IsWindowReady();
     if (display) CHECK(art_load(&art));
-    for (int scale = 2; scale >= 1; --scale) {
-        view = viewport_fit(VIEW_W/scale,VIEW_H/scale);
+    if (!display && street) return argc == 3 ? 1 : 77;
+    if (street) cast_open(&art,!clip && argc == 3 ? argv[2] : NULL,clip ? argv[2] : NULL);
+    for (int width = clip ? VIEW_W : 640; width <= VIEW_W; width += street ? 320 : 640) {
+        view = viewport_fit(width,width*9/16);
         if (display) {
             target = LoadRenderTexture(view.width,view.height);
             CHECK(target.id);
@@ -555,6 +575,7 @@ int main(int argc, char **argv)
         memset(seen,0,sizeof seen);
         journey(false);
         journey(true);
+        if (street) cast_finish();
         for (int i = 590; i <= 771; ++i) CHECK(seen[i] == 2*(toy_line(i) != NULL));
         if (display) {
             CHECK(objectives == TOY_GOALS);
@@ -564,6 +585,7 @@ int main(int argc, char **argv)
         }
     }
     if (!display) return pictures ? 1 : 77;
+    if (street) cast_close();
     art_unload(&art);
     CloseWindow();
     return 0;

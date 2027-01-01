@@ -61,7 +61,7 @@ static int changed(Image a, Image b, Vector2 center, float rx, float ry)
 
 // Where both silhouettes differ from each other and the road, the front
 // actor's pixels should survive. Allow for antialiased edges and shadows.
-static bool front_matches(Image both, Image front, Image back, Image road, int minimum)
+static inline bool front_matches(Image both, Image front, Image back, Image road, int minimum)
 {
     int overlap = 0, correct = 0;
     for (int i = 0; i < road.width*road.height; ++i) {

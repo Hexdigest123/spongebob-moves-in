@@ -1907,6 +1907,36 @@ atlas proportions. No guest requires a home, arrival, reward or new resident.
 | SpongeBob | Only 10874 at 702/706/722/727 follows `resident_picture` and `picture_frame`. Reuse happy 9070, quizzical 11636 and mad 10482 from the mood sheet. Supply determined 11110. Use quizzical for missing `spongebob_jerktonium.png` at 672/732. |
 | Mecha SpongeBob | Only 745. Lend `MechaSpongeBobPortrait.png` (14331, 234:212) for missing `MechaSpongeBob_Dialog_Origin.png`. |
 
+### Toy Factory cast on the dock street (HEX-791)
+
+`src/toy_cast.{h,c}` joins the two hidden trials. Call `toy_cast_portraits`
+before drawing `toy_dialogue_panel`. Fran uses `toy_irritable(k,3045)` on
+each draw. The same choice drives her street rig. The reader resolves and
+flips her 332×384 render target and the angry male elf’s target (668).
+Mecha’s ordinary portrait on 745 stays upright. Each actor keeps ownership
+of its textures. Of 132 pages, **99** now have pictures. The remaining
+stand-ins are Patchy/Potty (17), Santa (6), determined SpongeBob (5), Mr.
+Krabs (3) and Citizen (2).
+
+Use the supplied DID with `toy_cast_pose` and `toy_cast_reaction`. The
+controller’s kitchen order is 3045/3046/3047/3048/3050; `toy_worker_slot`
+maps 3046/3048/3047/3050 onto the two pairs in the street. The robot 3049
+has no worker slot. Sample the reaction to one `toy_cook` result, preserving
+the original action. Only a paid portion gets Eating and Cheer. The refusal
+of extra Cheer for a happy visitor uses Deny. An owed portion stays pending.
+
+Run `ctest -R '^toy_(lines|cast_render|dock_render)$'`. The original
+reader and the dock tour retain their separate views. `toy_lines_test
+--street` runs the same reader on the furnished street at 640×360,
+960×540 and 1280×720. Append an existing directory for selected dialogue,
+day/dusk order comparisons and reaction stills. `toy_lines_test --clip DIR`
+writes silent 1280×720 frames at 30 Hz. `tests/toy_cast_street.{h,c}` uses
+the dock review’s City, with its single Stan and six routes. The reader’s
+disposable town keeps the opening Seed Shop required by the controller;
+the visible City borrows that address for the factory. The camera, walks,
+note flights, poses and light changes are staged. No live event, hand
+controls, kitchen panel, additional scenery or save data.
+
 ### Infinity City · Story land and engineering checks
 
 **City after Full house (HEX-586, HEX-592):** `src/core/expansion.{c,h}`
@@ -2832,6 +2862,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
 | Toy Factory quest controller, dialogue and endings | `src/core/toy_quests.{h,c}`, `tests/toy_quests_test.c`, `CMakeLists.txt` | HEX-791 · [Trial, inputs, measurements and integration](#toy-factory-quests--isolated-trial-hex-791). Core only. |
 | Toy Factory conversations, portrait roles and objectives | `src/toy_lines.{h,c}`, `src/ui/toy_dialogue.{h,c}`, `tests/toy_lines_test.c`, `CMakeLists.txt` | HEX-791 · [Script, controls, checks and portrait wiring](#toy-factory-conversations--hidden-trial-hex-791). Hidden trial only. |
+| Toy Factory cast and Holiday Cheer | `src/toy_cast.{h,c}`, `tests/{toy_cast_street.h,toy_cast_street.c,toy_lines_test.c,holiday_street.h,toy_dock_street.h}`, `CMakeLists.txt` | HEX-791 · [Street dialogue, reactions, comparisons and film](#toy-factory-cast-on-the-dock-street-hex-791). `toy_cast_render` runs the reader with the reviewed visitors. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |

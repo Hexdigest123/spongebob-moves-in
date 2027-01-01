@@ -197,7 +197,8 @@ if(BUILD_TESTING)
                   season season_play season_debt toy_kitchen toy_quests toy_lines)
         add_executable(${test}_test tests/${test}_test.c)
         if(test STREQUAL "toy_lines")
-            target_sources(toy_lines_test PRIVATE src/toy_lines.c src/ui/toy_dialogue.c)
+            target_sources(toy_lines_test PRIVATE src/toy_lines.c src/ui/toy_dialogue.c
+                src/toy_cast.c tests/toy_cast_street.c)
             target_link_libraries(toy_lines_test PRIVATE toy_trial town_play)
         elseif(test MATCHES "^toy_(kitchen|quests)$")
             target_link_libraries(${test}_test PRIVATE toy_trial)
@@ -216,9 +217,11 @@ if(BUILD_TESTING)
         # after a cross-build on Linux.
         add_test(NAME ${test} COMMAND "./${test}_test${CMAKE_EXECUTABLE_SUFFIX}")
     endforeach()
+    add_test(NAME toy_cast_render COMMAND "./toy_lines_test${CMAKE_EXECUTABLE_SUFFIX}" --street)
     set_tests_properties(save_race PROPERTIES TIMEOUT 60)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render
         winter_render impostor_render fran_render elf_worker_render elf_crew_render elf_apartments_render
-        toy_factory_render toy_cafe_render toy_dock_render season_play toy_lines PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+        toy_factory_render toy_cafe_render toy_dock_render season_play toy_lines toy_cast_render
+        PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
