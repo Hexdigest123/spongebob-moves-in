@@ -171,6 +171,9 @@ target_include_directories(bikini-bottom PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 include(CTest)
 if(BUILD_TESTING)
+    # Keep the Toy Factory trial out of Story and installed binaries.
+    add_library(toy_trial STATIC src/core/toy_kitchen.c src/core/toy_quests.c)
+    target_link_libraries(toy_trial PUBLIC town_core)
     if(WIN32)
         # Installer QA only. Never installed into the player payload.
         add_executable(package-profile packaging/windows/profile.c)
@@ -191,9 +194,14 @@ if(BUILD_TESTING)
                   pennants festival festival_save boardwalk boardwalk_play boardwalk_render rides_render outfits
                   prizes prizes_play prizes_render wardrobe outfit_render winter_render impostor_render fran_render
                   elf_worker_render elf_crew_render elf_apartments_render toy_factory_render toy_cafe_render toy_dock_render
-                  season season_play season_debt)
+                  season season_play season_debt toy_kitchen toy_quests toy_lines)
         add_executable(${test}_test tests/${test}_test.c)
-        if(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
+        if(test STREQUAL "toy_lines")
+            target_sources(toy_lines_test PRIVATE src/toy_lines.c src/ui/toy_dialogue.c)
+            target_link_libraries(toy_lines_test PRIVATE toy_trial town_play)
+        elseif(test MATCHES "^toy_(kitchen|quests)$")
+            target_link_libraries(${test}_test PRIVATE toy_trial)
+        elseif(test MATCHES "^(save_race|housing|house_walk|house_save|civilian_save|civilian_wishes|expansion|demand|branches|branch_jobs|branch_save|shake_branch_save|counter_save|counter_mapping|pennants|festival|festival_save|outfits|prizes|season|season_debt)$")
             target_link_libraries(${test}_test PRIVATE town_core)
         elseif(test MATCHES "^(households|newcomers|house_land|house_render|civilian_meal|city_menu|branch_render|boardwalk|impostor_render|fran_render|elf_worker_render|elf_crew_render|elf_apartments_render|toy_factory_render|toy_cafe_render|toy_dock_render)$")
             target_link_libraries(${test}_test PRIVATE town_play)
@@ -212,5 +220,5 @@ if(BUILD_TESTING)
     # These open a hidden window. A runner without a display skips that part.
     set_tests_properties(boardwalk_play boardwalk_render rides_render prizes_play prizes_render outfit_render
         winter_render impostor_render fran_render elf_worker_render elf_crew_render elf_apartments_render
-        toy_factory_render toy_cafe_render toy_dock_render season_play PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+        toy_factory_render toy_cafe_render toy_dock_render season_play toy_lines PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 endif()
