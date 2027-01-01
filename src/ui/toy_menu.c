@@ -3,6 +3,7 @@
 #include "ui/widgets.h"
 #include "core/level.h"
 
+#include <limits.h>
 #include <stdio.h>
 
 static const char *const stations[TOY_STATIONS] = {
@@ -10,6 +11,8 @@ static const char *const stations[TOY_STATIONS] = {
     "Juice Bar", "Chestnut Tree", "Cranberry Bush"
 };
 static const int guests[] = {TOY_FRAN,3046,3047,3048,3050};
+enum { SUGAR = 9107 };
+
 static const char *guest(int unit)
 {
     static const char *const names[] = {"Fran","Elf 1","Elf 2","Elf 3","Elf 4"};
@@ -119,11 +122,17 @@ static void header(PanelView *p)
             Rectangle tick = {820+30*i,154,24,10};
             DrawRectangleRounded(tick,.8f,6,i < learned ? UI_KELP : UI_INK);
         }
-        const char *guarantee = "Serve Peanut Brittle to learn recipes";
+        const char *guarantee = "Keep filling holiday orders";
         if (retry) guarantee = k->owed_recipe ? TextFormat("Unclaimed: %s",toy_recipe(k->owed_recipe)->name) :
                                "Unclaimed delivery reward";
-        else if (k->learned == TOY_ALL) guarantee = "All recipes learned!";
-        else if (q->goal == 2090 || q->goal == 2092)
+        else if (k->learned == TOY_ALL) {
+            ToyBatch extra = k->batch[TOY_SEED];
+            guarantee = extra.did == TOY_PEANUTS ?
+                (extra.ticks ? "Peanuts in Finish orders" : "Peanuts ready in Finish orders") :
+                "All recipes learned!";
+        } else if (q->goal == 2082 && !waiting(p))
+            guarantee = TextFormat("Snickerdoodles served: %d / 5",q->count);
+        else if (p->order.lesson && (q->goal == 2090 || q->goal == 2092))
             guarantee = k->misses == 2 ? "Guaranteed on the next delivery!" :
                         TextFormat("Guaranteed within %d deliveries",3-k->misses);
         label(ui,guarantee,981,188,380,23,UI_CREAM);
@@ -200,7 +209,9 @@ static const char *blocked(const PanelView *p, const ToyRecipe *r)
         return TextFormat("Level %d",r->level);
     if (k->batch[r->station].did) return "Busy";
     if (toy_stock(k,r->did) == UINT8_MAX) return "Full";
+    if (p->w->coins_held < 0 || p->w->coins_held > p->w->day->kitchen.coins) return "Check coins";
     if (coins(p->w) < r->price) return "Need coins";
+    if (r->did == TOY_BRITTLE && toy_stock(k,r->did)) return "Next batch";
     return "Need ingredients";
 }
 
@@ -302,12 +313,12 @@ static void moods(PanelView *p)
     }
 }
 
-static void recipe(PanelView *p, const ToyRecipe *r)
+static void recipe(PanelView *p, const ToyRecipe *r, bool compact)
 {
     Ui *ui = &p->ui;
     const ToyKitchen *k = &p->q->kitchen;
     ToyBatch job = k->batch[r->station];
-    box(ui,(Rectangle){92,232,400,308});
+    box(ui,(Rectangle){92,232,400,compact ? 288 : 308});
     if (ui->draw) {
         label(ui,stations[r->station],292,264,370,26,UI_AQUA);
         label(ui,r->name,292,308,370,38,UI_CREAM);
@@ -318,21 +329,30 @@ static void recipe(PanelView *p, const ToyRecipe *r)
         if (stored(p->q,r->station)) tip = "In storage";
         else if (job.did == r->did) tip = job.ticks ? "In progress" : "Collect your batch!";
         else if (job.did && !need) tip = TextFormat("Busy: %s",toy_recipe(job.did)->name);
-        else if (discovery(r->did) && !toy_learned(k,r->did)) tip = "Learn by serving Peanut Brittle";
+        else if (r->did == TOY_BRITTLE && !p->order.lesson && p->order.left)
+            tip = "Finish the Peanuts lesson first";
+        else if (discovery(r->did) && !toy_learned(k,r->did))
+            tip = p->order.lesson ? "Learn by serving Peanut Brittle" : "Learn later in the kitchen";
         else if (r->station >= TOY_TREE) tip = "Plant in town";
         else if (!p->order.left) tip = "Orders paused";
         else if (!p->order.open[r->station]) tip = "Station closed";
+        else if (r->did == TOY_BRITTLE && p->order.wish == r->did && toy_stock(k,r->did) && need)
+            tip = p->pending.delivery ? "Portion saved for delivery" : "Serve from stock above";
+        else if (compact && !job.did && !k->batch[TOY_SEED].did && !toy_stock(k,TOY_PEANUTS) &&
+                 !toy_stock(k,TOY_SALT) && !toy_stock(k,SUGAR))
+            tip = "Start Peanuts for quick steps";
         else if (!need && !toy_offer(p->q,p->w,r->did)) tip = blocked(p,r);
         label(ui,tip,292,432,370,24,UI_AQUA);
     }
-    action(p,r,(Rectangle){160,460,264,64},false);
+    action(p,r,(Rectangle){160,compact ? 451 : 460,264,compact ? 60 : 64},false);
     int n = 0;
     while (n < 6 && r->needs[n].did) ++n;
     for (int i = 0; i < n; ++i) {
         int j = r->did == TOY_BRITTLE ? (i+2)%3 : i; // Start the longer peanut batches first.
         bool small = n > 3;
         int row = small ? i/2 : i;
-        ingredient(p,r->needs[j],(Rectangle){506+(small ? 348*(i%2) : 0),232+108*row,small ? 334 : 682,92});
+        ingredient(p,r->needs[j],(Rectangle){506+(small ? 348*(i%2) : 0),232+(compact ? 98 : 108)*row,
+                                             small ? 334 : 682,92});
     }
     if (r->did == TOY_CHEER) moods(p);
     else if (n <= 2) {
@@ -392,17 +412,114 @@ static const char *notice(const PanelView *p, const ToyMenu *m)
     if (q->phase == TOY_TIMEOUT || q->phase == TOY_PAUSED) return "Orders paused until next winter. Return to town.";
     if (waiting(p) && (!*m->receipt || p->pending.delivery))
         return "A conversation is waiting. Return to town to continue.";
+    if (p->pending.recipient == TOY_KRABS && !day_idle(p->w->day,KRABS))
+        return "Mr. Krabs is busy. You can retry when he returns.";
+    if (m->refund) {
+        const ToyRecipe *r = toy_recipe(m->refund);
+        ToyBatch job = q->kitchen.batch[r->station];
+        if (job.did == r->did && !job.ticks)
+            return TextFormat("Ready to collect: %s. Finished orders can't be canceled.",r->name);
+        if (job.did == r->did && r->price && p->w->day->kitchen.coins > INT_MAX-r->price)
+            return TextFormat("No room for a full refund. Canceling %s returns %d coins.",r->name,r->price);
+    }
+    if (p->pending.delivery && p->w->day->kitchen.xp == INT_MAX && p->pending.delivery != TOY_CHEER)
+        return *m->receipt ? TextFormat("%s XP limit reached.",m->receipt) :
+               "XP limit reached. The portion is in stock and the delivery is unpaid.";
     if (*m->receipt) return m->receipt;
-    if (p->pending.delivery) return "Make room for the reward, then retry the same delivery.";
+    if (p->pending.delivery) return "Your portion is saved. You can retry when the full reward will fit.";
     if (m->page == TM_FINISH)
         return p->pending.stored ? "Restore the cafe in town for free to resume its order." :
                p->pending.batches ? "Collect ready orders or cancel a running batch for a full refund." :
                "All orders finished! You can return to town.";
     if (m->page == TM_BOOK) return "Green recipes are learned. Select one to check its requirements.";
-    if (q->goal == 2092 || q->goal == 2090) return "Keep serving Peanut Brittle. You can learn every recipe this way!";
-    if (q->goal == 2082) return TextFormat("Snickerdoodles served: %d / 5",q->count);
-    if (q->goal == 2088) return "Start Peanuts twice at the Seed Store. Make Salt and Sugar while you wait.";
+    if (q->goal == 2092 || q->goal == 2090) return "Keep serving Peanut Brittle to learn recipes.";
+    if (q->goal == 2088) {
+        ToyBatch job = q->kitchen.batch[TOY_SEED];
+        const char *which = q->count ? "second" : "first";
+        if (!job.did) return TextFormat("Start the %s batch of Peanuts at the Seed Store.",which);
+        if (!job.ticks) return TextFormat("Collect the %s batch of Peanuts.",which);
+        return TextFormat("The %s batch of Peanuts is growing. Collect it when ready.",which);
+    }
     return "Holiday orders take the same time at both town speeds.";
+}
+
+// A step is one pickup and up to two starts, or a pickup and service. The
+// control identifies the exact sequence shown on press. No queue survives it.
+typedef struct { int number, start, also; } Step;
+static const Step steps[] = {
+    [TM_PREPARE]      = {1,TOY_PEANUTS,TOY_SALT},
+    [TM_START_SUGAR]  = {2,SUGAR,0},
+    [TM_TAKE_SUGAR]   = {3,0,0},
+    [TM_BRITTLE]      = {4,TOY_BRITTLE,0},
+    [TM_BRITTLE_NEXT] = {4,TOY_BRITTLE,TOY_PEANUTS},
+    [TM_DELIVER]      = {5,0,0}
+};
+
+static ToyButton suggestion(const PanelView *p)
+{
+    const ToyKitchen *k = &p->q->kitchen;
+    ToyButton b = {.unit=p->order.unit};
+    if (p->q->goal != 2092 || p->order.wish != TOY_BRITTLE || p->pending.delivery ||
+        !p->order.open[TOY_CAFE] || !p->order.open[TOY_SEED] || toy_stock(k,TOY_BRITTLE)) return b;
+    int seed = k->batch[TOY_SEED].did, cafe = k->batch[TOY_CAFE].did;
+    int nuts = toy_stock(k,TOY_PEANUTS), salt = toy_stock(k,TOY_SALT), sugar = toy_stock(k,SUGAR);
+    if (cafe == TOY_BRITTLE) return (ToyButton){TM_DELIVER,cafe,b.unit};
+    if (!cafe && !salt && !sugar && nuts+!!seed == 1)
+        return (ToyButton){TM_PREPARE,seed,b.unit}; // The player may have picked it up already.
+    if (nuts != 1 || !seed) return b;
+    if (cafe == TOY_SALT && !sugar) return (ToyButton){TM_START_SUGAR,cafe,b.unit};
+    if (cafe == SUGAR && salt) return (ToyButton){TM_TAKE_SUGAR,cafe,b.unit};
+    if (!cafe && salt && sugar) {
+        bool last = count_bits(k->learned) == TOY_DISCOVERIES-1 && k->misses == 2;
+        return (ToyButton){last ? TM_BRITTLE : TM_BRITTLE_NEXT,seed,b.unit};
+    }
+    return b;
+}
+
+static const char *short_name(int did)
+{
+    if (did == TOY_SALT) return "Salt";
+    if (did == TOY_BRITTLE) return "Brittle";
+    return toy_recipe(did)->name;
+}
+
+static void shortcut(PanelView *p, const ToyMenu *m, ToyButton b)
+{
+    Ui *ui = &p->ui;
+    Step step = steps[b.control];
+    bool choice = b.control == TM_BRITTLE_NEXT;
+    bool deliver = b.control == TM_DELIVER;
+    int ticks = b.did ? p->q->kitchen.batch[toy_recipe(b.did)->station].ticks : 0;
+    int price = (step.start ? toy_recipe(step.start)->price : 0)+(step.also ? toy_recipe(step.also)->price : 0);
+    bool afford = coins(p->w) >= price;
+    box(ui,(Rectangle){92,531,1096,70});
+    if (ui->draw) {
+        char pickup[40] = "";
+        if (b.did) snprintf(pickup,sizeof pickup,"Collect %s.",short_name(b.did));
+        const char *extra = choice ? ". Start next Peanuts?" :
+                            step.also ? TextFormat(" + %s.",short_name(step.also)) : ".";
+        const char *next = step.start ? TextFormat("Start %s%s",short_name(step.start),extra) :
+                           deliver ? TextFormat("Serve %s.",guest(b.unit)) : "";
+        const char *cost = choice ? "" : TextFormat("    %d coins",price);
+        const char *summary = TextFormat("%d/5    %s %s%s",step.number,pickup,next,cost);
+        float width = choice ? 608 : 824;
+        float center = deliver ? 760 : 108+width/2;
+        label(ui,summary,center,551,width,25,UI_HONEY);
+        const char *help = *m->receipt ? notice(p,m) :
+                           !afford ? "You can still use the individual controls above." :
+                           "Confirm this step or use the controls above.";
+        if (choice && ticks) help = TextFormat("Wait %s.   %s",ui_countdown(ticks),help);
+        label(ui,help,center,582,width,22,UI_CREAM);
+    }
+    if (choice) {
+        int alone = toy_recipe(step.start)->price;
+        bar(p,UI_BLUE,(Rectangle){726,536,214,60},TextFormat("No: %d coins",alone),
+            (ToyButton){TM_BRITTLE,b.did,b.unit},!ticks && coins(p->w) >= alone);
+    }
+    // A second click on delivery must never buy the next batch.
+    const char *text = choice ? TextFormat("Yes: %d coins",price) : ticks ? TextFormat("Wait %s",ui_countdown(ticks)) :
+                       !afford ? "Need coins" : deliver ? "Collect & serve" : "Confirm";
+    bar(p,UI_GREEN,(Rectangle){deliver ? 102 : 942,536,236,60},text,b,!ticks && afford);
 }
 
 ToyButton toy_menu_panel(const ToyMenu *m, const ToyQuests *q, const ToyWorld *w,
@@ -435,8 +552,11 @@ ToyButton toy_menu_panel(const ToyMenu *m, const ToyQuests *q, const ToyWorld *w
     header(&p);
     if (m->page == TM_FINISH) finish(&p);
     else if (m->page == TM_BOOK) book(&p);
-    else recipe(&p,toy_recipe(m->page == TM_RECIPE ? m->recipe : lesson(q->goal)));
-    if (draw) {
+    else recipe(&p,toy_recipe(m->page == TM_RECIPE ? m->recipe : lesson(q->goal)),
+                m->page == TM_ORDER && q->goal == 2092);
+    ToyButton next = m->page == TM_ORDER ? suggestion(&p) : (ToyButton){0};
+    if (next.control) shortcut(&p,m,next);
+    else if (draw) {
         box(ui,(Rectangle){92,555,1096,46});
         label(ui,notice(&p,m),640,578,1062,23,waiting(&p) || p.pending.delivery ? UI_HONEY : UI_CREAM);
     }
@@ -464,26 +584,75 @@ void toy_menu_interrupt(ToyMenu *m, ToyQuests *q, Game *g)
     toy_interrupt(q);
 }
 
-static void receipt(ToyMenu *m, ToyButton b, ToyResult result)
+static void served(ToyMenu *m, ToyButton b, ToyResult result, int collected, bool fifth)
 {
-    const char *text = NULL;
-    if (result.status == TOY_REFUSED) {
-        text = b.control == TM_CANCEL ? "No room for a full refund. Your order is still running." :
-               "Make room for the pickup and reward. Your order is still here.";
-    } else if (result.status == TOY_DONE) {
-        if (b.control == TM_CANCEL) text = "Order canceled. Full refund received.";
-        if (b.control == TM_COLLECT) text = TextFormat("Collected: %s × %d     +%d XP",
-            toy_recipe(b.did)->name,result.count,result.paid.xp);
-        if (b.control == TM_SERVE || b.control == TM_RETRY) {
-            const char *learned = result.learned ? TextFormat("New recipe: %s!    ",toy_recipe(result.learned)->name) : "";
-            const char *coins = result.paid.coins ? TextFormat("+%d coins    ",result.paid.coins) : "";
-            const char *xp = result.paid.xp ? TextFormat("+%d XP    ",result.paid.xp) : "";
-            const char *jelly = result.paid.jelly ? TextFormat("+%d jelly",result.paid.jelly) : "";
-            snprintf(m->receipt,sizeof m->receipt,"%sServed %s!    %s%s%s",learned,guest(b.unit),coins,xp,jelly);
-            return;
+    const char *learned = result.learned ? TextFormat("New recipe: %s!   ",toy_recipe(result.learned)->name) : "";
+    const char *coins = result.paid.coins ? TextFormat("+%d coins   ",result.paid.coins) : "";
+    int total = collected+result.paid.xp;
+    const char *xp = total ? TextFormat("+%d XP   ",total) : "";
+    const char *jelly = result.paid.jelly ? TextFormat("+%d jelly",result.paid.jelly) : "";
+    snprintf(m->receipt,sizeof m->receipt,"%s%s%s!   %s%s%s%s",learned,
+             collected ? "Collected Brittle. Served " : "Served ",guest(b.unit),coins,xp,jelly,
+             fifth ? "   Snickerdoodles served: 5 / 5" : "");
+}
+
+static ToyReply cook(ToyMenu *m, ToyQuests *q, const ToyWorld *w, ToyPress ticket, ToyButton b)
+{
+    ToyReply reply = {.button=b};
+    ToyButton list[3] = {b};
+    int n = 1;
+    bool quick = b.control >= TM_PREPARE;
+    if (quick) {
+        Step step = steps[b.control];
+        n = 0;
+        if (b.did) list[n++] = (ToyButton){TM_COLLECT,b.did,0};
+        if (step.start) list[n++] = (ToyButton){TM_START,step.start,0};
+        if (step.also) list[n++] = (ToyButton){TM_START,step.also,0};
+        if (b.control == TM_DELIVER) list[n++] = (ToyButton){TM_SERVE,TOY_BRITTLE,b.unit};
+    }
+    int pickup_xp = 0;
+    const char *progress = "";
+    for (int i = 0; i < n; ++i) {
+        ToyButton a = list[i];
+        ToyVerb verb = a.control == TM_START ? TOY_START : a.control == TM_COLLECT ? TOY_COLLECT :
+                       a.control == TM_CANCEL ? TOY_CANCEL : TOY_SERVE;
+        bool fifth = q->goal == 2082 && q->count == 4;
+        // Only a successful action authorizes a fresh ticket for the next
+        // specified action in this same release. Never retry a refused step.
+        if (i) ticket = toy_press(q,w);
+        reply.cooking = toy_cook(q,w,ticket,(ToyAction){verb,a.did,a.unit,ticket.serial});
+        if (reply.cooking.status == TOY_OWED) {
+            if (pickup_xp) progress = TextFormat("%s Delivery unpaid. Your portion is saved.",progress);
+            break;
+        }
+        const ToyRecipe *r = toy_recipe(a.did);
+        if (reply.cooking.status == TOY_REFUSED) {
+            if (verb == TOY_CANCEL) {
+                m->refund = a.did;
+                progress = "Cancellation failed. There wasn't room for the full refund.";
+            } else if (verb == TOY_COLLECT) {
+                const char *why = w->day->kitchen.xp > INT_MAX-r->xp ? "XP limit reached." : "Check reward and stock space.";
+                progress = TextFormat("%s Batch still ready: %s.",why,r->name);
+            } else if (verb == TOY_START) progress = TextFormat("%s %s was not started.",progress,r->name);
+            else progress = TextFormat("%s Delivery refused. Check the current order.",progress);
+            break;
+        }
+        ++reply.completed;
+        if (verb == TOY_CANCEL) progress = "Order canceled. Full refund received.";
+        else if (verb == TOY_START) {
+            reply.spent += r->price;
+            if (quick) progress = TextFormat("%s%sStarted %s (%d coins).",progress,*progress ? " " : "",
+                                             short_name(a.did),r->price);
+        } else if (verb == TOY_COLLECT) {
+            pickup_xp = reply.cooking.paid.xp;
+            progress = TextFormat("Collected: %s × %d   +%d XP.",r->name,reply.cooking.count,pickup_xp);
+        } else {
+            served(m,a,reply.cooking,pickup_xp,fifth);
+            return reply;
         }
     }
-    snprintf(m->receipt,sizeof m->receipt,"%s",text ? text : "");
+    snprintf(m->receipt,sizeof m->receipt,"%s",progress);
+    return reply;
 }
 
 ToyReply toy_menu_update(ToyMenu *m, ToyQuests *q, const ToyWorld *w,
@@ -500,6 +669,10 @@ ToyReply toy_menu_update(ToyMenu *m, ToyQuests *q, const ToyWorld *w,
         m->held = hit;
         m->ticket = hit.control ? toy_press(q,w) : (ToyPress){0};
         m->revision = q->revision;
+        m->coins = w->day->kitchen.coins;
+        m->reserved = w->coins_held;
+        m->xp = w->day->kitchen.xp;
+        m->jelly = w->day->jelly;
         g->pressed = hit.control != TM_NONE;
     }
     ToyButton b = m->held;
@@ -508,6 +681,8 @@ ToyReply toy_menu_update(ToyMenu *m, ToyQuests *q, const ToyWorld *w,
     // Local navigation (e.g. Listen) can be available without a cooking ticket.
     bool changed = b.control != hit.control || b.did != hit.did || b.unit != hit.unit;
     bool stale = ticket.revision && (ticket.readiness != q->readiness || ticket.serial != q->kitchen.serial);
+    if (b.control >= TM_PREPARE && (m->coins != w->day->kitchen.coins || m->reserved != w->coins_held ||
+        m->xp != w->day->kitchen.xp || m->jelly != w->day->jelly)) stale = true;
     if (b.control && (changed || stale || m->revision != q->revision)) {
         release(m,g);
         return (ToyReply){0};
@@ -515,23 +690,18 @@ ToyReply toy_menu_update(ToyMenu *m, ToyQuests *q, const ToyWorld *w,
     if (!input.release || !b.control) return (ToyReply){0};
     release(m,g);
 
-    ToyReply reply = {.button=b};
-    if (b.control >= TM_START && b.control <= TM_RETRY) {
-        ToyVerb verb = b.control == TM_START ? TOY_START : b.control == TM_COLLECT ? TOY_COLLECT :
-                       b.control == TM_CANCEL ? TOY_CANCEL : TOY_SERVE;
-        reply.cooking = toy_cook(q,w,ticket,(ToyAction){verb,b.did,b.unit,ticket.serial});
-        receipt(m,b,reply.cooking);
+    m->refund = 0;
+    if ((b.control >= TM_START && b.control <= TM_RETRY) || b.control >= TM_PREPARE)
+        return cook(m,q,w,ticket,b);
+    toy_interrupt(q);
+    m->receipt[0] = '\0';
+    if (b.control == TM_GUEST) m->guest = b.unit;
+    else if (b.control == TM_CLOSE || b.control == TM_RESTORE || b.control == TM_PLANT || b.control == TM_FIND) {
+        *m = (ToyMenu){.page=b.control == TM_RESTORE ? TM_FINISH : TM_NONE};
     } else {
-        toy_interrupt(q);
-        m->receipt[0] = '\0';
-        if (b.control == TM_GUEST) m->guest = b.unit;
-        else if (b.control == TM_CLOSE || b.control == TM_RESTORE || b.control == TM_PLANT || b.control == TM_FIND) {
-            *m = (ToyMenu){.page=b.control == TM_RESTORE ? TM_FINISH : TM_NONE};
-        } else {
-            m->open = true;
-            m->page = b.control;
-            m->recipe = b.did;
-        }
+        m->open = true;
+        m->page = b.control;
+        m->recipe = b.did;
     }
-    return reply;
+    return (ToyReply){.button=b};
 }

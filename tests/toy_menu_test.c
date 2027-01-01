@@ -20,7 +20,7 @@ static ToyWorld w;
 static ToyQuests q;
 static ToyMenu menu;
 static Viewport view;
-static bool trace, probe, graphics;
+static bool trace, probe, graphics, quick;
 static const char *pictures;
 static int seed, presses, repeats, actions, served, frames;
 static FirstDay *const day = &game.day;
@@ -65,7 +65,7 @@ static int says(const char *text)
 
 static bool shot(const char *name)
 {
-    if (!graphics || seed != 165) return false;
+    if (!graphics || (seed != 165 && !(seed == 4 && name && strstr(name,"surplus")))) return false;
     Vector2 pointer = game.pointer;
     game.pointer = (Vector2){-1,-1};
     pose_actors(&game,&art);
@@ -176,7 +176,7 @@ static ToyReply click(int x, int y, ToyControl expected, int did)
     FirstDay old = *day;
     CHECK(!edge(x,y,true,false).button.control);
     CHECK(SAME(before,*k) && SAME(old,*day));
-    if (expected >= TM_START && expected <= TM_RETRY) {
+    if ((expected >= TM_START && expected <= TM_RETRY) || expected >= TM_PREPARE) {
         CHECK(menu.ticket.revision == q.revision && menu.ticket.serial == k->serial &&
               menu.ticket.readiness == q.readiness);
     }
@@ -192,30 +192,39 @@ static ToyReply click(int x, int y, ToyControl expected, int did)
     FirstDay paid = *day;
     CHECK(!edge(x,y,false,true).button.control && SAME(after,q) && SAME(paid,*day));
     CHECK(toy_quests_valid(&q));
-    if (reply.cooking.status == TOY_REFUSED) CHECK(SAME(before,*k) && SAME(old,*day));
+    CHECK(k->serial == before.serial+reply.completed);
+    if (reply.cooking.status == TOY_REFUSED && !reply.completed) CHECK(SAME(before,*k) && SAME(old,*day));
     if (reply.cooking.status == TOY_OWED) {
-        CHECK(k->serial == before.serial && k->owed_unit == reply.button.unit && k->owed_dish == did);
-        CHECK(SAME(old,*day) && SAME(before.stock,k->stock) && before.irritable == k->irritable);
+        CHECK(k->owed_unit == reply.button.unit && k->owed_dish == did);
+        if (expected == TM_DELIVER) {
+            CHECK(reply.completed == 1 && toy_stock(k,did) == toy_stock(&before,did)+1);
+            CHECK(day->kitchen.xp == old.kitchen.xp+toy_recipe(did)->xp);
+        } else CHECK(SAME(old,*day) && SAME(before.stock,k->stock) && before.irritable == k->irritable);
     }
     if (trace) {
         static const char *const names[] = {"none","close","order","book","recipe","finish","guest",
-            "start","cancel","collect","serve","retry","restore","plant","find"};
+            "start","cancel","collect","serve","retry","restore","plant","find",
+            "prepare","start-sugar","take-sugar","brittle","brittle-next","deliver"};
         printf("%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%u\t%d\t%d\t%d\t%d\t%d\t%d\t%u"
-               "\t%d\t%d\t%d\t%d\t%d\t%d\n",
+               "\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n",
                view.width,game.fast ? 20 : 1,seed,probe,presses,goal,line,(int)(x*view.scale),(int)(y*view.scale),
                names[expected],did,reply.button.unit,reply.cooking.status,k->serial,day->kitchen.coins,
                day->kitchen.xp,day->jelly,reply.cooking.learned,k->learned,k->misses,k->random,
                (int)(86400*SIM_HZ-w.left),toy_stock(&before,did),toy_stock(k,did),
-               k->owed_unit,k->owed_recipe,k->owed_bonus);
+               k->owed_unit,k->owed_recipe,k->owed_bonus,quick ? "quick" : "manual",reply.completed,reply.spent,
+               toy_stock(k,TOY_PEANUTS),toy_stock(k,TOY_SALT),toy_stock(k,9107),toy_stock(k,TOY_BRITTLE),
+               k->batch[TOY_SEED].did,k->batch[TOY_SEED].ticks,k->batch[TOY_CAFE].did,k->batch[TOY_CAFE].ticks,
+               menu.receipt);
     }
     if (reply.cooking.status == TOY_DONE) {
-        CHECK(k->serial == before.serial+1 && menu.open);
-        if (goal == 2092 && !probe) ++actions;
-        if (expected == TM_SERVE || expected == TM_RETRY) {
+        CHECK(menu.open && (expected >= TM_PREPARE || reply.completed == 1));
+        if (goal == 2092 && !probe) actions += reply.completed;
+        if (expected == TM_SERVE || expected == TM_RETRY || expected == TM_DELIVER) {
+            int pickup = expected == TM_DELIVER;
             Payout reward = level_rewards(old.kitchen.xp,day->kitchen.xp);
-            CHECK(reply.cooking.count == 1 && toy_stock(k,did) == toy_stock(&before,did)-1);
+            CHECK(reply.cooking.count == 1 && toy_stock(k,did) == toy_stock(&before,did)-1+pickup);
             CHECK(day->kitchen.coins == old.kitchen.coins+reward.coins+toy_recipe(did)->coins);
-            CHECK(day->kitchen.xp == old.kitchen.xp+reply.cooking.paid.xp);
+            CHECK(day->kitchen.xp == old.kitchen.xp+reply.cooking.paid.xp+pickup*toy_recipe(did)->xp);
             CHECK(day->jelly == old.jelly+reward.jelly+reply.cooking.paid.jelly);
             if (did == TOY_BRITTLE && !probe) ++served;
         }
@@ -282,6 +291,34 @@ static void plant(int row, int did)
     ready(did);
 }
 
+typedef struct {
+    FirstDay day;
+    ToyWorld world;
+    ToyQuests quests;
+    ToyMenu menu;
+    SimClock clock;
+    bool parent_probe;
+} Fork;
+
+static Fork branch(void)
+{
+    CHECK(!menu.held.control);
+    bool parent = probe;
+    probe = true;
+    return (Fork){*day,w,q,menu,game.clock,parent};
+}
+
+static void restore(const Fork *f)
+{
+    *day = f->day;
+    w = f->world;
+    q = f->quests;
+    menu = f->menu;
+    game.clock = f->clock;
+    toy_menu_interrupt(&menu,&q,&game);
+    probe = f->parent_probe;
+}
+
 static void blocked(void)
 {
     probe = true;
@@ -307,6 +344,13 @@ static void blocked(void)
     toy_menu_interrupt(&menu,&q,&game);
     CHECK(!edge(1090,494,false,true).button.control);
     CHECK(SAME(*k,before) && day->kitchen.coins == coins);
+    if (!quick && seed == 165) {
+        click(482,638,TM_BOOK,0);
+        click(270,414,TM_RECIPE,TOY_BRITTLE);
+        if (shot("later")) CHECK(!says("Serve Peanut Brittle") && says("Finish the Peanuts lesson") && says("Later"));
+        click(1060,566,TM_NONE,0);
+        click(210,638,TM_ORDER,0);
+    }
     probe = false;
 }
 
@@ -333,6 +377,20 @@ static void cookie(bool first, int unit)
         day_work_abandon(day,KRABS);
         CHECK(day_idle(day,KRABS) && !edge(640,162,false,true).button.control && SAME(made,*k));
         probe = false;
+        if (!quick && seed == 165) {
+            Fork f = branch();
+            day->kitchen.coins = INT_MAX;
+            CHECK(click(640,162,TM_SERVE,TOY_SNICKERDOODLES).cooking.status == TOY_OWED);
+            uint32_t roll = k->random;
+            day->kitchen.coins = f.day.kitchen.coins;
+            CHECK(day_work_start(day,KRABS));
+            click(785,638,TM_FINISH,0);
+            if (shot("krabs-owed")) CHECK(says("Mr. Krabs is busy") && !says("Make room"));
+            click(640,162,TM_NONE,0);
+            day_work_abandon(day,KRABS);
+            CHECK(use(DELIVERY,TM_RETRY,TOY_SNICKERDOODLES).button.unit == TOY_KRABS && k->random == roll);
+            restore(&f);
+        }
     }
     CHECK(use(DELIVERY,TM_SERVE,TOY_SNICKERDOODLES).button.unit == unit);
 }
@@ -400,7 +458,11 @@ static void lessons(void)
     exchange(2081999);
     exchange(2082);
     enter();
-    for (int i = 0; i < 5; ++i) cookie(false,TOY_FRAN);
+    for (int i = 1; i <= 5; ++i) {
+        cookie(false,TOY_FRAN);
+        if (!quick && shot(i == 3 ? "served" : NULL))
+            CHECK(says(TextFormat("Snickerdoodles served: %d / 5",i)) && says("Served Fran"));
+    }
     for (int wave = 0; wave < 2; ++wave) {
         exchange(wave ? 2086 : 2084);
         ToyPress t = ticket();
@@ -426,12 +488,7 @@ static void lessons(void)
 // stock and rewards. The menu may only retry the same dish and recipient.
 static void debt(void)
 {
-    probe = true;
-    FirstDay original = *day;
-    ToyQuests original_q = q;
-    ToyMenu original_menu = menu;
-    int64_t left = w.left;
-    SimClock original_clock = game.clock;
+    Fork f = branch();
     CHECK(k->misses == 2 && toy_stock(k,TOY_BRITTLE) == 1);
     for (int i = 0; i < 3; ++i) {
         edge(640,162,true,false);
@@ -441,13 +498,13 @@ static void debt(void)
         if (i == 2) toy_menu_interrupt(&menu,&q,&game);
         edge(640,162,false,false);
         w.covered = w.priority = false;
-        CHECK(!edge(640,162,false,true).button.control && SAME(*k,original_q.kitchen));
+        CHECK(!edge(640,162,false,true).button.control && SAME(*k,f.quests.kitchen));
     }
     day->kitchen.coins = INT_MAX;
     CHECK(click(640,162,TM_SERVE,TOY_BRITTLE).cooking.status == TOY_OWED);
     ToyKitchen owed = *k;
     CHECK(owed.owed_unit == TOY_FRAN && owed.owed_recipe && owed.owed_bonus);
-    CHECK(toy_stock(k,TOY_BRITTLE) == 1 && k->learned == original_q.kitchen.learned);
+    CHECK(toy_stock(k,TOY_BRITTLE) == 1 && k->learned == f.quests.kitchen.learned);
     CHECK(click(640,162,TM_RETRY,TOY_BRITTLE).cooking.status == TOY_OWED && SAME(*k,owed));
     use(0,TM_START,TOY_PEANUTS);
     ready(TOY_PEANUTS);
@@ -462,7 +519,7 @@ static void debt(void)
         CHECK(says("Retry") == 1 && says("Restore") && says("Stored") && says("Ready!"));
         CHECK(says("Unclaimed:") == 1 && says(toy_recipe(owed.owed_recipe)->name) == 1);
     }
-    day->kitchen.coins = original.kitchen.coins-18;
+    day->kitchen.coins = f.day.kitchen.coins-18;
     ToyReply result = use(DELIVERY,TM_RETRY,TOY_BRITTLE);
     CHECK(result.button.unit == owed.owed_unit && result.cooking.learned == owed.owed_recipe);
     CHECK(k->learned == TOY_ALL && !k->owed_recipe && !k->owed_unit && k->random == owed.random);
@@ -479,6 +536,11 @@ static void debt(void)
     CHECK(click(1090,278,TM_CANCEL,TOY_SALT).cooking.status == TOY_REFUSED);
     CHECK(SAME(running,*k) && day->kitchen.coins == INT_MAX);
     if (shot("refund")) CHECK(says("No room for a full refund"));
+    Fork wait = branch();
+    step(900);
+    if (shot("refund-ready")) CHECK(says("Ready to collect: Salt of the Sea") && !says("running") && says("Collect"));
+    CHECK(click(1090,278,TM_COLLECT,TOY_SALT).cooking.status == TOY_DONE);
+    restore(&wait);
     day->kitchen.coins = coins;
     CHECK(click(1090,278,TM_CANCEL,TOY_SALT).cooking.status == TOY_DONE);
     CHECK(day->kitchen.coins == coins+10);
@@ -510,82 +572,363 @@ static void debt(void)
     CHECK(!edge(1090,386,false,true).button.control && !game.pressed && q.phase == TOY_TIMEOUT);
     CHECK(k->batch[TOY_CAFE].ticks == 1 && !toy_orders_finished(&q,NULL));
     if (shot("paused")) CHECK(says("Orders paused until next winter."));
-    *day = original;
-    q = original_q;
-    menu = original_menu;
-    w.left = left;
-    game.clock = original_clock;
-    toy_menu_interrupt(&menu,&q,&game);
+    restore(&f);
+}
+
+enum { CONFIRM = 1060, DECLINE = 830, HAND_OVER = 220, STRIP = 566 };
+
+static ToyReply confirm(ToyControl control, int did, int completed, int spent)
+{
+    ToyReply reply = click(control == TM_DELIVER ? HAND_OVER : CONFIRM,STRIP,control,did);
+    CHECK(reply.button.unit == TOY_FRAN && reply.cooking.status == TOY_DONE);
+    CHECK(reply.completed == completed && reply.spent == spent);
+    return reply;
+}
+
+// Keep a manual reference after every group of actions, including each wait.
+// Compare all holiday stock, orders, rolls, timings and automatic level rewards.
+static void compare(int i, int stage)
+{
+    typedef struct {
+        ToyKitchen kitchen;
+        int coins, xp, jelly, goal, line;
+        int64_t left;
+    } Sample;
+    static Sample manual[34][5];
+    Sample *s = &manual[i][stage];
+    if (!quick) {
+        *s = (Sample){*k,day->kitchen.coins,day->kitchen.xp,day->jelly,q.goal,q.line,w.left};
+        return;
+    }
+    CHECK(SAME(s->kitchen,*k) && s->coins == day->kitchen.coins && s->xp == day->kitchen.xp);
+    CHECK(s->jelly == day->jelly && s->goal == q.goal && s->line == q.line && s->left == w.left);
+}
+
+static void first_brittle(void)
+{
+    use(0,TM_START,TOY_PEANUTS);
+    make(1,TOY_SALT);
+    make(2,9107);
+    ready(TOY_PEANUTS);
+    use(0,TM_COLLECT,TOY_PEANUTS);
+    use(0,TM_START,TOY_PEANUTS);
+    if (!quick && shot("second")) CHECK(says("second batch") && !says("Start Peanuts twice"));
+    ready(TOY_PEANUTS);
+    use(0,TM_COLLECT,TOY_PEANUTS);
+    CHECK(!toy_offer(&q,&w,TOY_BRITTLE));
+    exchange(2090);
+    enter();
+    CHECK(town_level(day->kitchen.xp).number < 13);
+    use(START,TM_START,TOY_BRITTLE);
+    use(0,TM_START,TOY_PEANUTS);
+    ready(TOY_BRITTLE);
+    probe = true;
+    click(CONFIRM,STRIP,TM_NONE,0);
+    click(HAND_OVER,STRIP,TM_NONE,0);
     probe = false;
+    use(START,TM_COLLECT,TOY_BRITTLE);
+    if (seed == 74) CHECK(town_level(day->kitchen.xp).number == 8);
+    CHECK(use(DELIVERY,TM_SERVE,TOY_BRITTLE).button.unit == TOY_FRAN);
+    if (seed == 74) CHECK(town_level(day->kitchen.xp).number == 8);
+    if (!quick && shot("first-recipe")) CHECK(says("Conversation waiting") && says("New recipe: Bread Pudding"));
+    CHECK(q.line == 687);
+    exchange(2092);
+}
+
+static void interrupted_step(void)
+{
+    Fork f = branch();
+    int coins = day->kitchen.coins;
+    for (int i = 0; i < 9; ++i) {
+        edge(CONFIRM,STRIP,true,false);
+        CHECK(menu.held.control == TM_PREPARE);
+        switch (i) {
+        case 0: w.coins_held = 1; break; // Still enough, but the quote has changed.
+        case 1: --day->kitchen.coins; break;
+        case 2: w.covered = true; break;
+        case 3: w.priority = true; break;
+        case 4: toy_menu_interrupt(&menu,&q,&game); break;
+        case 5: --w.today; break;
+        case 6: ++q.readiness; break;
+        case 7: menu.guest = 3046; break;
+        case 8: edge(640,162,false,false); break;
+        }
+        edge(CONFIRM,STRIP,false,false);
+        CHECK(!menu.held.control && !game.pressed);
+        w = f.world;
+        menu.guest = f.menu.guest;
+        day->kitchen.coins = coins;
+        CHECK(!edge(CONFIRM,STRIP,false,true).button.control && SAME(*k,f.quests.kitchen));
+    }
+    // Another real controller action invalidates the pressed price and serial.
+    edge(CONFIRM,STRIP,true,false);
+    ToyPress t = ticket();
+    CHECK(toy_cook(&q,&w,t,(ToyAction){TOY_COLLECT,TOY_PEANUTS,0,t.serial}).status == TOY_DONE);
+    ToyKitchen picked = *k;
+    CHECK(!edge(CONFIRM,STRIP,false,true).button.control && SAME(picked,*k) && day->kitchen.coins == coins);
+    confirm(TM_PREPARE,0,2,18);
+    CHECK(day->kitchen.coins == coins-18 && toy_stock(k,TOY_PEANUTS) == 1);
+    restore(&f);
+
+    f = branch();
+    day->kitchen.coins = INT_MAX;
+    day->kitchen.xp = 2924; // Pickup would also pay the level 10 reward.
+    CHECK(click(CONFIRM,STRIP,TM_PREPARE,TOY_PEANUTS).cooking.status == TOY_REFUSED);
+    CHECK(SAME(*k,f.quests.kitchen) && day->kitchen.coins == INT_MAX);
+    restore(&f);
+
+    f = branch();
+    w.coins_held = coins-17;
+    click(CONFIRM,STRIP,TM_NONE,0);
+    if (shot("short")) CHECK(says("Need coins") && says("18 coins") && says("17 available"));
+    w.coins_held = coins-18;
+    confirm(TM_PREPARE,TOY_PEANUTS,3,18);
+    CHECK(day->kitchen.coins == w.coins_held);
+    // Waiting and holding through readiness cannot spend or collect.
+    edge(CONFIRM,STRIP,true,false);
+    step(900);
+    w.coins_held -= 2;
+    CHECK(!edge(CONFIRM,STRIP,false,true).button.control && !toy_stock(k,TOY_SALT));
+    ++w.coins_held;
+    click(CONFIRM,STRIP,TM_NONE,0);
+    --w.coins_held;
+    confirm(TM_START_SUGAR,TOY_SALT,2,2);
+    CHECK(day->kitchen.coins == w.coins_held);
+    use(2,TM_CANCEL,9107);
+    use(0,TM_CANCEL,TOY_PEANUTS);
+    CHECK(day->kitchen.coins == coins-10 && toy_stock(k,TOY_SALT) == 1 && toy_orders_finished(&q,NULL));
+    restore(&f);
+
+    f = branch();
+    edge(CONFIRM,STRIP,true,false);
+    toy_menu_update(&menu,&q,&w,&game,&art,(ToyMenuInput){.escape=true});
+    CHECK(!menu.open && !edge(CONFIRM,STRIP,false,true).button.control);
+    enter();
+    edge(CONFIRM,STRIP,true,false);
+    w.left = 1;
+    step(1);
+    CHECK(!edge(CONFIRM,STRIP,false,true).button.control && q.phase == TOY_TIMEOUT);
+    CHECK(k->serial == f.quests.kitchen.serial && day->kitchen.coins == coins);
+    CHECK(k->batch[TOY_SEED].did == TOY_PEANUTS && !k->batch[TOY_SEED].ticks && !k->batch[TOY_CAFE].did);
+    restore(&f);
+}
+
+static void choose_next(void)
+{
+    Fork f = branch();
+    int coins = day->kitchen.coins;
+    edge(CONFIRM,STRIP,true,false);
+    CHECK(!edge(DECLINE,STRIP,false,true).button.control && SAME(*k,f.quests.kitchen));
+    w.coins_held = coins-7;
+    click(CONFIRM,STRIP,TM_NONE,0);
+    ToyReply result = click(DECLINE,STRIP,TM_BRITTLE,TOY_PEANUTS);
+    CHECK(result.completed == 2 && !result.spent && !k->batch[TOY_SEED].did);
+    CHECK(day->kitchen.coins == coins && k->batch[TOY_CAFE].ticks == 3600);
+    Fork no_extra = branch();
+    ready(TOY_BRITTLE);
+    confirm(TM_DELIVER,TOY_BRITTLE,2,0);
+    if (shot("no-extra")) CHECK(says("Start Peanuts for quick steps") && !says("Confirm"));
+    w.coins_held = 0;
+    use(0,TM_START,TOY_PEANUTS);
+    ready(TOY_PEANUTS);
+    confirm(TM_PREPARE,TOY_PEANUTS,3,18);
+    restore(&no_extra);
+    use(START,TM_CANCEL,TOY_BRITTLE);
+    CHECK(toy_stock(k,TOY_PEANUTS) == 2 && toy_stock(k,TOY_SALT) == 1 && toy_stock(k,9107) == 1);
+    restore(&f);
+
+    // An over-reserved wallet blocks even a free start in the controller.
+    // Keep the successful pickup; never claim that Brittle started.
+    f = branch();
+    w.coins_held = coins+1;
+    result = click(DECLINE,STRIP,TM_BRITTLE,TOY_PEANUTS);
+    CHECK(result.completed == 1 && result.cooking.status == TOY_REFUSED && !result.spent);
+    CHECK(toy_stock(k,TOY_PEANUTS) == 2 && !k->batch[TOY_CAFE].did && day->kitchen.coins == coins);
+    if (shot("partial")) CHECK(says("Collected: Peanuts") && says("Brittle was not started"));
+    w.coins_held = 0;
+    use(START,TM_START,TOY_BRITTLE);
+    CHECK(!k->batch[TOY_SEED].did);
+    restore(&f);
+
+    f = branch();
+    confirm(TM_BRITTLE_NEXT,TOY_PEANUTS,3,8);
+    step(3600);
+    use(0,TM_COLLECT,TOY_PEANUTS);
+    confirm(TM_DELIVER,TOY_BRITTLE,2,0);
+    CHECK(!k->batch[TOY_SEED].did && toy_stock(k,TOY_PEANUTS) == 1);
+    click(HAND_OVER,STRIP,TM_NONE,0); // A second fresh press must not start a batch.
+    confirm(TM_PREPARE,0,2,18);
+    restore(&f);
+}
+
+static void unpaid_step(void)
+{
+    Fork f = branch();
+    day->kitchen.xp = INT_MAX;
+    CHECK(day_valid(day) && click(HAND_OVER,STRIP,TM_DELIVER,TOY_BRITTLE).cooking.status == TOY_REFUSED);
+    if (shot("xp-pickup")) CHECK(says("XP limit reached") && says("still ready"));
+    day->kitchen.xp -= toy_recipe(TOY_BRITTLE)->xp;
+    CHECK(click(HAND_OVER,STRIP,TM_DELIVER,TOY_BRITTLE).cooking.status == TOY_OWED);
+    CHECK(day->kitchen.xp == INT_MAX && toy_stock(k,TOY_BRITTLE) == 1);
+    if (shot("xp-partial")) CHECK(says("Collected: Peanut Brittle") && says("Delivery unpaid") && says("XP limit reached"));
+    ToyKitchen owed = *k;
+    CHECK(click(640,162,TM_RETRY,TOY_BRITTLE).cooking.status == TOY_OWED && SAME(*k,owed));
+    if (shot("xp-retry")) CHECK(says("XP limit reached") && says("Retry") == 1 && !says("Confirm"));
+    restore(&f);
+
+    f = branch();
+    day->kitchen.coins = INT_MAX;
+    CHECK(click(HAND_OVER,STRIP,TM_DELIVER,TOY_BRITTLE).cooking.status == TOY_OWED);
+    owed = *k;
+    CHECK(owed.owed_unit == TOY_FRAN && owed.owed_recipe == 9126 && owed.owed_bonus == 2 && owed.misses == 2);
+    CHECK(owed.learned == f.quests.kitchen.learned && owed.random == 3545595154u);
+    if (shot("step-owed")) CHECK(says("Collected: Peanut Brittle") && says("Delivery unpaid") && says("Retry") == 1);
+    click(CONFIRM,STRIP,TM_NONE,0);
+    day->kitchen.coins = INT_MAX-82;
+    CHECK(click(640,162,TM_RETRY,TOY_BRITTLE).cooking.status == TOY_OWED && SAME(owed,*k));
+    use(1,TM_START,TOY_SALT);
+    edge(640,162,true,false);
+    CHECK(menu.held.control == TM_RETRY);
+    w.left = 900;
+    step(1800);
+    CHECK(!edge(640,162,false,true).button.control && q.phase == TOY_TIMEOUT);
+    CHECK(k->owed_recipe == owed.owed_recipe && k->random == owed.random && !k->batch[TOY_CAFE].ticks);
+    click(785,638,TM_FINISH,0);
+    click(640,162,TM_NONE,0);
+    if (shot("step-expired")) CHECK(says("Retry") == 1 && says("Orders paused") && says("Ready!"));
+    leave();
+    w.today = 20270107;
+    CHECK(season_date(day,w.today) == SEASON_ENDED);
+    if (season_untold(day)) season_told(day);
+    exchange(2105);
+    CHECK(q.phase == TOY_PAUSED);
+    w.today = q.opened+10000;
+    w.left = 86400*SIM_HZ;
+    CHECK(season_date(day,w.today) == SEASON_STARTED);
+    season_told(day);
+    CHECK(toy_begin(&q,&w));
+    click(640,654,TM_FINISH,0);
+    CHECK(click(1090,278,TM_COLLECT,TOY_SALT).cooking.status == TOY_DONE);
+    CHECK(use(DELIVERY,TM_RETRY,TOY_BRITTLE).cooking.learned == owed.owed_recipe);
+    CHECK(day->kitchen.coins == INT_MAX-9 && !toy_stock(k,TOY_BRITTLE) && toy_orders_finished(&q,NULL));
+    CHECK(k->random == owed.random && k->learned == TOY_ALL);
+    click(640,162,TM_NONE,0);
+    restore(&f);
+}
+
+static ToyReply repeat(int i, bool last)
+{
+    if (quick && i == 2 && seed == 165) interrupted_step();
+    if (quick && i == 2 && shot("prepare"))
+        CHECK(says("1/5") && says("Collect Peanuts. Start Peanuts + Salt.") && says("18 coins") && says("Order for Fran"));
+    if (quick) confirm(TM_PREPARE,TOY_PEANUTS,3,18);
+    else {
+        use(0,TM_COLLECT,TOY_PEANUTS);
+        use(0,TM_START,TOY_PEANUTS);
+        use(1,TM_START,TOY_SALT);
+    }
+    CHECK(k->batch[TOY_SEED].ticks == 3600 && k->batch[TOY_CAFE].ticks == 900);
+    compare(i,0);
+    if (quick && i == 2 && shot("waiting")) CHECK(says("Wait 0:30") && says("Started Salt (10 coins)"));
+    step(900);
+    if (quick && i == 2 && shot("salt")) CHECK(says("2/5") && says("Collect Salt. Start Sugar.") && says("2 coins"));
+    if (quick) confirm(TM_START_SUGAR,TOY_SALT,2,2);
+    else {
+        use(1,TM_COLLECT,TOY_SALT);
+        use(2,TM_START,9107);
+    }
+    compare(i,1);
+    step(900);
+    if (quick && i == 2 && shot("sugar")) CHECK(says("3/5") && says("Collect Sugar.") && says("0 coins"));
+    if (quick) confirm(TM_TAKE_SUGAR,9107,1,0);
+    else use(2,TM_COLLECT,9107);
+    compare(i,2);
+    CHECK(k->batch[TOY_SEED].ticks == 1800 && !toy_offer(&q,&w,TOY_BRITTLE));
+    if (i == 3 && shot("missing")) {
+        CHECK(says("Need: Peanuts × 1") && says("Seed Store") && says("Milk & Cookie Cafe"));
+        CHECK(says("1:00 left") && says("0:30") == 2 && says("Have 1   Use 2"));
+    }
+    if (i == 3) {
+        probe = true;
+        click(292,492,TM_NONE,0);
+        click(640,162,TM_NONE,0);
+        click(CONFIRM,STRIP,TM_NONE,0);
+        click(DECLINE,STRIP,TM_NONE,0);
+        probe = false;
+    }
+    step(1800);
+    if (quick && i == 2 && seed == 165) choose_next();
+    if (quick && i == 2 && shot("choice"))
+        CHECK(says("4/5") && says("Start next Peanuts?") && says("Yes: 8 coins") && says("No: 0 coins"));
+    if (quick && last && shot("last")) CHECK(says("Guaranteed on the next") && !says("Yes:") && says("0 coins"));
+    if (quick) confirm(last ? TM_BRITTLE : TM_BRITTLE_NEXT,TOY_PEANUTS,last ? 2 : 3,last ? 0 : 8);
+    else {
+        use(0,TM_COLLECT,TOY_PEANUTS);
+        CHECK(toy_offer(&q,&w,TOY_BRITTLE));
+        use(START,TM_START,TOY_BRITTLE);
+        if (!last) use(0,TM_START,TOY_PEANUTS);
+    }
+    CHECK(k->batch[TOY_CAFE].ticks == 3600 && k->batch[TOY_SEED].ticks == (last ? 0 : 3600));
+    compare(i,3);
+    if (i == 8 && shot("parallel")) CHECK(says("2:00 left") == 2);
+    step(3600);
+    if (quick && i == 2 && shot("deliver"))
+        CHECK(says("5/5") && says("Collect Brittle. Serve Fran.") && says("0 coins") && says("Collect & serve"));
+    if (i == 7 && shot("ready")) CHECK(says("Collect") >= 2);
+    if (quick) {
+        if (last && seed == 165) unpaid_step();
+        return confirm(TM_DELIVER,TOY_BRITTLE,2,0);
+    }
+    use(START,TM_COLLECT,TOY_BRITTLE);
+    if (last && seed != 74) {
+        if (shot("guarantee")) CHECK(says("10 / 11") && says("Guaranteed on the next") && says("Serve (1)"));
+        debt();
+    }
+    return use(DELIVERY,TM_SERVE,TOY_BRITTLE);
 }
 
 static void discoveries(void)
 {
-    int total = seed == 165 ? 28 : seed == 192 ? 33 : 26;
-    int64_t start = 0;
-    for (int i = 1; i <= total; ++i) {
-        if (i > 1 && k->batch[TOY_SEED].did) use(0,TM_COLLECT,TOY_PEANUTS);
-        use(0,TM_START,TOY_PEANUTS);
-        make(1,TOY_SALT);
-        make(2,9107);
-        CHECK(!toy_offer(&q,&w,TOY_BRITTLE));
-        if (i == 3 && shot("missing")) {
-            CHECK(says("Need: Peanuts × 1") && says("Seed Store") && says("Milk & Cookie Cafe"));
-            CHECK(says("1:00 left") && says("0:30") == 2 && says("Have 1   Use 2"));
-        }
-        if (i == 3) {
-            probe = true;
-            click(292,492,TM_NONE,0);
-            click(640,162,TM_NONE,0);
-            probe = false;
-        }
-        ready(TOY_PEANUTS);
-        use(0,TM_COLLECT,TOY_PEANUTS);
-        if (i == 1) {
-            make(0,TOY_PEANUTS);
-            CHECK(!toy_offer(&q,&w,TOY_BRITTLE));
-            exchange(2090);
-            enter();
-            CHECK(town_level(day->kitchen.xp).number < 13);
-        }
-        CHECK(toy_offer(&q,&w,TOY_BRITTLE));
-        use(START,TM_START,TOY_BRITTLE);
-        if (i < total) use(0,TM_START,TOY_PEANUTS);
-        if (i == 8 && shot("parallel")) CHECK(says("2:00 left") == 2);
-        ready(TOY_BRITTLE);
-        if (i == 7 && shot("ready")) CHECK(says("Collect") >= 2);
-        if (game.fast && i > 1 && i < total) use(0,TM_COLLECT,TOY_PEANUTS);
-        use(START,TM_COLLECT,TOY_BRITTLE);
-        if (seed == 74 && i == 1) CHECK(town_level(day->kitchen.xp).number == 8);
-        if (i == total && seed != 74) {
-            if (shot("guarantee")) CHECK(says("10 / 11") && says("Guaranteed on the next") && says("Serve (1)"));
-            debt();
-        }
+    bool early = seed == 4 || seed == 55;
+    int total = early ? 25 : seed == 165 ? 28 : seed == 192 ? 33 : 26;
+    first_brittle();
+    int64_t start = w.left;
+    enter();
+    for (int i = 2; i <= total; ++i) {
+        int missing = TOY_ALL^k->learned;
+        bool last = !(missing & (missing-1)) && k->misses == 2;
         int misses = k->misses;
-        ToyReply r = use(DELIVERY,TM_SERVE,TOY_BRITTLE);
+        ToyReply r = repeat(i,last);
+        compare(i,4);
         CHECK(r.button.unit == TOY_FRAN && menu.open && menu.page == TM_ORDER);
         CHECK(r.cooking.learned ? !k->misses : k->misses == misses+1);
         if (seed == 192) CHECK(!!r.cooking.learned == (i%3 == 0));
         CHECK(k->misses <= 2 && (k->learned == TOY_ALL) == (i == total));
         if (seed == 165 && i == 25) CHECK(r.cooking.learned == 9127 && r.cooking.paid.jelly == 3);
-        if (i == 1) {
-            if (seed == 74) CHECK(town_level(day->kitchen.xp).number == 8);
-            if (shot("first-recipe")) CHECK(says("Conversation waiting") && says("New recipe: Bread Pudding"));
-            exchange(2092);
-            start = w.left;
-            enter();
-        }
+        CHECK(last == (!early && i == total));
         if (i == total && shot("learned")) CHECK(says("11 / 11") && says("New recipe"));
     }
-    CHECK(served == total && actions == (seed == 165 ? 296 : seed == 192 ? 351 : 274) && repeats == actions+1);
+    CHECK(served == total && actions == 11*(total-1)-!early);
+    CHECK(repeats == 1+(quick ? 5*(total-1) : actions));
+    if (quick) CHECK(100*repeats <= 55*(actions+1));
     CHECK(start-w.left == (total-1)*240*SIM_HZ);
     CHECK(k->serial == (unsigned)(actions+100) && q.goal == 2092111);
     CHECK(!day_built(day,JUICE_LOT) && !day_recipe(day,APPLE));
+    if (early) {
+        CHECK(k->batch[TOY_SEED].did == TOY_PEANUTS && !k->batch[TOY_SEED].ticks && !toy_stock(k,TOY_PEANUTS));
+        if (shot("surplus")) CHECK(says("Peanuts ready in Finish orders") && says("New recipe") && says("11 / 11"));
+        click(785,638,TM_FINISH,0);
+        if (shot("surplus-finish")) CHECK(says("Ready!") && says("Collect") && says("Seed Store"));
+        CHECK(click(534,386,TM_COLLECT,TOY_PEANUTS).cooking.status == TOY_DONE);
+        click(210,638,TM_ORDER,0);
+        CHECK(toy_stock(k,TOY_PEANUTS) == 1);
+    }
+    CHECK(toy_orders_finished(&q,NULL));
     plant(START,TOY_CRANBERRIES);
     int fruit = use(START,TM_COLLECT,TOY_CRANBERRIES).cooking.count;
     CHECK((fruit == 3 || fruit == 4) && (seed != 165 || fruit == 4) && (seed != 192 || fruit == 3));
-    CHECK(k->serial == (unsigned)(actions+102) && q.goal == 2094 && toy_orders_finished(&q,NULL));
-    CHECK(presses == repeats+125);
+    CHECK(k->serial == (unsigned)(actions+102+early) && q.goal == 2094 && toy_orders_finished(&q,NULL));
+    CHECK(presses == repeats+125+3*early);
 }
 
 static void toast(void)
@@ -659,8 +1002,9 @@ static void optional(void)
     probe = false;
 }
 
-static void play(int number, int speed)
+static void play(int number, int speed, bool shortcut)
 {
+    quick = shortcut;
     setup(number,speed);
     FirstDay before = *day;
     lessons();
@@ -668,10 +1012,10 @@ static void play(int number, int speed)
     CHECK(day_valid(day) && SAME(before.wishes,day->wishes) && before.random == day->random);
     CHECK(SAME(before.kitchen.stock,day->kitchen.stock) && SAME(before.kitchen.jobs,day->kitchen.jobs));
     CHECK(SAME(before.season,day->season) && SAME(before.learned,day->learned));
-    fprintf(stderr,"width=%d speed=%d seed=%d menu_presses=%d 2092_presses=%d 2092_actions=%d "
-            "brittle=%d learned=%d serial=%u coins=%d xp=%d jelly=%d\n",view.width,speed,seed,presses,
+    fprintf(stderr,"width=%d speed=%d seed=%d quick=%d menu_presses=%d 2092_presses=%d 2092_actions=%d "
+            "brittle=%d learned=%d serial=%u coins=%d xp=%d jelly=%d\n",view.width,speed,seed,quick,presses,
             repeats,actions,served,k->learned,k->serial,day->kitchen.coins,day->kitchen.xp,day->jelly);
-    optional();
+    if (!quick && seed != 4 && seed != 55) optional();
     city_free(game.city);
     game.city = NULL;
 }
@@ -696,7 +1040,8 @@ int main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1],"--pictures")) pictures = argv[2];
     CHECK(argc == 1 || trace || pictures);
     if (trace) puts("width\tspeed\tseed\tprobe\tpress\tgoal\tline\tx\ty\tbutton\tdid\tunit\tresult\tserial"
-                    "\tcoins\txp\tjelly\tnew\tmask\tmisses\trng\ttick\tbefore\tafter\towed_unit\towed_recipe\towed_bonus");
+                    "\tcoins\txp\tjelly\tnew\tmask\tmisses\trng\ttick\tbefore\tafter\towed_unit\towed_recipe\towed_bonus"
+                    "\tmethod\tdone\tspent\tpeanuts\tsalt\tsugar\tbrittle\tseed_job\tseed_ticks\tcafe_job\tcafe_ticks\treceipt");
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN | FLAG_MSAA_4X_HINT);
     InitWindow(VIEW_W,VIEW_H,"Holiday kitchen");
@@ -706,9 +1051,11 @@ int main(int argc, char **argv)
         view = viewport_fit(width,width*9/16);
         if (graphics) window();
         for (int speed = 1; speed <= 20; speed *= 20) {
-            play(165,speed);
-            play(192,speed);
-            play(74,speed);
+            const int seeds[] = {165,192,74,4,55};
+            for (size_t i = 0; i < sizeof seeds/sizeof seeds[0]; ++i) {
+                play(seeds[i],speed,false);
+                play(seeds[i],speed,true);
+            }
         }
     }
     if (!graphics) return 77;

@@ -1902,6 +1902,29 @@ café (9044). The five visitors are Fran and Elf 1–4 (3046/3047/3048/3050).
 The trial uses the first eligible recipient unless the player selects an
 irritable visitor. A pending delivery always keeps its original recipient.
 
+**Quick steps** appear only on Current order during 2092, after row 687.
+Start Peanuts alongside the first Brittle in 2090 to have a batch ready.
+Otherwise start Peanuts manually. The strip previews the next actions and
+price; the header names the recipient. Each row needs a separate release:
+
+| Earliest time | Actions confirmed together | Coins |
+|---|---|---:|
+| 0:00 | Collect Peanuts if still at the Seed Store. Start Peanuts and Salt. | 18 |
+| 0:30 | Collect Salt and start Sugar. | 2 |
+| 1:00 | Collect Sugar. | 0 |
+| 2:00 | Collect Peanuts and start Brittle. Choose whether to start the next Peanuts. | 0 or 8 |
+| 4:00 | Collect Brittle and serve the visitor. | 0 |
+
+With ten recipes and two misses the last card is guaranteed, so step four
+omits the extra Peanuts. If an earlier delivery wins, pick up any extra
+Peanuts in **Finish orders**. Manual controls stay available throughout.
+Changing the order, recipient, price choice, wallet or reservations during
+a press cancels it. Every action goes through `toy_cook`. A refusal or
+unpaid delivery ends that press. `ToyReply.completed` and `spent` report
+the committed actions and gross cost; `cooking` reports the last attempt.
+Nothing waits in a queue. At the shared XP limit a pickup or reward can
+remain blocked; the kitchen keeps the batch or unpaid portion.
+
 Start with a zeroed `ToyMenu` per town. Use `toy_menu_panel` to draw or hit-test,
 `toy_menu_update` for pointer edges and Escape. Keep the active menu modal.
 Call `toy_menu_interrupt` on focus, viewport, reservation or target changes.
@@ -1913,19 +1936,25 @@ button resumes unfinished orders after restoration. The test supplies
 placement, exchange and mood callbacks separately from cooking input.
 
 The 640×360, 960×540 and 1280×720 replays use integer screen positions at
-1× and 20×. For each run, count `probe=0`, `goal=2092`, `line=0` after the
-introductory exchange: one entry plus 296/351 actions gives **297/352
-presses** for seeds 165/192. Each repeat stays open through service. The
-first Brittle serving and one overlapping peanut start belong to 2090.
-Goal 2092 takes 108/128 simulated minutes. Seed 74 also serves the first
-Brittle while still level 8 and learns all eleven in 26 servings.
+1× and 20×. Filter `--trace` by width, speed, seed and `method`, then count
+`probe=0`, `goal=2092`, `line=0`. Each route includes one entry. The test
+compares the two methods after every step: holiday stock, timers, serial,
+RNG, discoveries, progress, coin balance, XP, jelly and elapsed ticks.
 
-Through the first berry pickup the menu counts are **422/477** for 165/192.
-These include navigation and placement requests. Exclude map confirmations,
-dialogue, scripted handoffs, interrupted presses and optional checks. The
-quiet gap before each conversation can run only on the free map: keeping
-the menu open through production adds 50 seconds to the controller timings
-above. The trial stops before the chase.
+| Seed | 2092 manual presses | Quick presses | Wait | First berry pickup, manual / quick presses |
+|---|---:|---:|---:|---:|
+| 74 | 275 | 126 | 100 min | 400 / 251 |
+| 165 | 297 | 136 | 108 min | 422 / 261 |
+| 192 | 352 | 161 | 128 min | 477 / 286 |
+| 4, 55 | 265 | 121 | 96 min | 393 / 249 |
+
+Seed 74 serves the first Brittle at level 8. Seeds 4 and 55 finish early
+and include three more presses for the spare Peanuts after 2092. Totals
+through the first berry pickup include navigation and placement requests.
+They exclude map confirmations, dialogue, scripted handoffs, interrupted
+presses and optional checks. The quiet gap before each conversation can
+run only on the free map: keeping the menu open through production adds
+50 seconds to the controller timings above. The trial stops before the chase.
 
 ### Toy Factory conversations · hidden trial (HEX-791)
 
@@ -2960,7 +2989,8 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
 | Toy Factory quest controller, dialogue and endings | `src/core/toy_quests.{h,c}`, `tests/toy_quests_test.c`, `CMakeLists.txt` | HEX-791 · [Trial, inputs, measurements and integration](#toy-factory-quests--isolated-trial-hex-791). Core only. |
 | Toy Factory conversations, portrait roles and objectives | `src/toy_lines.{h,c}`, `src/ui/toy_dialogue.{h,c}`, `tests/toy_lines_test.c`, `CMakeLists.txt` | HEX-791 · [Script, controls, checks and portrait wiring](#toy-factory-conversations--hidden-trial-hex-791). Hidden trial only. |
-| Holiday kitchen and Toy Factory panel input | `src/ui/{toy_menu,toy_panels}.{h,c}`, `tests/{toy_menu,toy_panels}_test.c`, `CMakeLists.txt` | HEX-791 · [Menu controls](#holiday-kitchen-menu--isolated-trial-hex-791) and [combined trial](#toy-factory-panels--combined-trial-hex-791). Hidden tests only. |
+| Holiday kitchen, quick steps and pointer replay | `src/ui/toy_menu.{h,c}`, `tests/toy_menu_test.c`, `CMakeLists.txt` | HEX-791 · [Isolated menu and repeat measurements](#holiday-kitchen-menu--isolated-trial-hex-791). |
+| Toy Factory panel input | `src/ui/toy_panels.{h,c}`, `tests/toy_panels_test.c`, `CMakeLists.txt` | HEX-791 · [Combined trial](#toy-factory-panels--combined-trial-hex-791). Hidden tests only. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
