@@ -348,7 +348,7 @@ static void back(Game *game)
         if (restore || prop) {
             game->message_time = 0;
             // Automatic expiry leaves the date change for input to consume.
-            if (prop && !season_looks[game->day.season.id].label) game->panel = NO_PANEL;
+            if (prop && !game->day.season.closed && !season_can_place(&game->day)) game->panel = NO_PANEL;
             else if (prop && game->day.season.closed) game->panel = SEASON_PANEL;
             else resume_panel(game,restore ? BUILD_PANEL : SEASON_PANEL);
         }
@@ -476,6 +476,7 @@ void editor_cake(Game *g, const Art *art, ActionType action)
 
 void editor_save_failed(Game *game, bool switching)
 {
+    if (game->panel == SEASON_PANEL) game->pressed = false;
     bool retry = game->panel == SAVE_ERROR_PANEL;
     if (!retry) game->save_return = game->panel;
     game->panel = SAVE_ERROR_PANEL;
@@ -537,6 +538,7 @@ void editor_action(Game *game, Action action)
     }
     if (game->panel == SEASON_PANEL && game->season_menu && action.type == ACT_CLOSE) {
         game->season_menu = false;
+        game->games_panel.replay = (GamesReport){0};
         game->cue = CUE_CLOSE;
         return;
     }
@@ -557,7 +559,10 @@ void editor_action(Game *game, Action action)
             }
             if (game->talk_scene == season_scene(&game->day)) season_finish_scene(game);
             else if (season_scene_done(&game->day,game->talk_scene)) game->dirty = true;
-            resume_panel(game,game->talk_return);
+            Panel next = game->talk_return;
+            if (next == SEASON_PANEL && game->talk_scene == TALK_GAMES_WIN && game->day.season.closed)
+                next = NO_PANEL;
+            resume_panel(game,next);
             game->cue = CUE_CLOSE;
         }
         return;

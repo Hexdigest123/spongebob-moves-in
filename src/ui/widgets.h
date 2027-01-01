@@ -40,6 +40,7 @@ void ui_text_left(const Ui *ui, Font font, const char *text, Vector2 at, float s
 void ui_image(const Ui *ui, Texture2D tex, Rectangle dest, Color tint, bool shadow);
 /* The portrait of a resident as they're dressed now. */
 Texture2D ui_person(const Ui *ui, int who);
+float ui_figure_aspect(int who); // Shape of the usual portrait before atlas packing.
 /* Stretched into the box with the true shape of the usual one. Outfits have their own shape. */
 void ui_figure(const Ui *ui, int who, Rectangle box, Color tint);
 void ui_facing_image(const Ui *ui, int kind, int facing, Rectangle dest, Color tint);

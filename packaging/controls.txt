@@ -347,6 +347,18 @@ take it, then place it from Build > Decor > Storage. At local midnight after
 January 6 the shooter stops loading and jobs finish. Collect their rewards
 in town or let the next event collect them for you. If your wallet is full,
 the pay waits for room. Your gifts stay, and the event returns next December.
+From May 23 to June 23, once Squilliam lives in town, click Games below Home.
+Choose a spot for Full of Health. Click Serve & standings, choose a resident
+and a can, then click Serve. Squilliam judges. The shop holds 16 cans and
+refills one every 70 minutes. Refills and fullness use real time even at 20x.
+Use Prev/Next, the arrow keys, Page Up/Down or the wheel to turn pages.
+From June 19 to 22, the top 4, then 3, 2 and 1 advance at local midnight.
+Today's Gilded Doorknobs count first. Ties go to the higher total, then the
+first to reach it, then cast order. The gaps use the cans on the shelves.
+Eliminated residents can still earn town prizes. Click Results to look back.
+X or Esc returns to the prizes and leaves an unfinished report for later.
+Claim Anchor Arms at 1,500 and the Coliseum at 3,000. A winner earns the town
+a Gilded Torch on June 23. Place prizes from Build > Decor > Storage.
 A town that has had an event is saved as BBF1. Back up before switching to an
 earlier build, which cannot open it.
 Sandbox > Build > Seasons has 14 winter decorations and a Games page with nine

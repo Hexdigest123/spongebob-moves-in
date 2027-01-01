@@ -17,12 +17,23 @@ typedef struct {
     const char *menu_label;
     void (*menu)(Ui *ui); // ACT_SEASON_OPTION with a stable value. X / Esc is shared.
     void (*option)(Game *g, int value);
+    void (*sides)(const Ui *ui, Rectangle left, Rectangle right); // Around a lone menu card.
+    bool (*menu_ready)(const FirstDay *day);
+    void (*enter)(Game *g); // On opening, and on a change of date while open.
+    int (*page)(const Game *g, int direction); // Option value for arrows/wheel, zero at the end.
     // Optional wardrobe award. Same threshold and saved claim bit as the
     // other awards. Its owner supplies the transaction, including duplicates.
     int outfit_key, outfit; // Reward key + 1 (zero disables), Outfit
     bool (*claim_outfit)(FirstDay *day, int key);
 } SeasonLook;
 extern const SeasonLook season_looks[SEASON_COUNT];
+
+static inline bool season_menu_ready(const FirstDay *d)
+{
+    const SeasonLook *look = &season_looks[d->season.id];
+    return look->menu && look->menu_label && !d->season.closed &&
+           (!look->menu_ready || look->menu_ready(d));
+}
 
 typedef struct {
     const char *name;

@@ -155,6 +155,11 @@ enum { GIFT_TICKS = 90, GIFT_CATCH = 10, SPRITZ_TICK = 29 };
 enum { CAKE_TOSS_TICKS = 10, CAKE_BURST_TICKS = CAKE_TOSS_TICKS + 36 };
 typedef struct { int food, left; Vector2 from; } GiftReaction;
 typedef struct {
+    int diner, can; // Resident + 1 anchors the selected page, even after reordering.
+    int notified, quiet;
+    GamesReport replay; // A second look at acknowledged results. Unread news lives in FirstDay.
+} GamesPanel;
+typedef struct {
     int food, left;
     Vector2 from;
     Payout paid;
@@ -241,6 +246,7 @@ typedef struct {
     bool season_prop; // The building of an event is being placed for the first time.
     int season_focus, season_panel_date; // Anchor task + 1 and last date handled (-1 closed). Never saved.
     bool season_menu; // The event's own page inside SEASON_PANEL.
+    GamesPanel games_panel;
     int worker, party_ticks, decor_index, sky_ticks;
     int local_date; // YYYYMMDD, or 0 when the system calendar is unavailable.
     int class_kind, class_guests;

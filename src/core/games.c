@@ -254,7 +254,7 @@ bool games_news(const FirstDay *day)
     return g->reading.round || (g->shown < g->round && g->first != GAMES_OVER);
 }
 
-static GamesReport report(const FirstDay *day)
+GamesReport games_latest(const FirstDay *day)
 {
     GamesReport news = {.round=day->games.round};
     int who[RESIDENT_COUNT], count = games_results(day,who);
@@ -269,7 +269,7 @@ static GamesReport report(const FirstDay *day)
 const GamesReport *games_read(FirstDay *day)
 {
     if (!games_news(day)) return NULL;
-    if (!day->games.reading.round) day->games.reading = report(day);
+    if (!day->games.reading.round) day->games.reading = games_latest(day);
     return &day->games.reading;
 }
 
@@ -422,7 +422,7 @@ static bool report_valid(const FirstDay *day)
     const Games *g = &day->games;
     const GamesReport *r = &g->reading;
     if (!r->round || r->round == g->round) {
-        GamesReport expected = r->round ? report(day) : (GamesReport){0};
+        GamesReport expected = r->round ? games_latest(day) : (GamesReport){0};
         return (!r->round || (r->round > g->shown && g->first != GAMES_OVER)) &&
                !memcmp(r,&expected,sizeof expected);
     }

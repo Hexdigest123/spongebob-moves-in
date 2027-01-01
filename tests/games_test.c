@@ -57,28 +57,7 @@ static void towns(void)
     CHECK(day_valid(&day) && day_population(&day) == 5 && day_present(&day,SQUILLIAM));
     small = day;
 
-    static const Object sites[] = {
-        {ROCK_HOME,15,1}, {NET_STORE,12,5}, {JUDY_HOME,24,13}, {HARRY_HOME,26,13}, {JAIL,9,9}, {GOO_SIGN,16,4},
-        {CINEMA,23,17}, {TREEDOME,18,0}, {POLICE_STATION,25,0}, {ANCHOR_HOME,28,0}, {BOATING_SCHOOL,0,9},
-        {PUFF_HOME,0,16}, {MUSEUM,0,20}, {CHUM_BUCKET,0,29}, {FLOWER_SHOP,31,0}, {CHUMINATOR,4,29}
-    };
-    day.kitchen.xp = passport_xp(PASSPORT_LAST);
-    for (size_t i = 0; i < sizeof sites/sizeof *sites; ++i) build(sites[i].kind,sites[i].x,sites[i].y);
-    day.larry_met = 1;
-    day.kelp_harvests = 4;
-    day.kitchen.stock[FOOD_KELP] = 8;
-    day.kitchen.stock[POTATO] = 10;
-    day.kitchen.stock[TOAST] = 1;
-    day.wishes[KRABS].food = TOAST;
-    CHECK(day_deliver(&day,KRABS,0,NULL));
-    build(GYM,0,25);
-    // What Plankton did before he built his robots
-    day.chum_made = day.chum_served = day.lab_done = day.work_done[PLANKTON] = day.wishes[PLANKTON].served = 1;
-    CHECK(day_welcome_gene(&day) && day_welcome_neptune(&day));
-    // Everybody else, and whoever joins the cast after this was written.
-    for (int who = 0; who < RESIDENT_COUNT; ++who)
-        if (!day_present(&day,who) && day_unlocked(&day,day_home_lot(who))) move_in(who);
-    CHECK(day_valid(&day) && day_population(&day) >= 25);
+    games_full_town(&day);
     full = day;
 }
 

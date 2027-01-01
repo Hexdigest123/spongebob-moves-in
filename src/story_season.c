@@ -46,6 +46,10 @@ static void turn_page(Game *g)
     if (change != SEASON_SAME) {
         g->season_focus = 0;
         g->season_menu = false;
+        g->games_panel = (GamesPanel){0};
+    } else if (g->season_menu && season_running(d)) {
+        const SeasonLook *look = &season_looks[d->season.id];
+        if (look->enter && season_menu_ready(d)) look->enter(g);
     }
     if (change != SEASON_ENDED) {
         g->dirty |= change != SEASON_SAME || won;
@@ -233,12 +237,30 @@ static void speak(Game *g)
     story_talk(g,scene);
     // The panel then shows what comes next. The first launch is a click on the shooter.
     const SeasonGoal *goal = season_goal(&g->day);
+    // On June 19, let the second half of 2303 follow 2301 before offering the board.
+    if (scene == TALK_GAMES_MISSED || (scene == TALK_GAMES_CANS && g->day.games.round == 1)) return;
     if (g->panel == TALK_PANEL && season_running(&g->day) && season_looks[g->day.season.id].label &&
         !(goal && goal->type == GOAL_LAUNCH)) {
         g->season_focus = 0;
         g->season_menu = false;
         g->talk_return = SEASON_PANEL;
     }
+}
+
+static void offer_results(Game *g, int ticks)
+{
+    const FirstDay *d = &g->day;
+    if (d->season.id != SEASON_GAMES || !season_running(d) || !season_menu_ready(d) ||
+        !games_news(d) || d->games.round == g->games_panel.notified || season_untold(d) ||
+        g->message_time > 0 || g->pending_talk || g->level_ticks || g->discovery_ticks ||
+        g->activity_open || cake_airborne(g)) return;
+    // Give the returning player a second on the free map. Esc leaves an
+    // unread report available on the board without forcing it open again.
+    g->games_panel.quiet += ticks;
+    if (g->games_panel.quiet < SIM_HZ) return;
+    g->games_panel.quiet = 0;
+    season_action(g,(Action){ACT_SEASON,0});
+    season_action(g,(Action){ACT_SEASON_MENU,SEASON_GAMES});
 }
 
 static bool farewell_due(const FirstDay *d)
@@ -283,6 +305,8 @@ void season_live(Game *g, int ticks, bool waiting)
     if (calm(g,waiting) && !farewell_due(&g->day)) turn_page(g);
     street(g,ticks);
     if (calm(g,waiting)) speak(g);
+    if (calm(g,waiting)) offer_results(g,ticks);
+    else g->games_panel.quiet = 0;
 }
 
 /* ---- the player ----------------------------------------------------------- */
@@ -437,7 +461,7 @@ void season_action(Game *g, Action action)
     bool open = g->panel == SEASON_PANEL;
     if (open && season_refresh_panel(g)) return;
     if (open && g->season_menu) {
-        if (action.type == ACT_SEASON_OPTION && look->option && season_running(d) && !d->season.closed)
+        if (action.type == ACT_SEASON_OPTION && look->option && season_running(d) && season_menu_ready(d))
             look->option(g,action.value);
         return;
     }
@@ -454,8 +478,9 @@ void season_action(Game *g, Action action)
         g->cue = CUE_OPEN;
         break;
     case ACT_SEASON_MENU:
-        if (open && look->menu && action.value == d->season.id && season_running(d) && !d->season.closed) {
+        if (open && season_menu_ready(d) && action.value == d->season.id && season_running(d)) {
             g->season_menu = true;
+            if (look->enter) look->enter(g);
             g->cue = CUE_OPEN;
         }
         break;

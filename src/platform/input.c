@@ -358,8 +358,14 @@ static bool season_keys(Game *game, const Art *art, bool inside)
     int direction = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_PAGE_UP) || wheel > 0 ? -1 :
                     IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_PAGE_DOWN) || wheel < 0 ? 1 : 0;
     if (direction) {
-        int anchor = season_helper_page(game,direction);
-        if (anchor) editor_action(game,(Action){ACT_SEASON_PAGE,anchor});
+        if (game->season_menu) {
+            const SeasonLook *look = &season_looks[game->day.season.id];
+            int option = look->page ? look->page(game,direction) : 0;
+            if (option) editor_action(game,(Action){ACT_SEASON_OPTION,option});
+        } else {
+            int anchor = season_helper_page(game,direction);
+            if (anchor) editor_action(game,(Action){ACT_SEASON_PAGE,anchor});
+        }
         return true;
     }
     if (!inside || (!IsKeyPressed(KEY_ENTER) && !IsKeyPressed(KEY_KP_ENTER))) return false;

@@ -11,7 +11,7 @@ static time_t midnight;
 static Vector2 pointer;
 static bool next_frame(Game *g, bool *writable);
 
-static void prepare_town(Game *g, bool city)
+static inline void prepare_town(Game *g, bool city)
 {
     game_init(g);
     g->mode = STORY;

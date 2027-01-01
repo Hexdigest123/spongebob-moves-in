@@ -67,6 +67,7 @@ typedef enum {
 GamesLine games_line(const FirstDay *day);     // What separates the last one who goes on from the next
 
 bool games_news(const FirstDay *day);          // The player hasn't seen this round yet, nor the results before it.
+GamesReport games_latest(const FirstDay *day); // Revisit the latest finish without changing the saved news.
 const GamesReport *games_read(FirstDay *day); // Saves the displayed results until acknowledged
 bool games_seen(FirstDay *day, int round);     // Only acknowledge the report that was displayed
 int games_results(const FirstDay *day, int who[RESIDENT_COUNT]); // The competition before, best first

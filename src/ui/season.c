@@ -143,6 +143,7 @@ static Step next_step(const Game *g, const SeasonGoal *goal)
     case GOAL_WOOD:
         return (Step){"A new piece washes up every few minutes. Pick it up on the sand.","Town finds",{ACT_FINDS,0}};
     case GOAL_PLACE:
+        if (!season_can_place(d)) return (Step){.hint="The building is no longer available."};
         return (Step){"It's free. Choose any clear spot, and move it whenever you like.","Choose spot",{ACT_SEASON_PLACE,0}};
     case GOAL_LAUNCH:
         if (winter) return (Step){"Click the shooter to launch the first bottle.","Find shooter",{ACT_SEASON_FIND,0}};
@@ -414,7 +415,7 @@ static void helper_cards(Ui *ui)
     for (int i = 0; i < SEASON_HANDS; ++i) all_busy &= d->season.jobs[i].task != 0;
     int first = list.page*HELPERS;
     int cards = list.count-first < HELPERS ? list.count-first : HELPERS;
-    bool menu = look->menu && look->menu_label && !d->season.closed;
+    bool menu = season_menu_ready(d);
     float width = HELPER_WIDTH+14;
     int slots = cards+(menu && cards < HELPERS);
     float left = goal_box.x+(HELPERS-slots)*width/2;
@@ -424,11 +425,20 @@ static void helper_cards(Ui *ui)
         const SeasonDef *def = season_def(d);
         float x = cards ? left+cards*width+HELPER_WIDTH/2 : 640;
         Rectangle r = {x-HELPER_WIDTH/2,HELPER_TOP,HELPER_WIDTH,HELPER_HEIGHT};
+        if (ui->draw && !cards && look->sides) {
+            Rectangle a = r, b = r;
+            a.x -= width;
+            b.x += width;
+            box(ui,a,UI_BARK,3);
+            box(ui,b,UI_BARK,3);
+            look->sides(ui,a,b);
+        }
         box(ui,r,UI_BARK,3);
         Texture2D image = def->prop ? ui->art->objects[def->prop] : ui->art->ui[look->button];
         ui_image(ui,image,(Rectangle){x-86,r.y+12,172,108},WHITE,true);
         label(ui,def->prop ? catalog[def->prop].name : def->name,x,r.y+144,r.width-30,24,UI_CREAM);
-        if (!menu) label(ui,d->season.closed ? "Event over" : "No jobs available",x,r.y+194,300,21,UI_AQUA);
+        if (!menu) label(ui,d->season.closed ? "Event over" : look->menu ? "Follow the goal above" :
+                         "No jobs available",x,r.y+194,300,21,UI_AQUA);
     }
     if (menu) {
         Rectangle r = cards < HELPERS ? (Rectangle){left+cards*width+36,HELPER_TOP+168,284,60} :

@@ -85,6 +85,15 @@ Texture2D ui_person(const Ui *ui, int who)
     return resident_picture(ui->art,&ui->game->day,who,FACE_NORMAL);
 }
 
+float ui_figure_aspect(int who)
+{
+    return who == DAVE || who == JUDY || who == HARRY || who == PLANKTON || who == GENE ||
+           is_household(who) ? .5f :
+           who == PEARL ? 1.f : who == SANDY ? .97f :
+           who == BILL ? .36f : who == SQUIDWARD || who == SQUILLIAM ? .43f :
+           who == PATRICK ? .84f : .8f;
+}
+
 void ui_figure(const Ui *ui, int who, Rectangle box, Color tint)
 {
     Texture2D tex = ui_person(ui,who);

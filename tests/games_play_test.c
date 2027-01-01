@@ -82,6 +82,10 @@ static void listen(int scene, int lines)
         CHECK(game.panel == TALK_PANEL && game.talk_index == i);
         editor_action(&game,(Action){ACT_TALK_NEXT,0});
     }
+    if (season_running(d) && scene != TALK_GAMES_MISSED && !(scene == TALK_GAMES_CANS && d->games.round == 1)) {
+        CHECK(game.panel == SEASON_PANEL && !game.season_menu);
+        editor_action(&game,(Action){ACT_CLOSE,0});
+    }
     CHECK(game.panel == NO_PANEL && !story_line(scene,lines));
     reload();
 }
