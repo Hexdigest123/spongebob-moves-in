@@ -1293,6 +1293,11 @@ the longest possible fullness from his requested meal at the current
 speed with the active time left. If they reach the deadline, it warns
 about a retry and suggests 20x only when that could help. After timeout
 the next shake starts a new pair (`src/ui/tasks.c`, `tests/kelp_quest_test.c`).
+For a Kelp Shake wish, the journal follows the earliest batch at any
+stand. If the tray is empty, it points to collection, blending or growing
+kelp. **Find Dave** stays available during visits. Wait for him to come
+outside, or follow the sign to serve him during a Goo Lagoon stroll.
+The last shake reserved for Dave still counts as a serving for him.
 Each shake pays 55 coins and 1 XP plus the usual bonus and
 gives 240 seconds of fullness. Dave grows green fur on the second shake.
 After he recovers, claim the partners’ gift once: 100 coins, 25 XP and 1 jelly.

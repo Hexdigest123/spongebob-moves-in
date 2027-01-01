@@ -1,13 +1,10 @@
+#include "dish_town.h"
+#include "core/selling.h"
 #include "editor.h"
 #include "ui/widgets.h"
 
-#include <stdio.h>
-#include <stdlib.h>
+#include <limits.h>
 #include <string.h>
-
-#define CHECK(expr) do { if (!(expr)) { \
-    fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr); exit(EXIT_FAILURE); \
-} } while (0)
 
 static Game game;
 static Art art;
@@ -28,7 +25,7 @@ static void click(int x, int y, ActionType type, int value)
 static void journal(void)
 {
     editor_action(&game,(Action){ACT_GUIDE,0});
-    CHECK(game.panel == TASK_PANEL && game.quest_page == 0);
+    CHECK(game.panel == TASK_PANEL && game.quest_page == (request_progress(&game.day) >= 0 ? REQUEST_PAGE : 0));
     click(280,75,ACT_QUEST_PAGE,KELP_PAGE);
     CHECK(game.quest_page == KELP_PAGE);
 }
@@ -127,6 +124,115 @@ static void timing_hint(void)
     game.day = before;
 }
 
+static void no_drag(const char *text)
+{
+    FirstDay before = game.day;
+    const char *hint = ui_tasting_hint(&game);
+    CHECK(strstr(hint,text) && !strstr(hint,"Drag"));
+    CHECK(!memcmp(&before,&game.day,sizeof before));
+}
+
+static FirstDay shake_wish(void)
+{
+    FirstDay ready = dish_town();
+    ready.kelp_furry = ready.kelp_recovered = 0;
+    ready.shakes_served = ready.kitchen.stock[KELP_SHAKE] = 1;
+    ready.shake_window[DAVE] = SHAKE_WINDOW;
+    ready.wishes[DAVE].food = KELP_SHAKE;
+    return ready;
+}
+
+static void away_hint(void)
+{
+    FirstDay ready = shake_wish();
+    FirstDay *d = &game.day;
+    *d = ready;
+    d->dave_rent = 0;
+    d->visits[DAVE] = VISIT_TICKS;
+    reload();
+    journal();
+    CHECK(day_hungry(d,DAVE) && !resident_available(&game,DAVE));
+    no_drag("at home");
+    click(1000,569,ACT_RESIDENT,DAVE);
+    CHECK(game.panel == TASK_PANEL);
+
+    *d = ready;
+    CHECK(day_movie_start(d) && day_work_enter(d,DAVE));
+    reload();
+    journal();
+    no_drag("cinema");
+    *d = ready;
+    CHECK(day_school_start(d,FIELD_TRIP,1<<DAVE));
+    no_drag("field trip");
+    *d = ready;
+    CHECK(day_lagoon_visit(d,DAVE));
+    no_drag("reach Goo Lagoon");
+    CHECK(day_step(d,LAGOON_TRAVEL));
+    no_drag("Goo Lagoon sign");
+    CHECK(day_lagoon_return(d));
+    no_drag("return from Goo Lagoon");
+
+    *d = ready;
+    reload();
+    journal();
+    game.walkers[DAVE].phase = EXIT_HOUSE;
+    no_drag("come outside");
+    game.walkers[DAVE].phase = STROLL;
+    game.receiving[DAVE].left = 1;
+    no_drag("gift");
+    game.receiving[DAVE].left = 0;
+    d->kitchen.coins = INT_MAX;
+    no_drag("reward");
+}
+
+static void restock_hint(void)
+{
+    FirstDay *d = &game.day;
+    *d = shake_wish();
+    // Lunch for Two holds the wish even after the last drink is sold.
+    unsigned pair = (1u<<KRABS) | (1u<<DAVE);
+    d->kitchen.stock[d->wishes[KRABS].food] = 1;
+    CHECK(day_request_accept(d,pair,request_preview(d,pair,NULL)));
+    CHECK(day_sell(d,KELP_SHAKE,1));
+    reload();
+    journal();
+    FirstDay empty = *d;
+    d->kitchen.coins = 0;
+    no_drag("12 coins");
+    *d = empty;
+    for (int i = 0; i < day_slots(d,FARM); ++i) CHECK(day_start(d,job_slot(FARM,i),LETTUCE));
+    no_drag("Free a garden plot");
+    *d = empty;
+    no_drag("Find Seed Shop");
+    int plot = job_slot(FARM,0);
+    CHECK(day_start(d,plot,FOOD_KELP));
+    no_drag("grow");
+    CHECK(day_step(d,d->kitchen.jobs[plot].ticks));
+    no_drag("Harvest");
+    CHECK(day_collect(d,plot));
+    no_drag("blend a Kelp Shake");
+    click(1000,475,ACT_FIND,KELPSHAKE);
+    story_click(&game,game.find_index);
+    click(1064,358,ACT_START_JOB,KELP_SHAKE);
+    int slot = job_slot(SHAKE_BAR,0);
+    reload();
+    journal();
+    no_drag("Wait for the blender");
+    CHECK(day_step(d,d->kitchen.jobs[slot].ticks));
+    no_drag("collect Dave's Kelp Shake");
+    CHECK(day_collect(d,slot));
+    reload();
+    journal();
+    CHECK(civilian_reserved(d,KELP_SHAKE) && request_pending(d,DAVE));
+    CHECK(strstr(ui_tasting_hint(&game),"Drag a Kelp Shake"));
+    click(1000,569,ACT_RESIDENT,DAVE);
+    CHECK(game.panel == NO_PANEL && game.focus_who == DAVE);
+    Vector2 shake = meal_center(&game,KELP_SHAKE);
+    click(shake.x,shake.y,ACT_MEAL,KELP_SHAKE);
+    story_drop(&game,DAVE);
+    CHECK(d->kelp_furry && !d->kitchen.stock[KELP_SHAKE] && request_progress(d) == 1);
+}
+
 int main(void)
 {
     setup();
@@ -205,5 +311,7 @@ int main(void)
     CHECK(hit(1000,634).type == ACT_BLOCK);
     editor_action(&game,(Action){ACT_KELP_CLAIM,0});
     CHECK(d->kelp_reward && d->kitchen.coins == coins+100 && d->kitchen.xp == xp+25 && d->jelly == jelly+1);
+    away_hint();
+    restock_hint();
     return 0;
 }

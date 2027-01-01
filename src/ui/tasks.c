@@ -1,4 +1,5 @@
 #include "ui/widgets.h"
+#include "core/demand.h"
 #include "core/level.h"
 #include "core/quests.h"
 
@@ -988,6 +989,46 @@ static void kelp_shop(Ui *ui)
         hint,d->shakes_made >= 2,label,target);
 }
 
+static const char *restock_shake(const Game *g)
+{
+    const FirstDay *d = &g->day;
+    int shake = remaining(g,KELP_SHAKE);
+    if (shake == 0) return "Use Find stand to collect Dave's Kelp Shake.";
+    if (shake > 0) return "Wait for the blender, then collect Dave's shake.";
+    if (ui_recipe_ready(g,KELP_SHAKE)) return "Use Find stand to blend a Kelp Shake for Dave.";
+
+    int kelp = remaining(g,FOOD_KELP);
+    if (kelp == 0) return "Harvest the Kelp for Dave's shake.";
+    if (kelp > 0) return "Wait for the Kelp to grow, then harvest it.";
+    if (d->kitchen.coins < recipes[FOOD_KELP].price)
+        return TextFormat("Save up %d coins to plant Kelp for Dave.",recipes[FOOD_KELP].price);
+    if (!original_has_space(d,FARM)) return "Free a garden plot, then plant Kelp.";
+    return "Use Find Seed Shop to plant Kelp for Dave's shake.";
+}
+
+static const char *shake_wish_hint(const Game *g)
+{
+    const FirstDay *d = &g->day;
+    if (!d->kitchen.stock[KELP_SHAKE]) return restock_shake(g);
+    bool beach = lagoon_busy(d,DAVE) && d->lagoon.phase == LAGOON_STROLL;
+    if (!beach && !resident_available(g,DAVE)) {
+        if (d->movie && day_job(d,DAVE).phase == WORK_INSIDE) return "Wait for Dave to leave the cinema.";
+        if (school_busy(d,DAVE)) return "Wait for Dave to return from his field trip.";
+        if (lagoon_busy(d,DAVE))
+            return d->lagoon.phase == LAGOON_ARRIVING ? "Wait for Dave to reach Goo Lagoon." :
+                                                       "Wait for Dave to return from Goo Lagoon.";
+        if (d->visits[DAVE] > 0) return "Dave's at home. Wait for him to come outside.";
+        return "Wait for Dave to come outside, then use Find Dave.";
+    }
+    if (g->receiving[DAVE].left) return "Wait for Dave to finish enjoying his gift.";
+    // Before the first transformation only Dave can order a shake. Check
+    // Story readiness (including the bonus), even for his last reserved drink.
+    if (!city_diners(NULL,d,DEMAND_READY,KELP_SHAKE,0,NULL,0))
+        return "Make room for Dave's reward before serving.";
+    if (beach) return "Use Find Dave, then click the Goo Lagoon sign.";
+    return "Drag a Kelp Shake from the Wishes tray onto Dave.";
+}
+
 const char *ui_tasting_hint(const Game *g)
 {
     const FirstDay *d = &g->day;
@@ -1016,7 +1057,7 @@ const char *ui_tasting_hint(const Game *g)
         return TextFormat("%s fills Dave for up to %s. %s",recipes[wish.food].name,ui_countdown(next),tip);
     }
     if (wait) return TextFormat("Dave is full for %s. Next: %s.",ui_countdown(wait),recipes[wish.food].name);
-    if (wish.food == KELP_SHAKE) return "Drag a Kelp Shake from the Wishes tray onto Dave.";
+    if (wish.food == KELP_SHAKE) return shake_wish_hint(g);
     if (window) return TextFormat("Serve his %s between shakes. Keep a shake in stock!",recipes[wish.food].name);
     return "Keep shakes in stock. Serve one normal meal between them.";
 }
