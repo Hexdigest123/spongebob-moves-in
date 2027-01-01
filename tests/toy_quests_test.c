@@ -282,6 +282,12 @@ static void renew(void)
     ToyKitchen kept = q.kitchen;
     exchange(2105);
     CHECK(q.phase == TOY_PAUSED && !toy_begin(&q,&w));
+    ToyAccess a = toy_orders(&q,&w,3047);
+    CHECK(!a.unit && !a.wish && !a.left && !toy_offer(&q,&w,TOY_CINNAMON));
+    CHECK(!toy_current(&q,&w,press()));
+    refuse(TOY_SERVE,TOY_BRITTLE,3047);
+    refuse(TOY_HANDOFF,0,0);
+    CHECK(!site(TOY_PURCHASE,9042) && !site(TOY_FINISH,9042));
     reopen();
     toy_quest_step(&q,&w,INT64_MAX,false);
     CHECK(!toy_speak(&q,&w) && SAME(kept,q.kitchen));
@@ -599,7 +605,12 @@ static void chase(bool interrupt)
     bad = q;
     bad.earned &= ~4;
     CHECK(!toy_quests_valid(&bad));
-    CHECK(!toy_offer(&q,&w,9108) && !site(TOY_MOVE,TOY_DOLL));
+    CHECK(!toy_offer(&q,&w,9108) && site(TOY_MOVE,TOY_DOLL));
+    CHECK(site(TOY_STORE,TOY_DOLL) && toy_quests_valid(&q));
+    bad = q;
+    bad.owned &= ~toy_site_bit(TOY_DOLL);
+    bad.built &= ~toy_site_bit(TOY_DOLL);
+    CHECK(!toy_quests_valid(&bad) && site(TOY_RESTORE,TOY_DOLL));
 }
 
 static bool globe(void *context, int did)

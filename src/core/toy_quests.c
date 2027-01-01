@@ -156,9 +156,10 @@ bool toy_quests_valid(const ToyQuests *q)
     const ToyGroup *g = toy_group(q->line);
     if (g && q->line != g->first && q->reading != q->line) return false;
     if (q->phase == TOY_CAPTURED || q->phase == TOY_RETIRED) {
-        if (q->goal != 2102 || !stands(q,TOY_DOLL) || !toy_orders_finished(q,NULL)) return false;
-        if (q->phase == TOY_RETIRED ? q->line != 0 : !g || (g->scene != 2103 && g->scene != 2104))
-            return false;
+        if (q->goal != 2102 || !toy_orders_finished(q,NULL)) return false;
+        if (q->phase == TOY_RETIRED) {
+            if (q->line || !(q->built & toy_site_bit(TOY_DOLL))) return false;
+        } else if (!stands(q,TOY_DOLL) || !g || (g->scene != 2103 && g->scene != 2104)) return false;
     } else if (q->line && (!g || (g->scene != q->goal &&
                !(q->goal == 2080999 && g->scene == 2081999)))) return false;
     int earned = reached(q,2082) ? 3 : reached(q,2070) ? 1 : 0;
@@ -221,6 +222,15 @@ static bool interactive(const ToyQuests *q, const ToyWorld *w)
     return available(q,w) && !q->line && !q->reading && !w->covered && !waiting(w);
 }
 
+static bool property_controls(const ToyQuests *q, const ToyWorld *w)
+{
+    // A paused line belongs to the next winter. Timeout and reunion scenes
+    // still waiting to play keep the street locked until acknowledged.
+    if (q->phase == TOY_PAUSED || q->phase == TOY_RETIRED)
+        return q->built && !q->reading && !w->covered && !waiting(w);
+    return interactive(q,w);
+}
+
 void toy_interrupt(ToyQuests *q)
 {
     if (!q) return;
@@ -258,6 +268,8 @@ static void enter(ToyQuests *q, int goal)
     toy_interrupt(q);
 }
 
+static void check_placement(ToyQuests *q, FirstDay *day);
+
 bool toy_begin(ToyQuests *q, const ToyWorld *w)
 {
     if (!toy_quests_valid(q) || !winter(w) || !toy_prerequisites(w) || waiting(w) || w->covered ||
@@ -268,13 +280,14 @@ bool toy_begin(ToyQuests *q, const ToyWorld *w)
     q->opened = w->day->season.opened;
     toy_interrupt(q);
     toy_sync(q,w);
+    check_placement(q,w->day); // A free restoration during the pause may meet the open goal.
     return true;
 }
 
 ToyPress toy_press(ToyQuests *q, const ToyWorld *w)
 {
     toy_sync(q,w);
-    if (!q || !w || !w->day || w->covered || (!q->reading && !interactive(q,w)))
+    if (!q || !w || !w->day || w->covered || (!q->reading && !property_controls(q,w)))
         return (ToyPress){0};
     return (ToyPress){q->revision,q->kitchen.serial,q->readiness};
 }
@@ -294,6 +307,11 @@ static bool matches_control(ToyQuests *q, const ToyWorld *w, ToyPress press)
 bool toy_current(ToyQuests *q, const ToyWorld *w, ToyPress press)
 {
     return matches_control(q,w,press) && interactive(q,w);
+}
+
+bool toy_property_current(ToyQuests *q, const ToyWorld *w, ToyPress press)
+{
+    return matches_control(q,w,press) && property_controls(q,w);
 }
 
 bool toy_settle(ToyQuests *q, FirstDay *day)
@@ -403,6 +421,19 @@ static ToyAccess stations(const ToyQuests *q, const ToyWorld *w)
     return a;
 }
 
+static void step_rent(ToyQuests *q, FirstDay *day, int64_t ticks)
+{
+    // One rent waits at zero until collection, even after a long absence.
+    int standing = q->owned & q->placed & q->built;
+    for (int i = 0; i < TOY_SITES; ++i) {
+        ToyLot *lot = &day->toy_lots[i];
+        if (!(standing & (1 << i)) || !toy_sites[i].rent_hours || lot->did != toy_sites[i].did ||
+            !lot->placed || !lot->built || lot->rent <= 0) continue;
+        if (ticks >= lot->rent) ++q->readiness;
+        lot->rent = ticks >= lot->rent ? 0 : lot->rent-ticks;
+    }
+}
+
 void toy_quest_step(ToyQuests *q, ToyWorld *w, int64_t ticks, bool free_map)
 {
     toy_sync(q,w);
@@ -415,19 +446,16 @@ void toy_quest_step(ToyQuests *q, ToyWorld *w, int64_t ticks, bool free_map)
         // shoulder hit and its callback still refer to the same target.
         if (toy_step(&q->kitchen,&a,ticks)) ++q->readiness;
         int64_t elapsed = w->left-a.left;
-        if (q->build_ticks && elapsed >= q->build_ticks) toy_interrupt(q);
-        q->build_ticks = elapsed >= q->build_ticks ? 0 : q->build_ticks-elapsed;
-        // The isolated map uses the same clipped winter interval as the
-        // kitchen. Storage pauses both clocks; one rent waits for pickup.
-        for (int i = 0; i < TOY_SITES; ++i) {
-            ToyLot *lot = &w->day->toy_lots[i];
-            if (!(q->placed & (1 << i)) || !lot->placed) continue;
-            if (!lot->built) lot->construction = q->build_ticks;
-            if (!lot->rent) continue;
-            if (elapsed >= lot->rent) ++q->readiness;
-            lot->rent = elapsed >= lot->rent ? 0 : lot->rent-elapsed;
+        if (q->build_ticks) {
+            if (elapsed >= q->build_ticks) toy_interrupt(q);
+            q->build_ticks = elapsed >= q->build_ticks ? 0 : q->build_ticks-elapsed;
+            for (int i = 0; i < TOY_SITES; ++i) {
+                ToyLot *lot = &w->day->toy_lots[i];
+                if ((q->placed & (1 << i)) && lot->placed && !lot->built) lot->construction = q->build_ticks;
+            }
         }
     }
+    step_rent(q,w->day,ticks);
     // The calendar runs even while a station or the whole adventure is unavailable.
     w->left = ticks >= w->left ? 0 : w->left-ticks;
     toy_sync(q,w);
@@ -535,16 +563,25 @@ static bool planted(ToyQuests *q, const ToyWorld *w, int did)
     return toy_act(&q->kitchen,w->day,&a,start).status == TOY_DONE;
 }
 
-static bool placed_all(const ToyQuests *q)
+static void check_placement(ToyQuests *q, FirstDay *day)
 {
-    for (int i = 0; i < TOY_SITES; ++i)
-        if (toy_sites[i].goal == q->goal && !stands(q,toy_sites[i].did)) return false;
-    return true;
+    if (q->phase != TOY_ACTIVE || q->line) return;
+    // Plants need a harvest, the doll needs a catch, and most goals have
+    // no placement requirement at all.
+    bool required = false;
+    for (int i = 0; i < TOY_SITES; ++i) {
+        const ToySite *site = &toy_sites[i];
+        if (site->goal != q->goal) continue;
+        if (toy_plant(site->did) || site->did == TOY_DOLL || !stands(q,site->did)) return;
+        required = true;
+    }
+    if (required) complete(q,day);
 }
 
 bool toy_site(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyPlacement event, int did)
 {
-    if (!toy_current(q,w,press)) return false;
+    bool edit = event == TOY_MOVE || event == TOY_STORE || event == TOY_RESTORE;
+    if (edit ? !toy_property_current(q,w,press) : !toy_current(q,w,press)) return false;
     int slot = toy_site_slot(did);
     if (slot < 0) return false;
     const ToySite *site = &toy_sites[slot];
@@ -580,7 +617,7 @@ bool toy_site(ToyQuests *q, const ToyWorld *w, ToyPress press, ToyPlacement even
     default: return false;
     }
     toy_interrupt(q);
-    if (site->goal == q->goal && !plant && did != TOY_DOLL && placed_all(q)) complete(q,w->day);
+    if (site->goal == q->goal) check_placement(q,w->day);
     return true;
 }
 

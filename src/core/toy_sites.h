@@ -27,7 +27,8 @@ typedef struct {
 // press. The controller checks the goal, timer, reservations and payment there.
 PlaceResult toy_site_check(const ToyQuests *q, const ToyWorld *w, ToySiteEdit edit);
 bool toy_site_confirm(ToyQuests *q, const ToyWorld *w, ToyPress press, ToySiteEdit edit);
-// toy_quest_step advances rent alongside construction, once per winter interval.
+// Pass each unscaled interval once to toy_quest_step, including outside winter.
+// Placed, completed buildings earn rent all year; storage freezes the clock.
 bool toy_take_rent(ToyQuests *q, const ToyWorld *w, ToyPress press, int did);
 
 #endif

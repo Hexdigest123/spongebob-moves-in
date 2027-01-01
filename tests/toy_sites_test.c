@@ -154,6 +154,21 @@ static void exchange(int scene)
     CHECK(toy_street_valid(&q,&w));
 }
 
+static void calendar(int today, int64_t left, SeasonChange change)
+{
+    w.today = today;
+    w.left = left;
+    CHECK(season_date(&day,today) == change);
+    CHECK(day_town(&day,&town) && (!city || city_sync_story(city,&town)));
+    toy_sync(&q,&w);
+    if (season_untold(&day)) {
+        if (!q.reading) CHECK(!press().revision);
+        season_told(&day);
+        toy_sync(&q,&w);
+    }
+    check_street();
+}
+
 static ToySiteEdit edit(ToyPlacement event, int did, int x, int y, int facing)
 {
     return (ToySiteEdit){event,did,{x,y},facing};
@@ -290,15 +305,94 @@ static void original_map(void)
     CHECK(q.goal == 2068 && !q.earned && day.kitchen.coins == coins && day.kitchen.xp == xp);
     refuse(edit(TOY_PURCHASE,9044,0,8,0),PLACE_INVALID);
     refuse(edit(TOY_RESTORE,9044,28,10,0),PLACE_OCCUPIED);
-    confirm(edit(TOY_RESTORE,9044,28,14,0));
-    CHECK(q.goal == 2070 && q.earned == 1 && day.kitchen.coins == coins+25 && day.kitchen.xp == xp+25);
-    exchange(2070);
+    // The café can go back on the map in January. Its objective and award
+    // wait for explicit re-entry, even when the next winter is already open.
+    calendar(20270107,0,SEASON_ENDED);
+    exchange(2105);
     int rent = day.toy_lots[2].rent;
-    w.left = 17;
+    confirm(edit(TOY_RESTORE,9044,28,14,0));
+    toy_quest_step(&q,&w,MINUTE,false);
+    CHECK(day.toy_lots[2].rent == rent-MINUTE && q.goal == 2068 && !q.earned);
+    CHECK(day.kitchen.coins == coins && day.kitchen.xp == xp);
+    calendar(20271201,37LL*24*HOUR,SEASON_STARTED);
+    CHECK(!q.earned && !toy_speak(&q,&w) && toy_begin(&q,&w));
+    CHECK(q.goal == 2070 && q.earned == 1 && day.kitchen.coins == coins+25 && day.kitchen.xp == xp+25);
+    calendar(20280106,17,SEASON_SAME);
     toy_quest_step(&q,&w,INT64_MAX,false);
-    CHECK(q.phase == TOY_TIMEOUT && day.toy_lots[2].rent == rent-17);
+    CHECK(q.phase == TOY_TIMEOUT && !day.toy_lots[2].rent && q.line == 626);
     refuse(action(TOY_STORE,9044),PLACE_OK);
+    calendar(20280107,0,SEASON_ENDED);
+    exchange(2105);
+    confirm(action(TOY_STORE,9044));
+    CHECK(!toy_take_rent(&q,&w,press(),9044));
+    confirm(edit(TOY_RESTORE,9044,28,14,0));
+    CHECK(toy_take_rent(&q,&w,press(),9044) && q.line == 626);
+    calendar(20281201,37LL*24*HOUR,SEASON_STARTED);
+    CHECK(toy_begin(&q,&w) && q.line == 626 && q.paid == 1);
+    exchange(2070);
     check_street();
+}
+
+// Compare the same interval handed over once or split at midnight, with
+// either zero or one tick left on the factory. Only the apartments earn.
+static void winter_boundary(bool fast, int remaining, bool split)
+{
+    setup();
+    CHECK(toy_begin(&q,&w));
+    exchange(2064);
+    buy(9042,(Cell){22,22},0,1500,4,5);
+    exchange(2066);
+    confirm(edit(TOY_PURCHASE,9043,28,10,0));
+    CHECK(day_start(&day,0,LETTUCE));
+    int job = day.kitchen.jobs[0].ticks, rent = day.toy_lots[0].rent;
+    day_production_step(&day,1,fast);
+    toy_quest_step(&q,&w,1,false);
+    CHECK(day.kitchen.jobs[0].ticks == job-(fast ? 20 : 1));
+    CHECK(q.build_ticks == 24*MINUTE-1 && day.toy_lots[0].rent == rent-1);
+    int left = q.build_ticks-remaining;
+    rent = day.toy_lots[0].rent;
+    calendar(20270106,left,SEASON_SAME);
+    ToyPress old = press();
+    int first = split ? left : 2*HOUR;
+    day_production_step(&day,first,fast);
+    toy_quest_step(&q,&w,first,false);
+    CHECK(q.phase == TOY_TIMEOUT && !w.left);
+    calendar(20270107,0,SEASON_ENDED);
+    if (split) {
+        day_production_step(&day,2*HOUR-first,fast);
+        toy_quest_step(&q,&w,2*HOUR-first,false);
+    }
+    CHECK(day.toy_lots[0].rent == rent-2*HOUR && q.build_ticks == remaining);
+    CHECK(!day.toy_lots[1].built && !day.toy_lots[1].rent);
+    exchange(2105);
+    CHECK(!toy_site_confirm(&q,&w,old,edit(TOY_MOVE,9042,0,0,1)));
+    confirm(edit(TOY_MOVE,9042,0,0,1));
+    CHECK(day.toy_lots[0].rent == rent-2*HOUR-TOY_QUIET);
+    int coins = day.kitchen.coins, xp = day.kitchen.xp;
+    if (split) {
+        for (int i = 0; i < 365; ++i) toy_quest_step(&q,&w,24*HOUR,false);
+    } else toy_quest_step(&q,&w,365LL*24*HOUR,false);
+    CHECK(q.phase == TOY_PAUSED && q.goal == 2066 && !q.earned);
+    CHECK(q.build_ticks == remaining && day.toy_lots[1].construction == remaining);
+    refuse(action(TOY_FINISH,9043),remaining ? PLACE_INVALID : PLACE_OK);
+    refuse(edit(TOY_MOVE,9043,28,14,0),PLACE_INVALID);
+    CHECK(!toy_take_rent(&q,&w,press(),9043) && day.kitchen.coins == coins && day.kitchen.xp == xp);
+    CHECK(toy_take_rent(&q,&w,press(),9042) && !toy_take_rent(&q,&w,press(),9042));
+    CHECK(day.kitchen.coins == coins+60 && day.kitchen.xp == xp+5 && day.toy_lots[0].rent == 8*HOUR);
+    calendar(20281201,37LL*24*HOUR,SEASON_STARTED);
+    CHECK(toy_begin(&q,&w) && q.goal == 2066);
+    toy_quest_step(&q,&w,remaining,true);
+    confirm(action(TOY_FINISH,9043));
+    CHECK(day.kitchen.xp == xp+10 && day.toy_lots[1].rent == 24*HOUR);
+    exchange(2068);
+    calendar(20290107,0,SEASON_ENDED);
+    exchange(2105);
+    // An open goal, enough coins and legal space still cannot admit a sale
+    // or an earlier receipt until the story resumes.
+    CHECK(press().revision && q.goal == 2068);
+    refuse(edit(TOY_PURCHASE,9044,28,14,0),PLACE_OK);
+    CHECK(!toy_site(&q,&w,press(),TOY_EXISTING,9044));
+    CHECK(!toy_site(&q,&w,press(),TOY_IN_STORAGE,9044));
 }
 
 static ToyResult cook(ToyVerb verb, int did, int unit)
@@ -623,10 +717,13 @@ static void rent(void)
     toy_quest_step(&q,&w,24*HOUR,true);
     CHECK(!toy_take_rent(&q,&w,early,9042) && !toy_take_rent(&q,&w,press(),20072));
     ToyKitchen kept = q.kitchen;
-    int saved = day.kitchen.coins;
+    int saved = day.kitchen.coins, start = day.kitchen.xp;
     day.kitchen.coins = INT_MAX;
-    CHECK(!toy_take_rent(&q,&w,press(),9042) && !day.toy_lots[0].rent);
+    CHECK(!toy_take_rent(&q,&w,press(),9042) && !day.toy_lots[0].rent && day.kitchen.xp == start);
     day.kitchen.coins = saved;
+    day.kitchen.xp = INT_MAX;
+    CHECK(!toy_take_rent(&q,&w,press(),9042) && !day.toy_lots[0].rent && day.kitchen.coins == saved);
+    day.kitchen.xp = start;
     for (int i = 0; i < 4; ++i) {
         int slot = slots[i], did = ids[slot], c = day.kitchen.coins, x = day.kitchen.xp;
         ToyPress p = press();
@@ -637,9 +734,143 @@ static void rent(void)
     CHECK(SAME(kept,q.kitchen));
 }
 
+static void closed_adventure(void)
+{
+    ToyPress p = press();
+    CHECK(toy_property_current(&q,&w,p) && !toy_current(&q,&w,p));
+    ToyQuests before = q;
+    FirstDay old = day;
+    ToyAccess a = toy_orders(&q,&w,TOY_FRAN);
+    CHECK(!a.unit && !a.wish && !a.left && !toy_offer(&q,&w,TOY_PEANUTS));
+    for (int i = 0; i < TOY_STATIONS; ++i) CHECK(!a.open[i]);
+    ToyAction attempts[] = {
+        {TOY_START,TOY_PEANUTS,0,p.serial}, {TOY_CANCEL,TOY_CINNAMON,0,p.serial},
+        {TOY_COLLECT,TOY_CRANBERRIES,0,p.serial}, {TOY_HANDOFF,0,TOY_FRAN,p.serial}
+    };
+    for (size_t i = 0; i < sizeof attempts/sizeof *attempts; ++i)
+        CHECK(toy_cook(&q,&w,p,attempts[i]).status == TOY_REFUSED);
+    CHECK(!toy_motion(&q,&w,p,TOY_APPROACH,TOY_DOUBLE,TOY_DOLL));
+    if (q.phase == TOY_RETIRED || !w.left) CHECK(!toy_begin(&q,&w));
+    CHECK(!toy_speak(&q,&w) && SAME(q,before) && SAME(day,old));
+}
+
+static void paused_street(void)
+{
+    calendar(20270106,2,SEASON_SAME);
+    cook(TOY_COLLECT,TOY_CHESTNUTS,0);
+    cook(TOY_START,TOY_CINNAMON,0);
+    toy_quest_step(&q,&w,HOUR,false);
+    CHECK(q.phase == TOY_TIMEOUT && q.kitchen.batch[TOY_CAFE].ticks == 898);
+    CHECK(q.kitchen.batch[TOY_TREE].ticks == 53998 && !q.kitchen.batch[TOY_BUSH].ticks);
+    calendar(20270107,0,SEASON_ENDED);
+    CHECK(!city_at(city,(Cell){3,17}) && city_at(city,street[10]) == 1098);
+    exchange(2105);
+    closed_adventure();
+    storage();
+    // Store the café with rent ready and the dock halfway through its cycle.
+    ToyKitchen kept = q.kitchen;
+    toy_quest_step(&q,&w,11*HOUR,false);
+    confirm(action(TOY_STORE,9044));
+    confirm(action(TOY_STORE,9047));
+    CHECK(!city_at(city,street[2]) && !city_at(city,street[9]));
+    toy_quest_step(&q,&w,365LL*24*HOUR,false);
+    CHECK(!day.toy_lots[2].rent && day.toy_lots[9].rent == 12*HOUR);
+    CHECK(!toy_take_rent(&q,&w,press(),9044));
+    confirm(edit(TOY_RESTORE,9047,35,12,0));
+    confirm(edit(TOY_RESTORE,9044,-2,6,0));
+    CHECK(toy_take_rent(&q,&w,press(),9044) && !toy_take_rent(&q,&w,press(),9044));
+    toy_quest_step(&q,&w,12*HOUR-1,false);
+    CHECK(day.toy_lots[2].rent == 1 && day.toy_lots[9].rent == 1);
+    ToyPress early = press();
+    toy_quest_step(&q,&w,1,false);
+    CHECK(!toy_take_rent(&q,&w,early,9047) && !day.toy_lots[2].rent && !day.toy_lots[9].rent);
+    CHECK(toy_take_rent(&q,&w,press(),9047) && toy_take_rent(&q,&w,press(),9044));
+    CHECK(q.phase == TOY_PAUSED && q.earned == 3 && SAME(kept,q.kitchen));
+    calendar(20281201,37LL*24*HOUR,SEASON_STARTED);
+    closed_adventure();
+    CHECK(toy_begin(&q,&w) && q.goal == 2102 && !q.line && SAME(kept,q.kitchen));
+    cook(TOY_CANCEL,TOY_CINNAMON,0);
+    rent();
+}
+
+static void retirement(void)
+{
+    // Rent becoming ready invalidates ordinary presses, but the shoulder
+    // and capture callbacks still refer to the same staged shot.
+    toy_quest_step(&q,&w,8*HOUR-1,true);
+    calendar(20290106,4*HOUR+2,SEASON_SAME);
+    CHECK(toy_motion(&q,&w,press(),TOY_APPROACH,TOY_DOUBLE,TOY_DOLL));
+    ToyPress hit = press();
+    toy_quest_step(&q,&w,1,true);
+    CHECK(!day.toy_lots[0].rent && !toy_take_rent(&q,&w,hit,9042));
+    CHECK(toy_motion(&q,&w,hit,TOY_SHOULDER,TOY_DOUBLE,TOY_DOLL));
+    ToyPress caught = press();
+    toy_quest_step(&q,&w,4*HOUR,true);
+    CHECK(!day.toy_lots[2].rent && !toy_site_confirm(&q,&w,caught,action(TOY_STORE,9044)));
+    CHECK(toy_motion(&q,&w,caught,TOY_CATCH,TOY_DOUBLE,TOY_DOLL));
+    CHECK(w.left == 1 && q.phase == TOY_CAPTURED && q.line == 744);
+    ToyQuests bad = q;
+    bad.placed &= ~toy_site_bit(TOY_DOLL);
+    CHECK(!toy_quests_valid(&bad));
+    refuse(action(TOY_STORE,TOY_DOLL),PLACE_OK);
+    CHECK(toy_speak(&q,&w) == 744 && toy_ack(&q,&w,press(),744));
+    ToyPress page = press();
+    toy_quest_step(&q,&w,1,false);
+    calendar(20290107,0,SEASON_ENDED);
+    CHECK(!toy_ack(&q,&w,page,745) && toy_speak(&q,&w) == 745);
+    CHECK(!toy_take_rent(&q,&w,press(),9042));
+    refuse(action(TOY_STORE,TOY_DOLL),PLACE_OK);
+    exchange(2103);
+    CHECK(q.phase == TOY_CAPTURED && q.line == 759);
+    refuse(action(TOY_STORE,TOY_DOLL),PLACE_OK);
+    exchange(2104);
+    CHECK(q.phase == TOY_RETIRED && q.earned == 7 && q.paid == 7 && !q.given);
+    closed_adventure();
+    storage();
+    rent();
+}
+
+static void retired_street(void)
+{
+    toy_quest_step(&q,&w,8*HOUR,false);
+    ToyPress old = press();
+    w.covered = true;
+    CHECK(!press().revision && !toy_take_rent(&q,&w,old,9042));
+    w.covered = false;
+    CHECK(!toy_take_rent(&q,&w,old,9042));
+    old = press();
+    w.priority = true;
+    CHECK(!toy_site_confirm(&q,&w,old,action(TOY_STORE,TOY_DOLL)));
+    w.priority = false;
+    CHECK(!toy_site_confirm(&q,&w,old,action(TOY_STORE,TOY_DOLL)));
+    confirm(edit(TOY_MOVE,9042,-1,-1,2));
+    CHECK(!day.toy_lots[0].rent && toy_take_rent(&q,&w,press(),9042));
+
+    ToyLot doll = day.toy_lots[10];
+    ToyKitchen kept = q.kitchen;
+    int coins = day.kitchen.coins, xp = day.kitchen.xp;
+    confirm(action(TOY_STORE,TOY_DOLL));
+    CHECK(!city_at(city,doll.at) && day.toy_lots[10].did == TOY_DOLL && day.toy_lots[10].built);
+    CHECK((q.owned & q.built & toy_site_bit(TOY_DOLL)) && !(q.placed & toy_site_bit(TOY_DOLL)));
+    toy_quest_step(&q,&w,328LL*24*HOUR,false);
+    calendar(20291201,37LL*24*HOUR,SEASON_STARTED);
+    closed_adventure();
+    confirm(edit(TOY_RESTORE,TOY_DOLL,doll.at.x,doll.at.y,doll.facing));
+    CHECK(SAME(doll,day.toy_lots[10]) && city_at(city,doll.at) == 1098);
+    CHECK(q.phase == TOY_RETIRED && q.earned == 7 && q.paid == 7 && !q.given);
+    CHECK(!toy_settle(&q,&day) && !toy_speak(&q,&w) && SAME(kept,q.kitchen));
+    CHECK(day.kitchen.coins == coins && day.kitchen.xp == xp);
+    CHECK(toy_take_rent(&q,&w,press(),9042) && !toy_take_rent(&q,&w,press(),9042));
+    CHECK(day.kitchen.coins == coins+60 && day.kitchen.xp == xp+5);
+    check_street();
+}
+
 int main(void)
 {
     original_map();
+    for (int fast = 0; fast <= 1; ++fast)
+        for (int remaining = 0; remaining <= 1; ++remaining)
+            for (int split = 0; split <= 1; ++split) winter_boundary(fast,remaining,split);
     setup();
     residents();
     venue();
@@ -656,16 +887,9 @@ int main(void)
     capacity();
     storage();
     rent();
-    chase(20072,TOY_CATCH);
-    exchange(2103);
-    exchange(2104);
-    CHECK(q.phase == TOY_RETIRED && q.earned == 7 && q.paid == 7 && !q.given);
-    check_street();
-    w.today = 20270107;
-    CHECK(season_date(&day,w.today) == SEASON_ENDED);
-    CHECK(day_town(&day,&town) && city_sync_story(city,&town));
-    CHECK(!city_at(city,(Cell){3,17}) && city_at(city,(Cell){-4,10}) == 1098);
-    check_street();
+    paused_street();
+    retirement();
+    retired_street();
     city_free(city);
     return 0;
 }

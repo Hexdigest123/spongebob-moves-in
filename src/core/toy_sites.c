@@ -211,7 +211,7 @@ bool toy_site_confirm(ToyQuests *q, const ToyWorld *w, ToyPress press, ToySiteEd
 bool toy_take_rent(ToyQuests *q, const ToyWorld *w, ToyPress press, int did)
 {
     int slot = toy_site_slot(did);
-    if (slot < 0 || !cycle(slot) || !toy_current(q,w,press) ||
+    if (slot < 0 || !cycle(slot) || !toy_property_current(q,w,press) ||
         !toy_street_valid(q,w) || !(q->built & (1 << slot))) return false;
     ToyLot *lot = &w->day->toy_lots[slot];
     if (!lot->placed || lot->rent || !day_credit(w->day,toy_sites[slot].rent)) return false;

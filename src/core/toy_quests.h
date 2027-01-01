@@ -69,7 +69,8 @@ void toy_quest_step(ToyQuests *q, ToyWorld *w, int64_t ticks, bool free_map);
 // confirmation, including asynchronous placement and animation callbacks.
 typedef struct { uint64_t revision; uint32_t serial, readiness; } ToyPress;
 ToyPress toy_press(ToyQuests *q, const ToyWorld *w);
-bool toy_current(ToyQuests *q, const ToyWorld *w, ToyPress press); // Ordinary, non-dialogue control
+bool toy_current(ToyQuests *q, const ToyWorld *w, ToyPress press); // Active adventure control
+bool toy_property_current(ToyQuests *q, const ToyWorld *w, ToyPress press); // Also paused or retired
 
 // Open/resume one exchange on the free map. Acknowledge exactly the row
 // presented; the last acknowledgement admits the objective or next group.

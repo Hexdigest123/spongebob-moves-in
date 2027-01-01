@@ -1737,12 +1737,13 @@ Restore a stored café via `toy_site_confirm` with `TOY_RESTORE` and `TOY_CAFE_S
 (9044) for free. Collect ready batches or cancel running ones for a full
 refund. A refused refund leaves every input and the timer intact. For an
 owed delivery, retry `TOY_SERVE` with `pending.delivery` and `pending.recipient`.
-The query works across timeout; actions resume in the next admitted winter.
+The query works across timeout. The café can return to the street after
+the timeout exchange. Kitchen actions resume in the next admitted winter.
 
 The controller rechecks orders on approach, shoulder and catch and closes
 new batches during the final shot. The two regrowing plants never block it.
-`ToyPress.readiness` invalidates early pickups when a station or plant
-becomes ready. A queued shoulder, escape or catch keeps its original ticket
+`ToyPress.readiness` invalidates early pickups when a batch, harvest or
+rent becomes ready. A queued shoulder, escape or catch keeps its original ticket
 through that change. A deliberate pickup, move, block or other interruption
 still invalidates the shot. `tests/toy_quests_test.c` covers all six stations
 together, Toast and Apple refunds, blocked jelly and coin payouts, and
@@ -1788,8 +1789,9 @@ generic Citizen at 661/666, real SpongeBob at 672/732 and the robot only at
    150 free-map ticks (5 s) between groups; work can overlap this wait.
 2. The caller owns a single real clock checkpoint. Pass each live or away
    interval once to `toy_quest_step` with the **starting** window and
-   remaining unscaled ticks, before applying a date change. It clips work
-   at expiry and reduces `left`. Away time cannot satisfy the free-map
+   remaining unscaled ticks, before applying a date change. Construction
+   and kitchen work stop at expiry. Rent uses the entire interval, even
+   with `left` already zero. Away time cannot satisfy the free-map
    wait. Apply the shared calendar and call `toy_sync` before input, including
    during panels. A rewind before opening suspends access. Finish any open
    exchange and Fran's earned reply, then show 2105 (771 alone) once for an
@@ -1798,7 +1800,7 @@ generic Citizen at 661/666, real SpongeBob at 672/732 and the robot only at
    A confirmed catch commits to 2103 (744–757) and 2104 (759–770) even
    across expiry. Row 758 earns episode three. The common text prefix
    `2102_TEXT` spans four groups: 1–11, 12–25, 26–37 and 38. Retirement
-   is final. No off-season work or change to the shooter or Stan. Later
+   is final. Off-season property controls are described below. Later
    staging should give the existing Stan the shooter first, the apartments
    when needed, and retirement there outside winter after 2104.
 3. Keep the exact action and `toy_press` ticket from press through release.
@@ -1924,12 +1926,37 @@ and `ToyQuests` together in memory. An ordinary save omits `toy_lots`.
   their whole footprint from purchase; the quest clock leaves ordinary work
   slots and Patrick available. `TOY_FINISH` opens a ready building, awards
   its XP once and starts its rent. Check `built` even when ticks are zero.
-- Pass time once to `toy_quest_step`. This trial keeps source rent hours:
-  apartments 8 h (60 coins, 5 XP), factory 24 h (120, 10), café 12 h
-  (105, 6), dock 24 h (180, 10). The trial pauses rent in storage and
-  outside the active adventure, independently of orders. One payment waits
-  at zero. `toy_take_rent` requires a fresh press and room for the whole
-  payout. Confirm the long-term rent policy before enabling play.
+
+**Year-round property in the trial.** Feed `toy_quest_step` each unscaled
+interval once at either speed, including time away and after retirement.
+Owned, completed buildings on the map earn ordinary rent throughout the
+year. Slots 0, 1, 2 and 9 use the supplied cycles:
+
+| Building | Cycle | Coins | XP |
+|---|---:|---:|---:|
+| Elf Apartments | 8 h | 60 | 5 |
+| Toy Factory | 24 h | 120 | 10 |
+| Milk & Cookie Café | 12 h | 105 | 6 |
+| Toy Factory Dock | 24 h | 180 | 10 |
+
+One payment per building waits at zero. `toy_take_rent` restarts that
+cycle only after the whole credit fits. Moving and turning preserve the
+clock. Storage freezes the time remaining or keeps the ready payment.
+
+`toy_property_current` accepts the same `toy_press` ticket as an active
+street edit and also works after 2105 (`TOY_PAUSED`) or 2104
+(`TOY_RETIRED`). Allow rent pickup, moving built purchases, legal turns,
+storage of the café, dock and five decorations, and free restoration.
+Keep the doll placed through capture and reunion. After retirement it
+can go into storage with its build receipt and return without replaying
+the ending. Coverage, priority scenes, conversations and stale tickets
+still block property actions. A suspended page waits until re-entry.
+
+Keep `toy_current` for active adventure actions. Purchases, recognition
+of earlier ownership, construction completion, orders, harvests and the
+chase stay closed while paused or retired. If a free restoration satisfies
+a pending placement goal, `toy_begin` checks it when the player resumes
+in a later winter. Only then can it advance the goal and earn its award.
 
 **Packing and review.** Town packs trees, seasonal venue, placed purchases
 in row order, placed prizes and lamps. Leave room for the Fort just before
@@ -1944,7 +1971,10 @@ work slots, blocked payments, earlier ownership, signed seams, doorsteps,
 clearing, roads, planks, both harvests and all eleven purchases through the
 final capture. The crowded street includes the Bottle Shooter, 288 trees,
 24 lamps, 256 placed prizes and 115 civilian homes. The test removes and
-restores every storable purchase, then closes winter and checks the street.
+restores all seven eligible purchases during play, while paused and after
+retirement. It compares single and split intervals across January 6 at
+both speeds, a year away, simultaneous rents and next-winter restoration
+of the doll. Placement still lacks independent approval.
 
 ### Infinity City · Story land and engineering checks
 
@@ -2870,7 +2900,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 |---|---|---|
 | Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
 | Toy Factory quest controller, dialogue and endings | `src/core/toy_quests.{h,c}`, `tests/toy_quests_test.c`, `CMakeLists.txt` | HEX-791 · [Trial, inputs, measurements and integration](#toy-factory-quests--isolated-trial-hex-791). Core only. |
-| Toy Factory purchases, storage, construction, rent and occupancy | `src/core/{toy_sites.h,toy_sites.c,toy_kinds.c,toy_quests.h,toy_quests.c,day.h,day.c,city.c}`, `tests/toy_sites_test.c`, `CMakeLists.txt` | HEX-791 · [Street interface and placement checks](#toy-factory-street--isolated-placement-hex-791). In memory; only the test maps kinds. |
+| Toy Factory purchases, storage, construction, year-round rent and occupancy | `src/core/{toy_sites.h,toy_sites.c,toy_kinds.c,toy_quests.h,toy_quests.c,day.h,day.c,city.c}`, `tests/{toy_sites,toy_quests}_test.c`, `CMakeLists.txt` | HEX-791 · [Street interface and placement checks](#toy-factory-street--isolated-placement-hex-791). In memory; only the placement test maps kinds. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
