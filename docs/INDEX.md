@@ -1755,11 +1755,9 @@ ripening during each of the three shots. Ordinary town jobs remain separate.
 maps 132 character rows to 25 exchanges. `toy_group(row)` gives the key
 `!!QUEST_ID{text_id}_TEXT{text_number + row - first}`. Resolve placeholder
 objectives against `!!CONDITION_ID{start}_TEXT{n}` where present. Keep the
-English pauses within their original utterances. For eventual desktop copy,
-trim the currency sentence in 2076 and replace the unavailable Spice Shack
-reference in 2090 with the café. Judy and Bill speak as guests. Use the
-generic Citizen at 661/666, real SpongeBob at 672/732 and the robot only at
-745. Santa's six pages need his name and the supplied sleigh portrait.
+English pauses within their original utterances. See the [conversation
+trial](#toy-factory-conversations--hidden-trial-hex-791) for the English
+script, desktop wording and portrait roles.
 
 | Start DIDs in order | Evidence that ends each objective |
 |---|---|
@@ -1926,6 +1924,73 @@ dialogue, scripted handoffs, interrupted presses and optional checks. The
 quiet gap before each conversation can run only on the free map: keeping
 the menu open through production adds 50 seconds to the controller timings
 above. The trial stops before the chase.
+
+### Toy Factory conversations · hidden trial (HEX-791)
+
+Only `toy_lines_test` links `src/toy_lines.{h,c}` and
+`src/ui/toy_dialogue.{h,c}`. In a silent build with disposable saves, run
+`ctest -R '^toy_lines$' --output-on-failure`. `./toy_lines_test --lines`
+prints the compiled TSV (row, scene, text key, source icon, caption, speech).
+`./toy_lines_test --pictures DIR` writes selected `<row or goal>-<width>.png`
+views into an existing directory. `tests/toy_lines_test.c` uses a hidden
+window, physical pointer coordinates and pressed keys at 640×360 and 1280×720.
+It checks the actual glyphs, lines and bounds, closes and resumes every page
+with a town round trip plus a separate in-memory quest copy, and tries both
+Skip controls from each page. Placement and motion are controller callbacks.
+No live entry point, asset import, audio or persistent Toy state.
+
+**Copy.** `toy_line` contains only the 132 character records. `toy_group`
+owns boundaries and numbering, including Fran's one-page 659 and the four
+groups sharing `2102_TEXT`. One bar forces a line break; two separate
+paragraphs. Four leave two additional empty line heights on 745, keeping
+the whole robot utterance on a single page. Two speech edits:
+
+- 642 drops the first paragraph about Christmas Coins and changes “use
+  these” to “use a Poinsettia” in the decorating request (20068).
+- 684 replaces “Spice Shack” with “Milk & Cookie Cafe”. Use the singular
+  station label with the desktop font's unaccented `e`. Keep “Milk &
+  Cookies Cafe” in 621 and the 2068 conditions, and the friends and
+  neighbors references in 673 and 677. Holiday Cheer comes from the apartments.
+
+`toy_instruction` supplies the 22 separate objective cards from the English
+conditions or title, flattening bars into spaces. Use `!!DIALOG_BODY_ID2092_TEXT1`
+for the placeholder and `!!QUEST_GROW_CRANBERRY_BUSH` for silent 2092111.
+2070 makes and collects Cinnamon at the café in place of building the Spice
+Shack; 2088 grows and collects two batches of Peanuts at the Seed Store
+in place of building the Treat Shop. 2090 adds the café to “Make Peanut
+Brittle”. “Collect Reward” refers to service. Episode titles, prize labels
+and amounts appear as previews during 2064/2070/2082; earned rights appear
+on 626/661/759. Only the controller grants them.
+
+**Reading.** After clock and priority checks, pass `viewport_pointer` via
+`game->pointer`, left button edges and a pressed key to `toy_reader_update`.
+On true consume the entire frame, even on dismissal. Draw `toy_dialogue_panel`
+only for an active reader. Never dispatch its hits to ordinary Story talk.
+Use `toy_objective` separately while working. `toy_speak` opens or resumes
+`q->reading`, which can be 771 while `q->line` holds a different page.
+The opening gesture is discarded. Next/Finish or Enter acknowledges one row;
+Skip or Esc acknowledges through this group's last row using fresh tickets.
+An interrupted press cannot advance. Call `toy_reader_close` before losing
+the window, focus or control of the map; it leaves the unread row intact.
+Advance the five-second wait via `toy_quest_step` on unobscured free-map
+ticks only. The uninterrupted route has 131 pages. The interrupted trial
+shows 771 once in each of two unfinished winters, then crosses expiry after
+the confirmed catch on 745 and continues through retirement.
+
+**Portraits for integration.** `toy_speakers` keeps all 21 source icon names.
+Pass borrowed `ToyPortraits.pose` textures to replace labeled stand-ins.
+Rows below refer to `assets/moves-in/catalog/files.tsv`; keep the original
+atlas proportions. No guest requires a home, arrival, reward or new resident.
+
+| Speaker | Source and host slot |
+|---|---|
+| Patchy and Potty | Reuse Patchy excited 10811, Potty bored 9372 and excited 10034 from the visit. Patchy neutral 11196 at 592/770/771. No visit or chest trigger. |
+| Santa | Bind `TOY_SANTA` once for both icons at 595/597/599/601/759/761. Use the entire red sleigh 12273 at 229:209 with the name Santa. |
+| Stan, Fran, Male Elf | `Art.stan_figure` (9106) for all 19 Stan pages. Lend Fran's dialogue and the angry worker's portrait render targets for the missing references (16 pages and 668); the panel flips and resolves these two. |
+| Mr. Krabs | Stern 12737 at 645/655; share moneygrubbing 10217 at 656 with Halloween and the Navy opening. |
+| Citizen, Judy, Bill | Generic happy 11850 at 661/666 regardless of Dave or Tyler. Existing mad faces 9087 and 13001 at 678/680 and 692/695 even without their houses. |
+| SpongeBob | Only 10874 at 702/706/722/727 follows `resident_picture` and `picture_frame`. Reuse happy 9070, quizzical 11636 and mad 10482 from the mood sheet. Supply determined 11110. Use quizzical for missing `spongebob_jerktonium.png` at 672/732. |
+| Mecha SpongeBob | Only 745. Lend `MechaSpongeBobPortrait.png` (14331, 234:212) for missing `MechaSpongeBob_Dialog_Origin.png`. |
 
 ### Infinity City · Story land and engineering checks
 
@@ -2851,6 +2916,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 |---|---|---|
 | Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
 | Toy Factory quest controller, dialogue and endings | `src/core/toy_quests.{h,c}`, `tests/toy_quests_test.c`, `CMakeLists.txt` | HEX-791 · [Trial, inputs, measurements and integration](#toy-factory-quests--isolated-trial-hex-791). Core only. |
+| Toy Factory conversations, portrait roles and objectives | `src/toy_lines.{h,c}`, `src/ui/toy_dialogue.{h,c}`, `tests/toy_lines_test.c`, `CMakeLists.txt` | HEX-791 · [Script, controls, checks and portrait wiring](#toy-factory-conversations--hidden-trial-hex-791). Hidden trial only. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
