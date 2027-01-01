@@ -102,7 +102,9 @@ typedef struct {
 } SimClock;
 
 /* Returns the number of fixed ticks to run this frame (at most 5).
- * Pausing, or a frame longer than the cap, discards pending time: no catch-up. */
+ * Pausing clears the fraction. Excess whole ticks never enter the live clock. */
 int sim_advance(SimClock *clock, double frame_seconds, bool paused);
+/* Also report whole ticks omitted by the cap for Story production. */
+int sim_budget(SimClock *clock, double frame_seconds, bool paused, int *omitted);
 
 #endif

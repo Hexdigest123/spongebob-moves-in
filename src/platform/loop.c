@@ -28,17 +28,17 @@ static int64_t utc_ticks(struct timespec now) {
          (int64_t)now.tv_nsec * SIM_HZ / 1000000000;
 }
 
-static void catch_up(Game *game, int64_t now) {
-  if (!now || now == game->day.saved_at)
+static void catch_up(Game *game, int64_t then, int64_t now) {
+  if (!now || now == then)
     return;
   LevelProgress progress = level_progress(&game->day);
   int stage = story_stage(&game->day);
-  if (game->day.saved_at > 0 && now > game->day.saved_at) {
+  if (then > 0 && now > then) {
     BranchSites building = game->day.branch_sites;
-    city_houses_away(game->city,now-game->day.saved_at,game->day.saved_fast);
+    city_houses_away(game->city,now-then,game->day.saved_fast);
     restaurant_queue_openings(game,building);
   }
-  uint64_t completed = day_elapsed(&game->day, now);
+  uint64_t completed = day_elapsed_from(&game->day, then, now);
   story_build_feedback(game, completed, progress, stage);
   game->dirty = true;
 }
@@ -233,7 +233,7 @@ static bool launch(Game *game, SavePaths *paths, Mixer *mixer, Art *art) {
     // Bucket starts its conversation after the queued movie.
     if (game->day.karen_line)
       story_talk(game, TALK_KAREN);
-    catch_up(game, now);
+    catch_up(game, game->day.saved_at, now);
     city_wishes_init(game->city);
   }
   game->lesson_start = game->clock.ticks + game->day.school.travel;
@@ -489,24 +489,38 @@ static void live_ticks(Game *g, int ticks, bool waiting, bool *timer_changed) {
   }
 }
 
+// The simulation can start between UTC ticks. Save the last whole step,
+// so a poll with a pending fraction cannot spend it before a quit or movie.
+static int64_t production_frame(Game *game, struct timespec sample, int64_t stamp,
+                                double remainder, int ticks, int omitted) {
+  int64_t then = game->day.saved_at;
+  if (!then || !stamp)
+    return stamp;
+  int64_t gap = stamp - then;
+  int64_t due = (int64_t)ticks + omitted;
+  double fraction = (int64_t)sample.tv_nsec * SIM_HZ % 1000000000 / 1e9;
+  if (gap > due && remainder > fraction + 1e-9)
+    --stamp;
+
+  // A suspend can stop the monotonic clock. Otherwise use its count of
+  // omitted steps. Both intervals end where the retained live steps start.
+  if (gap >= SIM_HZ && stamp - then > due)
+    catch_up(game, then, stamp - ticks);
+  else if (omitted && stamp > due)
+    catch_up(game, stamp - due, stamp - ticks);
+  return stamp;
+}
+
 // Match day_elapsed: a home that opens on the midnight tick is already
 // too late. Only the first scored finish uses the open roster.
-static int before_roster(const FirstDay *day, struct timespec sample,
-                         double remainder, int ticks) {
+static int before_roster(const FirstDay *day, int64_t now, int64_t last, int ticks) {
   const SeasonDef *def = season_def(day);
   if (!def || !def->roster_date || day->season.closed || day->season.over ||
       day->saved_at <= 0)
     return 0;
   int64_t at = season_midnight(def->roster_date(day));
-  int64_t last = utc_ticks(sample);
-  if (at > last || at <= day->saved_at)
+  if (at > now || at <= day->saved_at)
     return 0;
-  // Count back from the last completed live step. The checkpoint alone
-  // can't tell us where that step fell: even a zero-step frame updates it.
-  // Compare just the fractions to retain precision at large UTC dates.
-  double fraction = (int64_t)sample.tv_nsec * SIM_HZ % 1000000000 / 1e9;
-  if (remainder > fraction + 1e-9)
-    --last;
   int64_t since = last - at + 1; // includes a step exactly at midnight
   return since < ticks ? ticks - (int)since : 0;
 }
@@ -575,7 +589,9 @@ int run_game(void) {
     // Budget the frame once. Input may pause the remaining ticks, change
     // production speed or start another session.
     SimClock next = game.clock;
-    int ticks = sim_advance(&next, dt, !focused || was_paused);
+    int omitted;
+    int ticks = sim_budget(&next, dt, !focused || !was_focused || was_paused, &omitted);
+    int64_t checkpoint = stamp;
     bool arriving = false, landed = false;
     if (writable && game.mode == STORY) {
       // Freeze the checkpoint at the last simulated frame while away.
@@ -583,22 +599,17 @@ int run_game(void) {
       if (!focused && was_focused)
         game.dirty = true;
       if (focused) {
-        if (!was_focused) {
-          editor_cancel_pointer(&game);
-          catch_up(&game, stamp);
-        } else if (stamp) {
-          // A long event poll or system suspend can hide a focus
-          // change. Catch up only the part the live clock drops.
-          // Keep the live ticks for motion, wishes and held gestures.
-          int64_t gap = stamp - game.day.saved_at;
-          if (!was_paused && gap >= SIM_HZ && game.day.saved_at > 0)
-            catch_up(&game, stamp - ticks);
-        }
         // Arrivals from a load take priority. A live completion must still
         // allow this frame's Build key or the release of a captured press.
-        arriving = game.arrivals != 0;
+        if (!was_focused) {
+          editor_cancel_pointer(&game);
+          catch_up(&game, game.day.saved_at, stamp);
+          arriving = game.arrivals != 0;
+        } else if (!was_paused) {
+          checkpoint = production_frame(&game, sample, stamp, next.remainder, ticks, omitted);
+        }
         if (ticks && previous_date != game.local_date) {
-          int before = before_roster(&game.day, sample, next.remainder, ticks);
+          int before = before_roster(&game.day, stamp, checkpoint, ticks);
           if (before) {
             int today = game.local_date;
             bool flying = cake_airborne(&game);
@@ -617,7 +628,6 @@ int run_game(void) {
         // A refocus can accept input before the first simulation tick.
         game.dirty |= season_close(&game.day,game.local_date,was_paused ? 0 : stamp);
         season_round(&game);
-        if (was_focused && stamp) day_checkpoint(&game.day,stamp);
       }
     }
     bool welcoming = (arriving || (pending_movies && !game.dirty)) &&
@@ -658,6 +668,9 @@ int run_game(void) {
     } else {
       editor_cancel_pointer(&game);
     }
+    // Entering pause discards any unspent live ticks and fraction.
+    if (writable && game.mode == STORY && focused && was_focused && stamp)
+      day_checkpoint(&game.day, paused(&game) ? stamp : checkpoint);
     if (game.erase_save) {
       int slot = game.town_slot;
       bool deleted = (unsigned)slot < SAVE_COUNT && game.saves[slot].state == SLOT_SAVED &&

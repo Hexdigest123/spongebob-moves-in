@@ -16,6 +16,8 @@ WorkQueue work_after_clearing(const FirstDay *day);
 
 // UTC ticks at SIM_HZ. Returns one bit per newly opened Story lot.
 uint64_t day_elapsed(FirstDay *day, int64_t now);
+// A capped frame can have a monotonic start distinct from the UTC checkpoint.
+uint64_t day_elapsed_from(FirstDay *day, int64_t then, int64_t now);
 // Update the ordinary save time, retaining any later event checkpoint on a rewind.
 void day_checkpoint(FirstDay *day, int64_t now);
 
@@ -28,5 +30,7 @@ static inline int production_ticks(int active_ticks, bool fast)
 
 bool day_production_step(FirstDay *day, int active_ticks, bool fast);
 bool day_rent_step(FirstDay *day, int ticks);
+// After live rent, advance construction and start rent for any newly opened homes.
+uint64_t day_live_build_step(FirstDay *day, int ticks);
 
 #endif

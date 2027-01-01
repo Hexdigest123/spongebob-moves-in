@@ -1,5 +1,7 @@
 /* Headless tests for src/core. Uses its own CHECK so it also runs with NDEBUG.
  * Save files are written to the current working directory and removed afterwards. */
+#include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -101,6 +103,15 @@ static void test_clock(void)
     CHECK(sim_advance(&clock, NAN, false) == 0);
     CHECK(sim_advance(&clock, INFINITY, false) == 0);
     CHECK(clock.ticks == 1);
+
+    int omitted;
+    clock = (SimClock){0};
+    CHECK(sim_budget(&clock, 6.5 / SIM_HZ, false, &omitted) == 5 && omitted == 1);
+    CHECK(clock.ticks == 5 && fabs(clock.remainder - .5) < 1e-9);
+    CHECK(sim_budget(&clock, .5 / SIM_HZ, false, &omitted) == 1 && !omitted);
+    CHECK(sim_budget(&clock, DBL_MAX, false, &omitted) == 5 && omitted == INT_MAX);
+    CHECK(clock.ticks == 11 && !clock.remainder);
+    CHECK(!sim_budget(&clock, 10.0, true, &omitted) && !omitted);
 }
 
 static void test_bounds(void)

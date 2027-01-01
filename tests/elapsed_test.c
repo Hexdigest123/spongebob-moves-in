@@ -62,15 +62,17 @@ static void builders(FirstDay d)
     d.clearing[0].ticks = 100;
     CHECK(day_valid(&d) && !city_work_slots(NULL,&d));
     FirstDay live = d;
-    CHECK(!day_rent_step(&live,7) && !day_build_step(&live,7));
+    CHECK(!day_rent_step(&live,7) && !day_live_build_step(&live,7));
     CHECK(live.clearing[0].ticks == 100);
     day_rent_step(&live,13);
-    day_build_step(&live,13);
+    day_live_build_step(&live,13);
     uint64_t mask = (UINT64_C(1) << JUDY_LOT) | (UINT64_C(1) << HARRY_LOT);
     CHECK(day_elapsed(&d,2) == mask && !d.builder && day_valid(&d));
     CHECK(d.clearing[0].ticks == 88 && live.clearing[0].ticks == 88);
     CHECK(city_work_slots(NULL,&d) == 1);
     CHECK(day_rent_left(&d,JUDY) == 10800*SIM_HZ-12 && day_rent_left(&d,HARRY) == 10800*SIM_HZ-7);
+    CHECK(day_rent_left(&live,JUDY) == day_rent_left(&d,JUDY));
+    CHECK(day_rent_left(&live,HARRY) == day_rent_left(&d,HARRY));
     CHECK(d.rent == RENT_TICKS-20);
     CHECK(day_elapsed(&walking,2) == mask && day_rent_left(&walking,JUDY) == 10800*SIM_HZ-5);
 }

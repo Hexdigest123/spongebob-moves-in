@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <math.h>
 
 #include "town.h"
@@ -9,6 +10,13 @@ static const double TICK_EPSILON = 1e-9;
 
 int sim_advance(SimClock *clock, double frame_seconds, bool paused)
 {
+    int omitted;
+    return sim_budget(clock, frame_seconds, paused, &omitted);
+}
+
+int sim_budget(SimClock *clock, double frame_seconds, bool paused, int *omitted)
+{
+    *omitted = 0;
     if (paused) {
         clock->remainder = 0.0;
         return 0;
@@ -17,17 +25,10 @@ int sim_advance(SimClock *clock, double frame_seconds, bool paused)
         return 0;
 
     double due = clock->remainder + frame_seconds * SIM_HZ;
-    if (due >= SIM_MAX_STEPS + 1) {
-        /* Hitch or lost focus: run the cap and drop the backlog. */
-        clock->ticks += SIM_MAX_STEPS;
-        clock->remainder = 0.0;
-        return SIM_MAX_STEPS;
-    }
-
-    int steps = (int)floor(due + TICK_EPSILON);
-    if (steps > SIM_MAX_STEPS)
-        steps = SIM_MAX_STEPS;
-    clock->remainder = fmin(fmax(due - steps, 0.0), 1.0);
+    double whole = floor(due + TICK_EPSILON);
+    int steps = whole > SIM_MAX_STEPS ? SIM_MAX_STEPS : (int)whole;
+    *omitted = (int)fmin(whole - steps, INT_MAX);
+    clock->remainder = isfinite(due) ? fmax(due - whole, 0.0) : 0.0;
     clock->ticks += (unsigned long long)steps;
     return steps;
 }

@@ -1,4 +1,4 @@
-/* HEX-309: run the actual Story loop from the slot selector to the City save.
+/* HEX-309, HEX-305: run the actual Story loop from the slot selector to the City save.
  * Only the devices, clock, drawing and save location are substitutes. In
  * particular the test never splits the elapsed time or calls season_round. */
 #include "dialogue.h"
@@ -7,6 +7,7 @@
 #include "core/elapsed.h"
 #include "core/games.h"
 #include "core/level.h"
+#include "core/outfits.h"
 #include "core/prizes.h"
 #include "platform/intro.h"
 #include "platform/mixer.h"
@@ -24,7 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { FIRST = 20270619, FINAL = 20270623, END = 20270624 };
+enum { JAN7 = 20270107, MAY23 = 20270523, FIRST = 20270619, FINAL = 20270623, END = 20270624 };
 static int date, frame, launches;
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr,"%s:%d: launch %d, date %d, frame %d: %s\n", \
@@ -38,6 +39,7 @@ typedef struct {
     int key;
     Button mouse;
     bool away;
+    double offset; // Offset of the monotonic clock from wall time, in ticks.
 } Frame;
 static Frame input;
 static const Frame *script;
@@ -89,7 +91,9 @@ static void controls(Game *g, const Art *art, float dt)
         CHECK(g->mode == STORY);
         if (input.tick >= 0) {
             CHECK(g->local_date == date);
-            if (date == END) CHECK(g->day.season.closed);
+            if (date == JAN7) CHECK(g->day.season.closed || g->day.season.over);
+            else if (date == MAY23) CHECK(g->day.season.id == SEASON_GAMES);
+            else if (date == END) CHECK(g->day.season.closed);
             else CHECK(g->day.games.round == date-FIRST+1);
         }
         if (finish_button && frame == 1) {
@@ -167,7 +171,7 @@ static bool art_ready(Art *a) { return a != NULL; }
 #define editor_update controls
 #define WindowShouldClose() closing()
 #define wall_time(s) wall(s)
-#define GetTime() (42.0+input.tick/SIM_HZ)
+#define GetTime() (42.0+(input.tick+input.offset)/SIM_HZ)
 #include "platform/loop.c"
 
 static FirstDay base, initial, result;
@@ -202,22 +206,34 @@ static void prepare(int cutoff, bool fast, int lead, int due)
     CHECK(day_valid(d));
 }
 
-static void run(const Frame *frames, int count, int live, int panel)
+static void play(const Frame *frames, int count, int live, int panel, int checkpoint)
 {
     ++launches;
     script = frames;
     length = count;
     frame = -2;
-    CHECK(day_save_slot(&initial,SLOT,true));
     CHECK(run_game() == EXIT_SUCCESS && frame == length);
     if (clock_at_exit.ticks != (unsigned)live || panel_at_exit != panel)
         fprintf(stderr,"live %llu (expected %d), panel %d (expected %d)\n",
                 clock_at_exit.ticks,live,panel_at_exit,panel);
     CHECK(clock_at_exit.ticks == (unsigned)live && panel_at_exit == panel);
     CHECK(city_slot_summary(&result,SLOT) && day_valid(&result));
-    CHECK(result.saved_at == midnight+(int)input.tick);
+    CHECK(result.saved_at == midnight+checkpoint);
+}
+#define PLAY(frames,ticks,panel,checkpoint) \
+    play(frames,(int)(sizeof(frames)/sizeof *(frames)),ticks,panel,checkpoint)
+
+static void remove_slot(void)
+{
     CHECK(remove(SLOT) == 0);
     remove(SLOT ".lck");
+}
+
+static void run(const Frame *frames, int count, int live, int panel)
+{
+    CHECK(day_save_slot(&initial,SLOT,true));
+    play(frames,count,live,panel,(int)floor(frames[count-1].tick));
+    remove_slot();
 }
 #define RUN(frames,ticks,panel) run(frames,(int)(sizeof(frames)/sizeof *(frames)),ticks,panel)
 
@@ -243,8 +259,7 @@ static void outcome(bool early)
     CHECK(d->games.eaters[PATRICK].today == (early ? 10 : 0));
     CHECK(d->games.eaters[PATRICK].total == 10 && d->season.count == 15);
     CHECK(day_save_slot(d,SLOT,true) && day_load(d,SLOT));
-    CHECK(remove(SLOT) == 0);
-    remove(SLOT ".lck");
+    remove_slot();
     day_elapsed(d,season_midnight(FINAL));
     CHECK(season_date(d,FINAL) == SEASON_SAME);
     CHECK(!memcmp(&d->games.reading,&first,sizeof first));
@@ -286,11 +301,12 @@ static void qualification(int rate)
 
 static void interactions(int rate)
 {
-    // The slot and the simulation start half a tick apart. The intervening
-    // frame advances the checkpoint at -1, but the next tick lands at -0.5.
+    // The last whole tick lands at +0.5. Save its UTC tick, not the poll at +1.
     const Frame offset[] = {{-2.5,.key=KEY_B},{.tick=-1},{.tick=0},{.tick=1}};
     prepare(FIRST+1,rate == 20,3,-1);
-    RUN(offset,3,BUILD_PANEL);
+    CHECK(day_save_slot(&initial,SLOT,true));
+    PLAY(offset,3,BUILD_PANEL,0);
+    remove_slot();
     timers(3*rate,3);
     CHECK(fabs(clock_at_exit.remainder-.5) < 1e-6);
     outcome(true);
@@ -375,6 +391,181 @@ static void interrupted_report(int rate)
     CHECK(games_seen(&result,2) && games_read(&result) && result.games.reading.round == GAMES_OVER);
 }
 
+// A 60 Hz poll crosses a UTC tick without completing a simulation tick.
+// Leave the real City file in place between the two launches.
+static void interrupt(int route)
+{
+    const Frame grouped[] = {{-2.5,.key=KEY_B},{.tick=-2},{.tick=.5},{.tick=1.5}};
+    const Frame focus[] = {{-2.5,.key=KEY_B},{.tick=-2},{-1.5,.away=true},{.tick=.5},{.tick=1.5}};
+    const Frame quit[] = {{-2.5,.key=KEY_B},{.tick=-2}};
+    const Frame reopen[] = {{.tick=.5},{.tick=1.5}};
+    CHECK(day_save_slot(&initial,SLOT,true));
+    if (route == 0) PLAY(grouped,4,BUILD_PANEL,1);
+    if (route == 1) PLAY(focus,1,BUILD_PANEL,1);
+    if (route == 2) {
+        PLAY(quit,0,BUILD_PANEL,-3);
+        CHECK(result.work[DAVE].ticks == initial.work[DAVE].ticks);
+        CHECK(result.construction[PATRICK_LOT] == initial.construction[PATRICK_LOT]);
+        CHECK(result.season.loading == initial.season.loading);
+        // Patrick's queued move-in movie makes the last frame a refocus.
+        PLAY(reopen,date == JAN7 ? 1 : 0,NO_PANEL,1);
+    }
+}
+
+static void fractional(int rate)
+{
+    for (int due = -1; due <= 0; ++due) {
+        prepare(FIRST+1,rate == 20,3,due);
+        for (int route = 0; route < 3; ++route) {
+            interrupt(route);
+            remove_slot();
+            timers(4*rate,4);
+            CHECK(result.patrick_rent == initial.patrick_rent-(1-due)*rate);
+            outcome(due < 0);
+        }
+    }
+}
+
+static void winter(int rate)
+{
+    FirstDay *d = &initial;
+    *d = base;
+    CHECK(day_town(d,&town) && day_build(d,&town,(Object){ROCK_HOME,15,1}));
+    CHECK(season_date(d,JAN7-1) == SEASON_STARTED);
+    CHECK(outfit_earn(d,OUTFIT_TREE) && outfit_earn(d,OUTFIT_SANTA));
+    d->season.goal = 7; // Place the Bottle Shooter.
+    season_told(d);
+    for (int y = 0; y < TOWN_SIZE && !d->season.placed; ++y)
+        for (int x = 0; x < TOWN_SIZE && !d->season.placed; ++x)
+            season_place(d,&town,(Object){BOTTLE_SHOOTER,x,y});
+    d->season.goal = 14; // No suit job to make up for a lost bottle.
+    d->season.count = 118;
+    season_told(d);
+    CHECK(season_claim(d,0) && !season_task(d,SQUIDWARD));
+    season_run(d,600*SIM_HZ-3);
+    CHECK(d->season.loaded == 1 && d->season.loading == 3 && day_work_start(d,DAVE));
+    d->saved_fast = rate == 20;
+    for (int route = 0; route < 4; ++route) {
+        date = JAN7;
+        midnight = season_midnight(date);
+        d->season.loading = route == 3 ? 29 : 3;
+        d->saved_at = midnight-d->season.loading;
+        CHECK(day_valid(d));
+        if (route == 3) {
+            const Frame stall[] = {{-29,.key=KEY_B},{.tick=1}};
+            CHECK(day_save_slot(d,SLOT,true));
+            PLAY(stall,5,BUILD_PANEL,1);
+        } else interrupt(route);
+        CHECK(result.work[DAVE].ticks == d->work[DAVE].ticks-(route == 3 ? 30 : 4)*rate);
+        if (route != 2) {
+            CHECK(result.season.closed && result.season.loaded == 2);
+            const Frame collect[] = {{.tick=1.5}};
+            PLAY(collect,0,NO_PANEL,1);
+        }
+        CHECK(result.season.over && result.season.count == 120);
+        CHECK(result.kitchen.coins == d->kitchen.coins+12 && prizes_stored(&result,-1) == 2);
+        date = MAY23;
+        midnight = season_midnight(date);
+        const Frame may[] = {{.tick=1},{.tick=2}};
+        PLAY(may,1,NO_PANEL,2);
+        CHECK(!result.season.count && result.kitchen.coins == d->kitchen.coins+12);
+        CHECK(prizes_stored(&result,WINTER_PLANT_2) == 1 && prizes_stored(&result,WINTER_PLANT_5) == 1);
+        remove_slot();
+    }
+}
+
+static void hitches(int rate)
+{
+    for (int due = -1; due <= 0; ++due) {
+        for (int gap = 6; gap <= 31; ++gap) {
+            prepare(FIRST+1,rate == 20,gap,due);
+            const Frame stall[] = {{-gap,.key=KEY_B},{.tick=0}};
+            RUN(stall,5,BUILD_PANEL);
+            timers(gap*rate,gap);
+            CHECK(result.wishes[SQUIDWARD].wait == initial.wishes[SQUIDWARD].wait-5*rate);
+            CHECK(result.patrick_rent == initial.patrick_rent+due*rate);
+            outcome(due < 0);
+        }
+        // A whole tick after opening, in the same live group or after an
+        // earlier catch-up that itself crosses midnight.
+        for (int after = 1; after <= 7; after += 6) {
+            prepare(FIRST+1,rate == 20,3,due);
+            const Frame group[] = {{-3,.key=KEY_B},{.tick=after}};
+            RUN(group,after == 1 ? 4 : 5,BUILD_PANEL);
+            timers((3+after)*rate,3+after);
+            CHECK(result.patrick_rent == initial.patrick_rent-(after-due)*rate);
+            outcome(due < 0);
+        }
+        // Carry the last half tick across a capped frame. A subsequent
+        // refocus must not credit the dropped steps a second time.
+        const Frame part[] = {{-7.5,.key=KEY_B},{.tick=-7},{.tick=0},{.tick=.5},
+                              {1,.away=true},{.tick=1.5}};
+        prepare(FIRST+1,rate == 20,8,due);
+        RUN(part,6,BUILD_PANEL);
+        timers(9*rate,9);
+        outcome(due < 0);
+
+        const Frame repeated[] = {{-40.5,.key=KEY_B},{.tick=-10},{.tick=0},{.tick=.5},
+                                  {1,.away=true},{.tick=1.5}};
+        prepare(FIRST+1,rate == 20,41,due);
+        RUN(repeated,11,BUILD_PANEL);
+        timers(42*rate,42);
+        CHECK(result.patrick_rent == initial.patrick_rent-(1-due)*rate);
+        outcome(due < 0);
+    }
+}
+
+static void clocks(int rate)
+{
+    // Small wall corrections leave the monotonic live clock in charge.
+    prepare(FIRST+1,rate == 20,40,-1);
+    const Frame correction[] = {{-40,.key=KEY_B},{-29,.offset=-10}};
+    RUN(correction,1,BUILD_PANEL);
+    timers(rate,1);
+    // A wall sample one tick behind cannot turn an ordinary frame into
+    // a seasonal rollback or suppress part of a capped frame.
+    const Frame late[] = {{-40,.key=KEY_B},{-34,.offset=1}};
+    RUN(late,5,BUILD_PANEL);
+    timers(7*rate,7);
+    const Frame rewind[] = {{-40,.key=KEY_B},{-41,.offset=2}};
+    RUN(rewind,1,BUILD_PANEL);
+    timers(rate,1);
+    CHECK(result.season.credited_until == midnight-40);
+    day_elapsed(&result,midnight-40);
+    timers(2*rate,1);
+    CHECK(!result.season.credited_until);
+
+    // Suspend can stop the monotonic clock while a wall second passes.
+    const Frame suspend[] = {{-40,.key=KEY_B},{0,.offset=-39}};
+    RUN(suspend,1,BUILD_PANEL);
+    timers(40*rate,40);
+    outcome(true);
+
+    // The skipped prefix and the live steps before midnight use the old
+    // speed. Only the remaining steps see a speed change on this frame.
+    prepare(FIRST+1,rate == 20,10,-1);
+    const Frame change[] = {{.tick=-10},{0,.key=KEY_SPACE}};
+    RUN(change,5,NO_PANEL);
+    timers(9*rate+(rate == 1 ? 20 : 1),10);
+    outcome(true);
+
+    // Even an arrival during the omitted prefix belongs to live play:
+    // the movie waits for Build, and the speed change still takes effect.
+    prepare(FIRST+1,rate == 20,10,-7);
+    const Frame build[] = {{.tick=-10},{0,.key=KEY_B}};
+    RUN(build,5,BUILD_PANEL);
+    timers(10*rate,10);
+    outcome(true);
+    RUN(change,5,NO_PANEL);
+    timers(9*rate+(rate == 1 ? 20 : 1),10);
+    outcome(true);
+
+    prepare(FIRST+1,rate == 20,10,-1);
+    const Frame paused[] = {{-9.5,.key=KEY_ESCAPE},{.tick=-9},{0,.key=KEY_ESCAPE},{.tick=1}};
+    RUN(paused,1,NO_PANEL);
+    timers(rate,1);
+}
+
 int main(void)
 {
     before_tower(&base);
@@ -386,7 +577,11 @@ int main(void)
         interactions(rate);
         calendar(rate);
         interrupted_report(rate);
+        fractional(rate);
+        winter(rate);
+        hitches(rate);
+        clocks(rate);
     }
-    printf("%d Story launches across June 19-24; clocks, input and reports passed.\n",launches);
+    printf("%d Story launches; Games, winter, clocks, input and reports passed.\n",launches);
     return 0;
 }

@@ -1,6 +1,7 @@
 #include "editor.h"
 #include "dialogue.h"
 #include "core/boardwalk.h"
+#include "core/elapsed.h"
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/daily.h"
@@ -589,7 +590,7 @@ void story_build_step(Game *g, int ticks)
 {
     LevelProgress progress = level_progress(&g->day);
     int before = story_stage(&g->day);
-    uint64_t completed = day_build_step(&g->day,ticks);
+    uint64_t completed = day_live_build_step(&g->day,ticks);
     story_build_feedback(g,completed,progress,before);
 }
 

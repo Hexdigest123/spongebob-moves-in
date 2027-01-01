@@ -68,9 +68,13 @@ void day_checkpoint(FirstDay *day, int64_t now)
 
 uint64_t day_elapsed(FirstDay *day, int64_t now)
 {
+    return day ? day_elapsed_from(day,day->saved_at,now) : 0;
+}
+
+uint64_t day_elapsed_from(FirstDay *day, int64_t then, int64_t now)
+{
     if (!day || now <= 0) return 0;
-    int64_t then = day->saved_at;
-    int64_t credited = day->season.credited_until ? day->season.credited_until : then;
+    int64_t credited = day->season.credited_until > then ? day->season.credited_until : then;
     day_checkpoint(day,now);
     if (then <= 0 || now <= then) return 0;
 

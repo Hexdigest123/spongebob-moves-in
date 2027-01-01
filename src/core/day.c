@@ -1549,7 +1549,9 @@ bool day_skip_build(FirstDay *day, int lot)
     return true;
 }
 
-uint64_t day_build_step(FirstDay *day, int ticks)
+static bool count_rent(FirstDay *day, int who, int ticks);
+
+static uint64_t build_step(FirstDay *day, int ticks, bool live)
 {
     if (ticks <= 0) return 0;
     uint64_t completed = 0;
@@ -1558,14 +1560,31 @@ uint64_t day_build_step(FirstDay *day, int ticks)
     for (int i = 0; i < FIRST_CITY_POT; ++i) {
         int left = day->construction[i];
         if (!left) continue;
-        int available = ticks-work_reserve(&queue,work_lot_duration(day,i));
+        int duration = work_lot_duration(day,i);
+        int available = ticks-work_reserve(&queue,duration);
         if (available <= 0) continue;
         int rate = day->builder == i + 1 ? 2 : 1;
-        if (available <= (left - 1) / rate) day->construction[i] -= available * rate;
-        else if (finish_build(day, i)) completed |= UINT64_C(1) << i;
-        else day->construction[i] = 1; // Retry if the wallet filled during construction.
+        if (available < duration) day->construction[i] -= available * rate;
+        else if (finish_build(day, i)) {
+            completed |= UINT64_C(1) << i;
+            // Rent ran for existing residents before construction. A home
+            // opened inside this group gets just the time after its deadline.
+            if (live && available > duration)
+                for (int who = 0; who < RESIDENT_COUNT; ++who)
+                    if (day_home_lot(who) == i) count_rent(day,who,available-duration);
+        } else day->construction[i] = 1; // Retry if the wallet filled during construction.
     }
     return completed;
+}
+
+uint64_t day_build_step(FirstDay *day, int ticks)
+{
+    return build_step(day,ticks,false);
+}
+
+uint64_t day_live_build_step(FirstDay *day, int ticks)
+{
+    return build_step(day,ticks,true);
 }
 
 static bool place_build(City *city, FirstDay *day, Town *town, Object object, int flipped, bool timed)
@@ -1747,6 +1766,17 @@ bool day_production_step(FirstDay *day, int active_ticks, bool fast)
     return ready;
 }
 
+static bool count_rent(FirstDay *day, int who, int ticks)
+{
+    int left = day_rent_left(day,who);
+    if (left <= 0) return false;
+    bool ready = countdown(&left,ticks);
+    set_rent(day,who,left);
+    // Only the transition to due queues a walk. Inside time uses the real-time walker clock.
+    if (ready && !day->visits[who]) day->visits[who] = -1;
+    return ready;
+}
+
 bool day_rent_step(FirstDay *day, int ticks)
 {
     bool ready = false;
@@ -1759,16 +1789,7 @@ bool day_rent_step(FirstDay *day, int ticks)
         int available = ticks-work_reserve(&queue,*left);
         if (available > 0) ready |= countdown(left,available);
     }
-    // Only the transition to due queues a walk. Inside time uses the real-time walker clock.
-    for (int i = 0; i < RESIDENT_COUNT; ++i) {
-        int left = day_rent_left(day, i);
-        if (left <= 0) continue;
-        if (countdown(&left, ticks)) {
-            if (!day->visits[i]) day->visits[i] = -1;
-            ready = true;
-        }
-        set_rent(day, i, left);
-    }
+    for (int i = 0; i < RESIDENT_COUNT; ++i) ready |= count_rent(day,i,ticks);
     return ready;
 }
 
