@@ -1059,8 +1059,14 @@ right arrow below the cards for these two. Both buildings take ten minutes.
 
 | Resident | Opens at | Home | Rent | Wishes, first one first |
 |---|---|---|---|---|
-| Kevin | 25 collected catches in town or at Jellyfish Fields | Jelly Spotters Stand, 80,000 coins, 4×4 | 60 coins, 5 XP every 8 h | Salad, Jelly Patty, Jellied Toast, Orange Juice, Orange Nut, Sea Salt Ice Cream, Salty Banana, Banana Banana Bread, Toast |
-| Reg | Level 21 and an open Bakery | Salty Spitoon, 28,000 coins, 2×2 | 70 coins, 6 XP every 12 h | Krabby Patty, Kelp Fries, Jelly Patty, Salty Banana, Banana Banana Bread, Toast |
+| Kevin | 25 collected catches in town or at Jellyfish Fields | Jelly Spotters Stand, 80,000 coins, 4×4 | 60 coins, 5 XP every 8 h | Salad, Jelly Patty, Jellied Toast, Orange Juice, Orange Nut, Sea Salt Ice Cream, Salty Banana, Banana Banana Bread, Toast, Seaweed Salad, Veggie Patty, Lemon Gelato |
+| Reg | Level 21 and an open Bakery | Salty Spitoon, 28,000 coins, 2×2 | 70 coins, 6 XP every 12 h | Krabby Patty, Kelp Fries, Jelly Patty, Salty Banana, Banana Banana Bread, Toast, Crying Johnny, Dutchman’s Double |
+
+Kevin still starts with Salad. For later draws each lesson replaces one
+substitute: Salad → Seaweed Salad, Jelly Patty → Veggie Patty, Sea Salt Ice
+Cream → Lemon Gelato. For Reg, Jelly Patty → Dutchman’s Double. Krabby Patty
+stays available after Crying Johnny because it also covers Kelp Dog. Existing
+orders, including Lunch for Two, keep the dish shown until served or refreshed.
 
 Kevin’s card counts catches as you collect them. The Net Store stays open
 separately. Each opening pays 10 XP once, plus 10 coins for Kevin. He enters
@@ -1081,12 +1087,12 @@ the next. Each takes five production minutes, occupies 2×2 cells and pays
 
 | Resident | Opens at | Coins | Rent | Wishes |
 |---|---|---:|---|---|
-| John | Level 12, Tommy’s house | 2,400 | 40 coins, 3 XP every 3 h | Krabby Patty, Apple Juice, Citrus Slurvey, Toast |
-| Susie | Level 17, John’s house | 11,000 | 25 coins, 2 XP every 30 min | Salad, Jelly Patty, Jellied Toast, Lemonade, Banana Banana Bread, Toast |
+| John | Level 12, Tommy’s house | 2,400 | 40 coins, 3 XP every 3 h | Krabby Patty, Apple Juice, Citrus Slurvey, Toast, Cubed Ketchup Kabobs |
+| Susie | Level 17, John’s house | 11,000 | 25 coins, 2 XP every 30 min | Salad, Jelly Patty, Jellied Toast, Lemonade, Banana Banana Bread, Toast, Veggie Patty, Barnacle Bruschetta |
 | Tyler | Level 19, Susie’s house | 16,000 | 25 coins, 2 XP every 30 min | Toast, Apple Juice, Citrus Slurvey, Jelly Patty |
-| Sophie | Level 22, Tyler’s house | 32,000 | 40 coins, 3 XP every 3 h | Salad, Orange Nut, Salty Banana, Banana Banana Bread, Toast |
-| Lenny | Level 24, Sophie’s house | 65,000 | 50 coins, 4 XP every 6 h | Krabby Patty, Kelp Fries, Orange Nut, Toast |
-| Bob | Level 28, Lenny’s house | 100,000 | 120 coins, 10 XP every 24 h | Toast, Jelly Patty, Jellied Toast, Sea Sir Salad |
+| Sophie | Level 22, Tyler’s house | 32,000 | 40 coins, 3 XP every 3 h | Salad, Orange Nut, Salty Banana, Banana Banana Bread, Toast, Banana Ice Cream |
+| Lenny | Level 24, Sophie’s house | 65,000 | 50 coins, 4 XP every 6 h | Krabby Patty, Kelp Fries, Orange Nut, Toast, Seaweed Salad |
+| Bob | Level 28, Lenny’s house | 100,000 | 120 coins, 10 XP every 24 h | Toast, Jelly Patty, Jellied Toast, Sea Sir Salad, Seaweed Salad, Barnacle Bruschetta, Tomato Bisque |
 
 Lenny also accepts bouquets. All six can join a field trip, visit Goo
 Lagoon and take paired orders. Bob and Tommy share the same menu. Dave
@@ -1304,13 +1310,14 @@ purchases apply only to the selected shop.
 | Salty Banana | Ice Cream Shop | 1 of each scoop | 5 min | 13 | 18 |
 | Lemon Gelato | Ice Cream Shop | 4 lemons | 15 min | 17 | 18 |
 
-Bananas are a regular order, independent of rotating specials. Bill can ask
-for a spare Banana Ice Cream (88 coins, 18 min full). Sandy can ask for
-Lemon Gelato (91 coins, 27 min full). SpongeBob, Dave and Kevin roll for Sea Salt
-(38 coins) or Salty Banana (94 coins); King Neptune, Frank, Martha, Reg and
-Sophie can also request Salty Banana.
-Both require stock beyond existing requests. Both pay
-1 XP plus the ordinary bonus and give ten minutes of fullness.
+Bananas are a regular order, independent of rotating specials. Bill and Sophie
+can ask for a spare Banana Ice Cream (88 coins, 18 min full). Sandy and Kevin
+can ask for Lemon Gelato (91 coins, 27 min full). SpongeBob and Dave roll for
+Sea Salt (38 coins), as does Kevin until the Lemon Gelato lesson. All three
+can request Salty Banana (94 coins), along with King Neptune, Frank, Martha,
+Reg and Sophie. Sea Salt and Salty Banana each give ten minutes of fullness.
+All four desserts require stock beyond existing requests and pay 1 XP plus
+the ordinary bonus.
 
 Click Patrick → Secret ice cream to send him inside his rock. His search
 timer starts on arrival. The rock shakes in place. Claim the scoop beside
@@ -1493,7 +1500,8 @@ construction, Larry's wish, visit, work and cooldown, plus the active
 Lagoon assignment, travel, duration, completions and cooldowns. Travel
 `-1` reserves the crew during the street approach; on load they plan a
 fresh walk. Once through the sign, positive travel and production clocks
-count offline. The in-memory lot mask is now 64 bits. Earlier versions preserve the original
+count offline. This version introduced 64-bit lot masks. Today's `LotMask`
+has 128 bits to cover Bob's lot at bit 64. Earlier versions preserve the original
 32-bit mask, cooldown ordering, nine resident ages and 32 lot clocks.
 BBDM (3,939 bytes) adds 33 LE32 fields at 3,803: the school, home and
 museum origins, flips (bits 33–35) and construction; Mrs. Puff's rent,
@@ -1706,8 +1714,8 @@ for Two food numbers (zero if in the image). `dishes_hidden` supplies
 the older image; waits above its limit are also restored from `DISH`.
 City jobs, counter stock, civilian orders and festival records keep their
 existing formats. They require the corresponding recipe in the attached
-Story. Banana Ice Cream already has a slot in the image; Bill’s wish for
-it requires a reader that accepts the new wish.
+Story. Banana Ice Cream already has a slot in the image; Bill’s and Sophie’s
+wishes for it require a reader that accepts those orders.
 
 `tests/dish_save_test.c` checks the combined file against wardrobe `dc3cade`
 with all eleven outfits, the tuxedo search, an inspection and 256 test prizes.
@@ -1716,6 +1724,10 @@ It then adds `DISH` and checks queued jobs, reloads and rejected files.
 with a long wait, a pending outfit owner’s ordinary Bisque, both seven-slot
 gift shops, eight Chum jobs and four diners. `weeks` replays the original
 25-resident town and a full 33-resident town through repeated saves.
+`tests/homes_test.c` checks every weight against the later household tables
+and reopens Bob’s signed home at (−1,−1) during a Seaweed Salad and Bisque
+lunch with Lenny. `tests/dishes_test.c` checks both sides of each substitution,
+including stock already promised to a waiting diner.
 
 **Food numbers 51–55** are Paprika, Chum Slurry, Chum Grease, Chum Shake
 and Chum Fries in that order. `CHUM` stores five LE32 stock counts followed

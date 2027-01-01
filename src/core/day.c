@@ -2310,6 +2310,19 @@ bool meal_stock_only(int food)
            food == BANANA_BREAD || (recipe_drink(food) && food != APPLE_JUICE && food != ORANGE_JUICE);
 }
 
+// A lesson retires its stand-in from future draws. Existing wishes, including
+// a first meal or an accepted Lunch for Two, still use eligible_meal.
+static bool draw_meal(const FirstDay *day, int who, int food)
+{
+    if (who == KEVIN) {
+        if (food == SALAD && dish_learned(day,SEAWEED_SALAD)) return false;
+        if (food == JELLY_PATTY && dish_learned(day,VEGGIE_PATTY)) return false;
+        if (food == SEA_SALT && dish_learned(day,LEMON_GELATO)) return false;
+    }
+    if (who == REG && food == JELLY_PATTY && dish_learned(day,DUTCHMANS_DOUBLE)) return false;
+    return eligible_meal(day,who,food);
+}
+
 // Replace the previous meal after a timeout or a lesson. Otherwise a regular
 // Toast roll could trigger the next lesson immediately.
 static int next_meal(const City *city, const FirstDay *day, int who, unsigned *seed, bool replace, int elapsed)
@@ -2347,7 +2360,7 @@ static int next_meal(const City *city, const FirstDay *day, int who, unsigned *s
     unsigned weights[FOOD_COUNT];
     unsigned total = 0;
     for (int food = 0; food < FOOD_COUNT; ++food) {
-        unsigned w = eligible_meal(day,who,food) ? preference_weight(who,food) : 0;
+        unsigned w = draw_meal(day,who,food) ? preference_weight(who,food) : 0;
         int family = meal_family(food);
         if (window && food != KELP_SHAKE && meal_fullness(food)+3*SIM_HZ >= left) w = 0;
         if (w && meal_stock_only(food)) {
@@ -2380,7 +2393,7 @@ static int next_meal(const City *city, const FirstDay *day, int who, unsigned *s
         weights[TOAST] = 0;
     }
     // Some residents (including Tyler and Bob) can have only Toast available when it expires.
-    if (!total && !eligible_meal(day,who,SALAD)) return TOAST;
+    if (!total && !draw_meal(day,who,SALAD)) return TOAST;
     // Without chum, Plankton can switch to Salad after missing Toast.
     if (!total) return previous == SALAD ? TOAST : SALAD;
     // Preserve the starter town's seeded burger/salad rolls exactly.

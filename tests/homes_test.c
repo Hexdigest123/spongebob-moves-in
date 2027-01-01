@@ -6,6 +6,7 @@
 #include "ui/widgets.h"
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/dishes.h"
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "core/outfits.h"
@@ -63,18 +64,21 @@ enum { HOMES = sizeof homes/sizeof *homes, MINUTE = 60*SIM_HZ };
 static const struct { int who, food; unsigned weight; } wishes[] = {
     {KEVIN,SALAD,999999}, {KEVIN,JELLY_PATTY,999999}, {KEVIN,JELLIED_TOAST,999999}, {KEVIN,ORANGE_JUICE,999999},
     {KEVIN,ORANGE_NUT,999999}, {KEVIN,SEA_SALT,999999}, {KEVIN,SALTY_BANANA,999999}, {KEVIN,BANANA_BREAD,999999},
-    {KEVIN,TOAST,10},
+    {KEVIN,TOAST,10}, {KEVIN,SEAWEED_SALAD,999999}, {KEVIN,VEGGIE_PATTY,999999}, {KEVIN,LEMON_GELATO,999999},
     {REG,BURGER,999999}, {REG,KELP_FRIES,999999}, {REG,JELLY_PATTY,999999}, {REG,SALTY_BANANA,999999},
-    {REG,BANANA_BREAD,999999}, {REG,TOAST,10},
+    {REG,BANANA_BREAD,999999}, {REG,TOAST,10}, {REG,CRYING_JOHNNY,999999}, {REG,DUTCHMANS_DOUBLE,999999},
     // 29, 24, 11, 27, 30 and 28
     {JOHN,BURGER,999999}, {JOHN,APPLE_JUICE,999999}, {JOHN,CITRUS_SLURVEY,999999}, {JOHN,TOAST,10},
+    {JOHN,KETCHUP_KABOBS,999999},
     {SUSIE,SALAD,714285}, {SUSIE,JELLY_PATTY,714285}, {SUSIE,JELLIED_TOAST,714285}, {SUSIE,LEMONADE,714285},
-    {SUSIE,BANANA_BREAD,714285}, {SUSIE,TOAST,10},
+    {SUSIE,BANANA_BREAD,714285}, {SUSIE,TOAST,10}, {SUSIE,VEGGIE_PATTY,714285}, {SUSIE,BRUSCHETTA,714285},
     {TYLER,APPLE_JUICE,999999}, {TYLER,CITRUS_SLURVEY,999999}, {TYLER,JELLY_PATTY,999999}, {TYLER,TOAST,10},
     {SOPHIE,SALAD,999999}, {SOPHIE,ORANGE_NUT,999999}, {SOPHIE,SALTY_BANANA,999999}, {SOPHIE,BANANA_BREAD,999999},
-    {SOPHIE,TOAST,10},
+    {SOPHIE,TOAST,10}, {SOPHIE,BANANA_ICE,999999},
     {LENNY,BURGER,1111111}, {LENNY,KELP_FRIES,1111111}, {LENNY,ORANGE_NUT,1111111}, {LENNY,TOAST,1},
-    {BOB,JELLY_PATTY,833333}, {BOB,JELLIED_TOAST,833333}, {BOB,SEA_SIR_SALAD,833333}, {BOB,TOAST,4}
+    {LENNY,SEAWEED_SALAD,1111111},
+    {BOB,JELLY_PATTY,833333}, {BOB,JELLIED_TOAST,833333}, {BOB,SEA_SIR_SALAD,833333}, {BOB,TOAST,4},
+    {BOB,SEAWEED_SALAD,833333}, {BOB,BRUSCHETTA,833333}, {BOB,TOMATO_BISQUE,833333}
 };
 enum { WISHES = sizeof wishes/sizeof *wishes };
 
@@ -216,14 +220,20 @@ enum { NUMBER, AT_X, AT_Y, FACING, FLAGS, BUILD_LEFT, RENT_LEFT, FOOD, WAIT, SER
        WORK_PHASE, WORK_LEFT, WORK_DONE, WORK_REST, WORDS, RECORD = 4*WORDS };
 enum { AT_SEAM = 1, IN_CLASS = 2 };
 
-// Where the records begin. HOME is the last part, and it fills the file up to the checksum.
+// HOME ends at the checksum unless the kitchen has more to restore.
 static size_t records(const uint8_t *data, size_t size, int *count)
 {
     CHECK(!memcmp(data,"BBF1",4));
     size_t at = 8+get32(data+4);
     uint32_t parts = get32(data+at);
     for (at += 4; memcmp(data+at,"HOME",4); at += 8+get32(data+at+4)) CHECK(--parts);
-    CHECK(parts == 1 && at+8+get32(data+at+4)+4 == size && !(get32(data+at+4)%RECORD));
+    size_t end = at+8+get32(data+at+4);
+    CHECK(!(get32(data+at+4)%RECORD));
+    if (parts == 2) {
+        CHECK(end+12 <= size && !memcmp(data+end,"DISH",4));
+        end += 8+get32(data+end+4);
+    }
+    CHECK((parts == 1 || parts == 2) && end+4 == size);
     if (count) *count = (int)(get32(data+at+4)/RECORD);
     return at+8;
 }
@@ -240,7 +250,7 @@ static bool same(const FirstDay *a, const FirstDay *b)
            !memcmp(a->work_done,b->work_done,sizeof a->work_done) &&
            !memcmp(a->cooldown,b->cooldown,sizeof a->cooldown) && a->school.members == b->school.members &&
            !memcmp(&a->lagoon,&b->lagoon,sizeof a->lagoon) && !memcmp(&a->request,&b->request,sizeof a->request) &&
-           !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->outfits == b->outfits &&
+           !memcmp(&a->kitchen,&b->kitchen,sizeof a->kitchen) && a->dishes == b->dishes && a->outfits == b->outfits &&
            a->outfits_worn == b->outfits_worn && !memcmp(&a->critic,&b->critic,sizeof a->critic) &&
            a->outfit_wishes == b->outfit_wishes && !memcmp(&a->tuxedo,&b->tuxedo,sizeof a->tuxedo) &&
            !memcmp(a->prizes,b->prizes,sizeof a->prizes) &&
@@ -597,6 +607,10 @@ static void wish_cycle(void)
         add(&d,&site,1);
     }
     for (int i = 0; i < HOMES; ++i) patience(d,homes[i].who);
+    for (int n = 0; n < WISHES; ++n) {
+        int food = wishes[n].food;
+        if (late_dish(food) && !dish_learned(&d,food)) CHECK(dish_learn(&d,food));
+    }
     for (int n = 0; n < WISHES; ++n) {
         FirstDay own = d;
         int who = wishes[n].who, food = wishes[n].food;
@@ -1062,6 +1076,40 @@ static void all_parts(void)
     reload(&d);
 }
 
+// Bob lives on the seam. His order and Lenny's must survive both the
+// projected HOME records and the projected request in the earlier image.
+static void corner_lunch(size_t record)
+{
+    day.wishes[KRABS].served = day.wishes[SPONGEBOB].served = day.croutons_made = 1;
+    day.learned[0] = recipes[CROUTONS].did;
+    day.learned[1] = recipes[SEA_SIR_SALAD].did;
+    CHECK(dish_learn(&day,SEAWEED_SALAD) && dish_learn(&day,TOMATO_BISQUE));
+    day.kelp_harvests = recipes[SEAWEED_SALAD].needs[FOOD_KELP];
+    day.wishes[LENNY] = (Wish){SEAWEED_SALAD,0,1};
+    day.wishes[BOB] = (Wish){TOMATO_BISQUE,0,1};
+    day.kitchen.stock[SEAWEED_SALAD] = day.kitchen.stock[TOMATO_BISQUE] = 1;
+    uint64_t pair = resident_bit(LENNY)|resident_bit(BOB);
+    TownRequest order = request_preview(&day,pair,NULL);
+    CHECK(order.line[0].who == LENNY && order.line[1].who == BOB);
+    CHECK(!day_request_accept(&day,UINT32_MAX,order) && day_request_accept(&day,pair,order));
+    CHECK(day_valid(&day));
+    resume("BBC3","BBF1");
+    CHECK(request_progress(&day) == 0 && day.seam_lots == lot_bit(BOB_LOT));
+    CHECK(get32(saved+record+4*FOOD) == TOAST && get32(saved+record-RECORD+4*FOOD) == BURGER);
+    CHECK(!memcmp(saved+record+RECORD,"DISH",4));
+    reject_word(record+4*FOOD,TOMATO_BISQUE);
+    reject_word(record+4*FOOD,JELLIED_TOAST);
+    reject_word(record+4*WAIT,1);
+    CHECK(day_deliver(&day,BOB,1,NULL));
+    resume("BBC3","BBF1");
+    CHECK(request_progress(&day) == 1 && day.wishes[BOB].wait > day_wish_wait_limit(&day,FIRST_DISH));
+    CHECK(get32(saved+record+4*WAIT) == (uint32_t)day_wish_wait_limit(&day,FIRST_DISH));
+    reject_word(record+4*WAIT,0);
+    CHECK(day_deliver(&day,LENNY,1,NULL));
+    resume("BBC3","BBF1");
+    CHECK(request_progress(&day) == 2 && day_request_claim(&day,NULL) && !day_request_claim(&day,NULL));
+}
+
 // Build, finish and turn each house exactly at (-1,-1), which otherwise
 // means that a building is not in town. The City file keeps its format.
 static void corner(void)
@@ -1102,6 +1150,7 @@ static void corner(void)
         for (int bit = 0; bit < 64; ++bit) // Nor can an older lot stand there.
             reject_word(HEADER+story+(size_t)bit/32*4,1u << bit%32);
         reject_word(28,0); // The signed parcels are gone.
+        if (lot == BOB_LOT) corner_lunch(record);
         // Outer land in every direction works like any other.
         turn(lot,(Cell){-1,-5},i%4);
         resume("BBC3","BBF1");

@@ -302,9 +302,50 @@ static void bisque(bool story_first, bool queued, int bowls, bool counter)
     CHECK(!remove(path));
 }
 
+// Try both sides of each lesson independently. A held substitute is still
+// deliverable after learning the recipe. Reg's Burger also covers Kelp Dog.
+static void substitutes(FirstDay d)
+{
+    const int choices[][3] = {
+        {KEVIN,SALAD,SEAWEED_SALAD}, {KEVIN,JELLY_PATTY,VEGGIE_PATTY}, {KEVIN,SEA_SALT,LEMON_GELATO},
+        {REG,JELLY_PATTY,DUTCHMANS_DOUBLE}, {REG,BURGER,CRYING_JOHNNY}
+    };
+    for (size_t i = 0; i < sizeof choices/sizeof *choices; ++i) {
+        int who = choices[i][0], prior = choices[i][1], food = choices[i][2];
+        FirstDay town = d;
+        town.kitchen.stock[prior] = 1;
+        town.wishes[who].food = prior;
+        for (int learned = 0; learned <= 1; ++learned) {
+            if (learned) {
+                CHECK(dish_learn(&town,food));
+                town.kitchen.stock[food] = 1;
+            }
+            CHECK(day_recipe(&town,food) == learned);
+            uint8_t bytes[DAY_SAVE_BYTES];
+            size_t n = day_encode(&town,bytes);
+            FirstDay back;
+            CHECK(n && day_decode(&back,bytes,n) && back.wishes[who].food == prior);
+            give(&back,who);
+            bool old_seen = false, new_seen = false;
+            for (unsigned seed = 1; seed <= 512; ++seed) {
+                FirstDay trial = town;
+                trial.random = seed;
+                trial.wishes[who].food = TOAST;
+                trial.wish_age[who] = WISH_TICKS-1;
+                CHECK(day_wish_step(&trial,1) == resident_bit(who));
+                old_seen |= trial.wishes[who].food == prior;
+                new_seen |= trial.wishes[who].food == food;
+            }
+            CHECK(new_seen == learned && old_seen == (!learned || prior == BURGER));
+        }
+    }
+}
+
 static void wishes(void)
 {
     FirstDay d = dish_town();
+    add_dish_homes(&d);
+    substitutes(d);
     learn_menu(&d);
     CHECK(dish_learn(&d,SAILORS_SURPRISE));
     CHECK(preference_weight(SQUILLIAM,BURGER) == 719999 && unit_accepts_food(resident_unit(SQUILLIAM),BURGER));
@@ -315,7 +356,7 @@ static void wishes(void)
     for (int who = 0; who < RESIDENT_COUNT; ++who) {
         int unit = resident_unit(who);
         bool chum = who == PLANKTON || is_bot(who);
-        CHECK(unit_accepts_food(unit,BANANA_ICE) == (who == BILL));
+        CHECK(unit_accepts_food(unit,BANANA_ICE) == (who == BILL || who == SOPHIE));
         CHECK(unit_accepts_food(unit,KRABBY_KLONE) == chum);
         CHECK(!chum || !unit_accepts_food(unit,VEGGIE_PATTY));
         CHECK(!preference_weight(who,SAILORS_SURPRISE));
