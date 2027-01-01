@@ -2702,6 +2702,13 @@ void story_action(Game *g, Action action)
             g->cue = CUE_TAP;
         }
         break;
+    case ACT_OWED_PRIZES:
+        if (g->panel == BUILD_PANEL && g->build_page == STORAGE_PAGE && owed_prizes(d)) {
+            g->panel = OWED_PANEL;
+            g->message_time = 0;
+            g->cue = CUE_OPEN;
+        }
+        break;
     case ACT_PENNANT_MOVE: case ACT_PENNANT_STORE: case ACT_PENNANT_RESTORE:
         pennant_action(g,action);
         break;

@@ -160,6 +160,8 @@ int pickup_targets(Ui *ui, Rectangle bounds[PICKUP_CAPACITY]);
 int pickup_layout(Ui *ui, Rectangle bounds[PICKUP_CAPACITY], PickupHud *hud);
 void pickup_effects(Ui *ui);
 void neighborhood_panel(Ui *ui);
+unsigned owed_prizes(const FirstDay *day);
+void owed_panel(Ui *ui);
 void housing_panel(Ui *ui);
 void city_panel(Ui *ui);
 void restaurant_panel(Ui *ui);

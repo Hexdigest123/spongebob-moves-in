@@ -239,6 +239,8 @@ static void back(Game *game)
             game->overview.page = game->overview.dish_page;
         } else game->panel = game->overview.parent;
         game->message_time = 0;
+    } else if (game->panel == OWED_PANEL) {
+        game->panel = BUILD_PANEL;
     } else if (game->panel == PENNANT_PANEL) {
         game->pennant_selected = 0;
         game->panel = NO_PANEL;

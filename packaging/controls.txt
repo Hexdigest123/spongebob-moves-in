@@ -333,6 +333,14 @@ Choose Put away on a decoration. Build > Decor > Storage places it again for fre
 Esc cancels placement and keeps its original facing in storage. Lights refund coins.
 Decorations won in events arrive in Storage too and stay yours for good.
 Copies of the same kind share a card that shows how many are left.
+Your town has 256 permanent prize slots. Stored and placed prizes both count.
+Putting a prize away keeps its slot. Regular decorations, Festival Pennants
+and Fort Squidward use no prize slots.
+If you're owed gifts from past winters or Snow Wars, open
+Build > Decor > Storage > Owed prizes to see their names and copy counts.
+You can check all year, even with an empty shelf. The list is read-only.
+Use Esc, X or Back to storage to return to the same page.
+
 From December 1 to January 6, by the computer's date, a town where Patrick lives
 celebrates the holidays. Click Holidays below Home for the goals, jobs and gifts.
 Goals 1, 2 and 15 unlock Santa for SpongeBob, Patrick's Holiday Tree Suit and
@@ -345,7 +353,9 @@ every ten minutes and holds 8. Click it to launch them all, or Stan beside it to
 open the event. SpongeBob, Patrick and Squidward earn more bottles with their jobs.
 Shooter and jobs run in real time, even at 20x. Click a gift with a golden frame to
 take it, then place it from Build > Decor > Storage. At local midnight after
-January 6 the shooter stops loading and jobs finish. Collect their rewards
+January 6 the shooter stops loading and jobs finish. Until then, gifts you
+couldn't take stay on the Holidays track. When the event ends, earned gifts
+go to Storage or, if all slots are full, to Owed prizes. Collect job rewards
 in town or let the next event collect them for you. If your wallet is full,
 the pay waits for room. Your gifts stay, and the event returns next December.
 A town that has had an event is saved as BBF1. Back up before switching to an
@@ -361,7 +371,7 @@ Each of the 18 steps pays 25 coins and 25 XP on top of the jobs.
 When the Pink Coral Tree or Silver Tree arrives, choose "Place for free"
 or find it in Build > Decor > Storage. If all 256 prize slots are full,
 the game tells you which tree you're still owed and the story continues.
-Putting a prize away keeps its slot.
+You can also find its name under Owed prizes after the snow melts.
 
 Four neighbors can throw at once in the first battle. Each attack takes two
 real minutes plus three seconds each way, even at 20x. Move a target and

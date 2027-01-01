@@ -300,9 +300,8 @@ every kind has one card with the number left. With the Pineapple open,
 players place, move and put away prizes for free: on the map, on outer City
 land and on boardwalk planks. The first copy won is placed first. A town
 holds 256 prizes (`PRIZE_LIMIT`). As none ever leaves the list, `prize_win`
-returns false from then on. Winter saves every copy owed by event and reward
-position. When space opens, each successful delivery removes one copy from
-that count. Putting away a placed prize doesn't free a slot.
+returns false from then on. Stored and placed prizes both use permanent slots.
+
 To add a prize, give it a footprint, name and picture in `src/catalog.c`.
 Register `[KIND] = supplied_item_DID` once in `src/core/prize_kinds.c`.
 This row makes the kind eligible and assigns its permanent `PRIZ` code.
@@ -316,6 +315,14 @@ It can't be anything the Story sells, which `tests/catalog_test.c` checks.
 `tests/catalog_test.c` also checks the codes and seasonal prize registrations.
 Tests of each event or duel should win every prize it gives. The prize tests
 link their own `prize_kinds`, so keep that file down to the table.
+
+**Owed prizes (HEX-257, HEX-790):** Build → Decor → Storage → Owed prizes
+lists undelivered gifts all year, even when every prize is on the map.
+The Storage tab counts items on the shelf. The Owed prizes button counts
+undelivered copies and appears only when there are gifts to show. The
+read-only list groups copies by name under Past winters and Snow Wars.
+Esc, X and Back to storage return to the same shelf page. A failed claim
+stays on the current Holidays track until that winter ends.
 
 **Patrick's Holiday Decorations (HEX-285, HEX-305):** a winter event from
 December 1 to January 6 by the computer's date. It starts once Patrick lives
@@ -352,7 +359,9 @@ and no new job can start, even with a panel open. `editor_expire_season_preview`
 returns a first placement to the closed Holidays panel, including before the
 first click or Enter on refocus. Ordinary moves can finish. The shooter, Stan
 and snow leave when the current interaction ends. Running jobs finish and wait for pickup, loaded bottles count
-and gifts that were reached go to storage by themselves. What was won stays.
+and reached gifts that haven't been claimed go to storage automatically.
+When the 256 slots are full, `hand_over` records the remaining copies by
+event and reward position. What was won stays.
 Uncollected jobs pay automatically when the next event starts, including
 any outfit earned by the job. If a gift arrives then, its Storage notice
 takes priority over the greeting and the outfit banner still appears.
@@ -382,8 +391,9 @@ and 20×, including time away.
 
 SpongeBob and Patrick give a Pink Coral Tree and a Silver Tree.
 Place each from Snow Wars or B → Decor → Storage. If all 256 prize
-slots are taken, a notice names the tree still owed, the panel keeps
-the reminder and the story continues. The next winter retries delivery.
+slots are taken, a notice names the tree still owed and the story continues.
+The Owed prizes list shows the tree through the thaw. The next winter
+retries delivery.
 Storing a prize keeps its slot. Squidward, SpongeBob, Patrick and Plankton
 can all throw at once in quest 3818. The next battle (3830) has six throws
 while Plankton invents at the Chum Bucket. Each objective pays separately.
@@ -2658,6 +2668,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | What to find | Path | Linear |
 |---|---|---|
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog,season}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-257, HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: stable prize codes, a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
+| Owed prizes in Storage | `src/{game.h,story.c,editor.c}`, `src/ui/{neighborhood.c,widgets.h,menus.c}`, `tests/pending_prizes_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-257, HEX-790 · `OWED_PANEL` reads `season.owed[SEASON_WINTER]` up to `reward_count` and the Pink Coral Tree and Silver Tree bits in `snow.owed`. Skip the live track, payment keys, Fort and pennants. Keep `storage_page` and the regular cards intact. The hidden-window test checks Town and City controls, copy counts and save bytes at 640×360 and 1280×720. Review with `pending_prizes_test --pictures FOLDER`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
 | Winter event in the street: decorations, Stan, bottle shooter and snow | `src/render/{winter.h,winter.c,actors.c,art.h,sprites.c,town.c,shadows.c,lighting.c,signage.c}`, `src/{catalog.h,catalog.c,game.h,editor.c}`, `src/ui/menus.c`, `assets/desktop/{bottle-shooter.png,rigs/stan.rig,rigs/bottle-shooter.rig}`, `tools/{bottle_shooter.py,rigs/export.py}`, `tests/{winter_render,catalog,decor}_test.c`, `CMakeLists.txt`, `docs/runtime-assets.tsv`. Sources under "Winter decorations" below. | HEX-305 · Kinds `WINTER_PLANT_2` to `BOTTLE_SHOOTER`. `Game.winter` holds what shows. The rules set `snow`, `loading` and `due` and send Stan to his post with `stan_send`; `animate_steps` runs `winter_step` once a tick. All zero is a town without the event, and none of it is saved. Stan and the shooter are posed once per frame in sheets of their own. The shooter's sheet takes the place of its still picture, so picking, shadow and outline need nothing extra. Its bottle is drawn separately and leaves every view. `draw_snow` works out each flake from its place in town and the clock and stores nothing. `Definition.foot` says how far a piece stands from the middle of its picture; `foot_across` turns it with the facing. A `Pane` with a color is a small light of its own. `season_pages` in `src/catalog.c` holds one list of kinds per season for the Sandbox tab. The CTest compares pictures in a hidden window and is skipped without a display. Review with `winter_render_test --pictures FOLDER` or `--clip FOLDER`. |

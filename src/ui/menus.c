@@ -983,6 +983,7 @@ Action menus(const Game *game, const Art *art, bool draw)
         case WARDROBE_PANEL: wardrobe_panel(&ui); break;
         case DECOR_PANEL: decor_panel(&ui); break;
         case PENNANT_PANEL: pennant_panel(&ui); break;
+        case OWED_PANEL: owed_panel(&ui); break;
         case PAUSE_PANEL: pause_panel(&ui); break;
         case SAVE_ERROR_PANEL: save_error_panel(&ui); break;
         case SOUND_PANEL: sound_panel(&ui); break;

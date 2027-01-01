@@ -337,12 +337,104 @@ static void storage_card(Ui *ui, int i, int count, int kind, int facing, const c
                   restore,ready);
 }
 
+typedef struct { int kind; unsigned copies; } OwedGift;
+typedef struct {
+    OwedGift gifts[SEASON_REWARDS+2];
+    int winter, count;
+    unsigned total;
+} OwedList;
+
+// Only hand_over records winter gifts. The live track is separate, and
+// later keys in the same row of owed are payments for bottles, jobs and goals.
+static OwedList owed_list(const FirstDay *d)
+{
+    OwedList list = {0};
+    const SeasonDef *winter = &season_defs[SEASON_WINTER];
+    for (int i = 0; i < winter->reward_count; ++i) {
+        unsigned copies = d->season.owed[SEASON_WINTER][i];
+        if (copies) list.gifts[list.count++] = (OwedGift){winter->rewards[i].kind,copies};
+        list.total += copies;
+    }
+    list.winter = list.count;
+    if (d->snow.owed & 1) list.gifts[list.count++] = (OwedGift){PINK_CORAL_TREE,1};
+    if (d->snow.owed & 2) list.gifts[list.count++] = (OwedGift){SILVER_TREE,1};
+    list.total += list.count-list.winter;
+    return list;
+}
+
+unsigned owed_prizes(const FirstDay *d) { return owed_list(d).total; }
+
+static void prize_limit(const Ui *ui, float y)
+{
+    const FirstDay *d = &ui->game->day;
+    int owned = prize_count(d,-1), stored = prizes_stored(d,-1);
+    const char *limit = TextFormat("Lifetime prize limit: %d / %d     (%d stored + %d placed)",
+                                  owned,PRIZE_LIMIT,stored,owned-stored);
+    ui_text(ui,ui->art->title,limit,(Vector2){640,y},30,UI_HONEY);
+    const char *note = owned == PRIZE_LIMIT ? "Putting a prize away won't free a slot. These gifts can't be collected." :
+                                             "Putting a prize away keeps its slot. Only prizes count toward this limit.";
+    ui_text(ui,ui->art->title,note,(Vector2){640,y+33},26,UI_CREAM);
+}
+
+// All fourteen winter prizes and both trees fit without scrolling.
+enum { OWED_ROW = 46, OWED_HEADING = 36 };
+
+static int group_height(int count) { return count ? OWED_HEADING+(count+1)/2*OWED_ROW : 0; }
+
+static void owed_group(const Ui *ui, const char *title, float y, const OwedGift *gifts, int count)
+{
+    if (!count) return;
+    Font f = ui->art->title;
+    ui_text(ui,f,title,(Vector2){640,y+17},29,UI_AQUA);
+    DrawLineEx((Vector2){160,y+18},(Vector2){525,y+18},2,UI_AQUA);
+    DrawLineEx((Vector2){755,y+18},(Vector2){1120,y+18},2,UI_AQUA);
+    for (int i = 0; i < count; ++i) {
+        float left = count == 1 ? 392 : 138+508*(i%2);
+        float cy = y+OWED_HEADING+OWED_ROW*(i/2+.5f);
+        const char *name = catalog[gifts[i].kind].name;
+        float size = ui_fit(f,name,29,333);
+        ui_image(ui,ui->art->objects[gifts[i].kind],(Rectangle){left+10,cy-20,42,40},WHITE,true);
+        ui_text_left(ui,f,name,(Vector2){left+67,cy-size/2},size,UI_CREAM);
+        ui_text(ui,f,TextFormat("x %u",gifts[i].copies),(Vector2){left+448,cy},28,UI_HONEY);
+    }
+}
+
+void owed_panel(Ui *ui)
+{
+    OwedList list = owed_list(&ui->game->day);
+    int trees = list.count-list.winter;
+    float height = 208+group_height(list.winter)+group_height(trees);
+    float top = 374-height/2;
+    if (ui->draw) {
+        ui_panel(ui,(Rectangle){90,top,1100,height});
+        inset(ui,(Rectangle){121,top+31,1038,height-117},UI_SEA,UI_BARK);
+        ui_plank(ui,(Rectangle){390,top-30,500,66});
+        ui_text(ui,ui->art->title,TextFormat("Owed prizes (%u)",list.total),(Vector2){640,top},37,UI_CREAM);
+        prize_limit(ui,top+60);
+        owed_group(ui,"Past winters",top+116,list.gifts,list.winter);
+        owed_group(ui,"Snow Wars",top+116+group_height(list.winter),list.gifts+list.winter,trees);
+    }
+    ui_icon_button(ui,UI_CANCEL,GLYPH_NONE,(Vector2){1175,top+12},82,NULL,(Action){ACT_CLOSE,0},true);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){480,top+height-77,320,58},"Back to storage",(Action){ACT_CLOSE,0},true);
+}
+
 static void storage(Ui *ui)
 {
     const Game *g = ui->game;
     const FirstDay *d = &g->day;
     Font title = ui->art->title;
     size_t count = storage_cards(g);
+    unsigned owed = owed_prizes(d);
+    if (owed) {
+        Rectangle button = count ? (Rectangle){658,189,274,49} : (Rectangle){451,469,378,68};
+        if (!count && ui->draw) {
+            inset(ui,(Rectangle){139,219,1002,360},UI_SEA,UI_BARK);
+            ui_text(ui,title,"No decorations in storage",(Vector2){640,293},40,UI_CREAM);
+            prize_limit(ui,372);
+        }
+        ui_bar_button(ui,UI_BLUE,button,TextFormat("Owed prizes (%u)",owed),(Action){ACT_OWED_PRIZES,0},true);
+        if (!count) return;
+    }
     if (!count) {
         if (!ui->draw) return;
         inset(ui,(Rectangle){204,219,872,360},UI_SEA,UI_BARK);
@@ -365,9 +457,9 @@ static void storage(Ui *ui)
                       (Action){ACT_STORAGE_PAGE,page+1},page < last);
     }
     if (ui->draw) {
-        const char *heading = last ? TextFormat("Decoration storage    %d / %d",page+1,last+1) :
-                                     "Decoration storage";
-        ui_text(ui,title,heading,(Vector2){640,211},32,UI_CREAM);
+        const char *heading = "Decoration storage";
+        if (last) heading = TextFormat("%s    %d / %d",owed ? "Storage" : heading,page+1,last+1);
+        ui_text(ui,title,heading,(Vector2){owed ? 497 : 640,211},owed ? ui_fit(title,heading,32,300) : 32,UI_CREAM);
     }
     if (visible <= 3 && ui->draw) {
         inset(ui,(Rectangle){203,473,874,92},UI_SEA,UI_BARK);
