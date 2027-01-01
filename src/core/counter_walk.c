@@ -322,8 +322,8 @@ static void check_yard(const City *city, Front *front)
 }
 
 // Keep the first twelve choices, even if a more distant shop would have
-// a quicker road. Only a group without a single viable trip gives way to
-// the next twelve. Failed members still occupy their places on resumption.
+// a quicker road. Advance when every trip fails or its last portion goes
+// to an earlier diner. Failed members keep their places on resumption.
 static size_t nearest(const City *city, CityHome *h, const Supply *supply, Candidate *q)
 {
     const Dish *dish = &supply->menu[h->wish.food];
@@ -332,7 +332,7 @@ static size_t nearest(const City *city, CityHome *h, const Supply *supply, Candi
     search->more = false;
     for (int k = 0; k < dish->count; ++k) {
         const Line *line = dish->lines[k];
-        if (search->skipped & bit(line)) continue;
+        if (line->filled == line->count || (search->skipped & bit(line))) continue;
         check_yard(city,line->front);
         Candidate c = {lower_bound(h,line->front),(int)(line-supply->lines),0,false};
         if (!c.trip.home) continue;
@@ -466,7 +466,6 @@ static int shortlist(City *city, Supply *supply, Queue *queue, int limit, Search
         Line *line = &supply->lines[q->line];
         CityHome *h = q->trip.home;
         CounterSearch *s = &h->search;
-        bool extend = false;
         if (!s->picked && line->filled < line->count) {
             if (q->exact) {
                 s->picked = true;
@@ -480,9 +479,11 @@ static int shortlist(City *city, Supply *supply, Queue *queue, int limit, Search
                     continue;
                 }
                 s->failed |= bit(line);
-                extend = !--s->pending && s->more;
             }
         }
+        // A filled line also exhausts a choice, but it isn't a failed
+        // route: tentative winners can still be discarded on retry.
+        bool extend = !s->picked && --s->pending == 0 && s->more;
         q[0] = q[--n];
         sift(q,n,0,false);
         if (extend) {

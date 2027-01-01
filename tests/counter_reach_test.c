@@ -120,6 +120,37 @@ static int distance(int n)
     return hops;
 }
 
+static void last_portions(void)
+{
+    // One of the twelve near shops can serve a single diner. After that
+    // portion goes, the second-oldest wish must get the distant one before
+    // a younger diner standing just a few cells from the far shop.
+    CHECK(city_branch_move(city,&town,shop(2),(Cell){-88,-3},0));
+    CHECK(counter_change(city,ice(2),SEA_SALT,-2));
+    CHECK(counter_change(city,ice(LAST),SEA_SALT,-2));
+    CHECK(distance(2) > 0 && distance(2) < distance(LAST));
+    for (int retry = 0; retry < 3; ++retry) {
+        CityHome *a = diner(1,2), *b = diner(2,1), *c = diner(3,0);
+        c->cell = c->next = (Cell){-370,1};
+        fail_queue = retry == 1;
+        calls = 0;
+        fail_route = retry == 2 ? 3 : 0;
+        CHECK(step() && calls > fail_route);
+        CHECK(counter_assigned(city,a->fish) == ice(2));
+        CHECK(counter_assigned(city,b->fish) == ice(LAST));
+        CHECK(!counter_assigned(city,c->fish));
+        fail_queue = false;
+        fail_route = 0;
+        counter_release(city,a->fish);
+        counter_release(city,b->fish);
+        b->wish.food = b->favorite;
+        c->wish.food = c->favorite;
+    }
+    CHECK(city_branch_move(city,&town,shop(2),shop_site(4,2),0));
+    stock_counter(ice(2),SEA_SALT,2);
+    stock_counter(ice(LAST),SEA_SALT,2);
+}
+
 static void thirteenth(void)
 {
     CityHome *h = diner(1,0);
@@ -138,6 +169,7 @@ static void thirteenth(void)
     }
     CHECK(distance(LAST) > 0 && counter_held(city,-1) > SMALL_CITY);
     CHECK(match(h) == ice(LAST));
+    last_portions();
     for (int n = 14; n < LAST; ++n) stock_counter(ice(n),SEA_SALT,3);
     for (int retry = 0; retry < 3; ++retry) {
         diner(1,0);

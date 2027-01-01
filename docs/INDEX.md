@@ -2272,7 +2272,8 @@ engineering writer refuses to replace Story files.
 
 `src/core/counter_walk.c` groups portions by dish and address. Each diner
 compares the nearest twelve eligible addresses by minimum travel time.
-If every route fails, put the next group into the same priority queue.
+If every route fails or earlier diners take the last viable servings,
+put the next group into the same priority queue before matching newer requests.
 A viable trip in the first group keeps its preference even if a farther
 shop has a quicker road. Confirm winners by weighted routes. Apply them
 in order after ranking so serving a meal cannot change another comparison.
