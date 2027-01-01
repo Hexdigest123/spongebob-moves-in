@@ -11,7 +11,7 @@ Color bubble_tint(int sky_ticks);
 void draw_lighting(const Game *g, const Art *art);
 void preview_light(const Game *g, const Art *art, Rectangle box);
 // Glass needs only the interaction layer; a dome also masks closer lots.
-enum { MASK_STREET = -1, MASK_FOREGROUND = -2 };
+enum { MASK_STREET = -1, MASK_FOREGROUND = -2, MASK_GUEST = -3 }; // MASK_GUEST - resident
 void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int town_index);
 void draw_driving_mask(const Game *g, const Art *art, Object o, int size, int facing);
 void draw_sky(int ticks);

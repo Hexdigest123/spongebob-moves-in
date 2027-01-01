@@ -3,6 +3,7 @@
 #include "game.h"
 #include "core/prizes.h"
 #include "render/boardwalk.h"
+#include "render/games_street.h"
 #include "render/homes.h"
 #include "render/scenery.h"
 #include "render/lighting.h"
@@ -1068,8 +1069,8 @@ static void resident_pose(const Game *g, const Art *art, int who, Rectangle box,
         draw_companion(g,art,box);
     bool outside = g->day.work[who].phase == WORK_OUTSIDE || parading(g,who);
     if (g->receiving[who].left) draw_receiving(g,art,who,box);
-    else if (g->meals[who].left > 0) draw_meal(g,art,who,box);
-    else if (g->celebration_left[who]) draw_celebration(g,art,who,box,WHITE);
+    else if (g->meals[who].left > 0 || games_biting(g,who)) draw_meal(g,art,who,box);
+    else if (g->celebration_left[who] || games_cheer_frame(g,who) >= 0) draw_celebration(g,art,who,box,WHITE);
     else if (who == PATRICK && g->day.builder > 0) draw_builder(g,art,box,WHITE);
     else if (who == SQUIDWARD && (outside || g->clarinet_left)) draw_clarinet(g,art,box,WHITE,false);
     else if (outside) {
@@ -1350,7 +1351,7 @@ static void ground_finds(const Game *g, const Art *art, const Shadows *shadows)
     }
 }
 
-static void mask_performers(const Game *g, const Art *art, float base)
+static void mask_performers(const Game *g, const Art *art, float base, int guest)
 {
     if (g->mode != STORY) return;
     art->cast->masking = true;
@@ -1359,7 +1360,8 @@ static void mask_performers(const Game *g, const Art *art, float base)
         if (!resident_outside(g,i) || (snag && (i == PATRICK || i == SQUIDWARD))) continue;
         Rectangle body = resident_box(g,i);
         if (encounter_napping(g,i)) draw_nap_body(g,art,body,true);
-        else if (body.y+body.height > base || resident_foreground(g,i))
+        else if (body.y+body.height > base || resident_foreground(g,i) ||
+                 (guest >= 0 && i > guest && body.y+body.height == base))
             resident_pose(g,art,i,body,1,false,true);
     }
     // At a door that is lit as a whole, they stand in its light until they are half gone.
@@ -1442,10 +1444,14 @@ static void draw_home_sprite(const Game *g, const Art *art, HomeSprite s, bool m
 void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle area, int index)
 {
     int64_t depth = index < 0 ? INT64_MIN : object_depth(&g->town,index);
+    if (index <= MASK_GUEST) {
+        Cell c = g->walkers[MASK_GUEST-index].cell;
+        depth = 2*((int64_t)c.x+c.y);
+    }
     for (size_t i = view.count; i > 0; --i) {
         HomeSprite s = view.items[i-1];
         if (index == MASK_FOREGROUND && (!s.foreground || !s.fish)) break;
-        if (before_lot(s,depth)) break;
+        if (index <= MASK_GUEST ? !s.foreground && s.depth < depth : before_lot(s,depth)) break;
         if (CheckCollisionRecs(s.box,area)) draw_home_sprite(g,art,s,true);
     }
 }
@@ -1455,21 +1461,29 @@ void draw_home_blockers(const Game *g, const Art *art, HomeView view, Rectangle 
 void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index)
 {
     if (index == MASK_FOREGROUND) {
-        mask_performers(g,art,INFINITY);
+        mask_performers(g,art,INFINITY,-1);
         return;
     }
     const Town *town = &g->town;
     float z = zoom_scale(g->camera.zoom);
     DepthKey dome = index < 0 ? (DepthKey){0} : depth_key(town,index);
+    int guest = index <= MASK_GUEST ? MASK_GUEST-index : -1;
     float base = index < 0 ? -INFINITY : depth_screen(g->camera,dome.depth);
+    if (guest >= 0) {
+        Cell c = g->walkers[guest].cell;
+        dome = (DepthKey){2*((int64_t)c.x+c.y),-1};
+        Rectangle body = resident_box(g,guest);
+        base = body.y+body.height;
+    }
     Rectangle region = {box.x-8*z,box.y-8*z,box.width+16*z,box.height+16*z};
-    if (index < 0) draw_scenery(g,art);
+    if (index == MASK_STREET) draw_scenery(g,art);
     SceneryHit clutter[CLUTTER_MAX];
     for (int i = boardwalk_clutter(g,art,region,true,clutter); i-- > 0;)
-        if (index < 0 || clutter_depth(clutter[i]) > dome.depth)
+        if (index == MASK_STREET || clutter_depth(clutter[i]) > dome.depth ||
+            (guest >= 0 && clutter_depth(clutter[i]) == dome.depth))
             draw_sprite(art->objects[clutter[i].kind],clutter[i].box,WHITE);
     for (int i = 0; i < town->count; ++i) {
-        if (i == g->moving || (index >= 0 && !key_before(dome,depth_key(town,i)))) continue;
+        if (i == g->moving || (index != MASK_STREET && !key_before(dome,depth_key(town,i)))) continue;
         Object o = town->objects[i];
         int facing = town->flipped[i];
         Placement p = place_object(g,art,o,facing);
@@ -1495,7 +1509,7 @@ void draw_light_blockers(const Game *g, const Art *art, Rectangle box, int index
         Rectangle stan = stan_box(g);
         if (stan.y+stan.height > base) draw_stan_layer(art,stan,g->winter.left,WHITE);
     }
-    mask_performers(g,art,base);
+    mask_performers(g,art,base,guest);
     // Lighting changes color only; the depth cutout needs just the alpha.
     Vector2 sign;
     if (quiet_sign_base(g,&sign) && sign.y > base) draw_quiet_sign(g,art,NULL,sign);

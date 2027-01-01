@@ -1,4 +1,5 @@
 #include "render/lighting.h"
+#include "render/games_street.h"
 #include "render/homes.h"
 #include "render/outfit_art.h"
 #include "render/party.h"
@@ -905,6 +906,41 @@ static void site_ink(const Game *g, const Art *art, const LightScene *scene, Spr
                         city_work_queued(g->city,&g->day,&b->construction),opacity);
 }
 
+// At the gate the flame catches the guests' faces as well as the sand.
+// Replay only planted poses, behind every nearer silhouette as in the
+// window pass. The winner doesn't carry this light away from the torch.
+static void torchlight(const Game *g, const Art *art, const LightScene *scene, float time)
+{
+    for (int i = 0; i < RESIDENT_COUNT; ++i) {
+        if (!games_at_gate(g,i) || resident_foreground(g,i)) continue;
+        Rectangle b = resident_box(g,i);
+        if (!CheckCollisionRecs(view_bounds(),b)) continue;
+        float power = 0;
+        for (int n = 0; n < scene->count; ++n) {
+            Sprite s = scene->lots[n];
+            if (s.kind != GILDED_TORCH || s.preview) continue;
+            Vector2 foot;
+            float radius;
+            float energy = light_source(g,art,g->town.objects[s.town_index],s.town_index,s.facing,&foot,&radius);
+            if (energy <= 0) continue;
+            float d = hypotf(foot.x-b.x-b.width*.5f,foot.y-b.y-b.height);
+            power = fmaxf(power,energy*smooth(1-d/radius));
+        }
+        if (!power) continue;
+        // Ease the extra reflected light in as feet settle, and out
+        // over the last few frames before ordinary walking takes over.
+        const GamesVisit *v = &g->games_street[i];
+        float frame = v->ticks+(float)g->clock.remainder;
+        power *= smooth((v->phase == GAMES_SETTLING ? frame : GAMES_SENDOFF-frame)/GAMES_SETTLE);
+        if (!power) continue;
+        Color gold = Fade((Color){255,222,167,255},power*(.83f+.04f*sinf(time*5.7f)));
+        mask_light(g,art,b,MASK_GUEST-i,scene->homes,scene->homes.count);
+        if (games_cheer_frame(g,i) >= 0) draw_celebration(g,art,i,b,gold);
+        else draw_actor(art,i,b,g->walkers[i].left,gold);
+        unmask_light();
+    }
+}
+
 void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
 {
     draw_sky(g->sky_ticks);
@@ -932,6 +968,7 @@ void draw_scene_lighting(const Game *g, const Art *art, HomeView homes)
     while (first < count && !source_sprite(&scene,first,&s)) ++first;
     if (first == count) return;
     Rectangle view = view_bounds();
+    if (g->mode == STORY) torchlight(g,art,&scene,time);
     mask_light(g,art,view,MASK_STREET,homes,homes.count);
     rlSetBlendFactorsSeparate(RL_ONE_MINUS_DST_COLOR,RL_ONE_MINUS_SRC_ALPHA,RL_ZERO,RL_ONE,
                               RL_FUNC_ADD,RL_FUNC_ADD);

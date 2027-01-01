@@ -1,4 +1,5 @@
 #include "game.h"
+#include "render/games_street.h"
 #include "core/boardwalk.h"
 #include "core/city_route.h"
 #include "core/level.h"
@@ -137,6 +138,7 @@ static int lagoon_quiet(Game *g)
 
 void walk_reset(Game *g)
 {
+    games_street_clear(g);
     g->lagoon_walker = 0;
     g->beach_blocked = 0;
     g->lagoon_seed = (g->walk_seed ^ 0x6a09e667u) | 1u;
@@ -204,6 +206,9 @@ static int blocker(const Game *g, int who, Cell a, Cell b, bool shoulder)
         // Someone indoors reserves a clear doorstep for when they emerge.
         if (i == who || !day_present(&g->day,i)) continue;
         const Walker *other = &g->walkers[i];
+        // A Games stop reserves no street for itself. Its own search
+        // leaves room for other walkers and their upcoming strides.
+        if (g->games_street[i].phase && (who < 0 || !g->games_street[who].phase)) continue;
         if (other->sign_wait >= SIGN_STEP || (offsite(&g->day,i) && lagoon_gate(g,i) < 0)) continue;
         // Shared entrances stay open. The indoor guest picks a fresh exit
         // on departure, even if a different group has used the stair since.
@@ -1180,6 +1185,12 @@ static bool clear_mark(const Game *g, int who, Cell c)
     return walkable(g,c) && !clearing(&g->day,c) && clear_hop(g,who,c,c);
 }
 
+bool walk_guest_clear(const Game *g, int who, Cell from, Cell to)
+{
+    return walkable(g,to) && !clearing(&g->day,to) && day_find_at(&g->day,to) < 0 &&
+           blocker(g,who,from,to,true) < 0;
+}
+
 // Keep a clear landing stable through the return animation. Only a completely
 // surrounded sign needs a wider search; never fall back to the resident's home.
 static void stage_lagoon(Game *g, int who)
@@ -1617,6 +1628,19 @@ static void hop(Game *g, int who, bool working)
     }
 }
 
+void walk_guest_hop(Game *g, int who, Cell next)
+{
+    Walker *w = &g->walkers[who];
+    if (!w->elapsed) {
+        interrupt(w,STROLL);
+        w->duration = pace[who].return_ticks;
+        w->remaining = 1;
+        w->route[0] = next;
+    }
+    // Finish even a stride already in flight. No roll for an idle rest.
+    hop(g,who,true);
+}
+
 static bool on_mark(const Walker *w)
 {
     Cell mark = travel_mark(w);
@@ -1669,6 +1693,12 @@ static bool valid_stride(const Walker *w)
 static Cell landing_cell(const Walker *w)
 {
     return w->elapsed ? w->route[w->remaining-1] : w->cell;
+}
+
+bool walk_guest_ready(const Game *g, int who)
+{
+    const Walker *w = &g->walkers[who];
+    return valid_stride(w) && walkable(g,landing_cell(w));
 }
 
 // Both approaches and the escape lane must share a connected patch of
@@ -2320,6 +2350,7 @@ void walk_step(Game *g, int ticks)
                 g->panel != CINEMA_PANEL && g->panel != JAIL_PANEL &&
                 g->panel != WARDROBE_PANEL && g->panel != SEASON_PANEL);
     for (int tick = 0; tick < ticks; ++tick) {
+        games_street_tick(g,held);
         if (g->lagoon_walker && !beach_free(g,g->lagoon_walker-1)) g->lagoon_walker = 0;
         if (g->day.lagoon.phase == LAGOON_RETURN)
             stage_lagoon(g,g->day.lagoon.visitor);
@@ -2487,6 +2518,7 @@ void walk_step(Game *g, int ticks)
             if (trip >= 0 && g->day.trips[trip].ticks <= 0) trip = -1;
             bool working = day_working(&g->day,i);
             if (trip < 0 && !working && encounter_holds(g,i)) continue;
+            if (g->games_street[i].phase && games_street_step(g,i)) continue;
             advance(g,i,trip,working);
             // Arrival can start an outdoor job inside advance(). Its new
             // duration is no longer a blocked-commute timer.
