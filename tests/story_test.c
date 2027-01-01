@@ -78,6 +78,37 @@ static void build_through_bakery(void)
     CHECK(day_build(d,&game.town,(Object){BAKERY,20,9}));
 }
 
+static void check_home_spots(void)
+{
+    game_init(&game);
+    game.mode = STORY;
+    FirstDay *d = &game.day;
+    day_init(d);
+    CHECK(day_town(d,&game.town));
+    CHECK(day_build(d,&game.town,(Object){PINEAPPLE,11,22}));
+    build_through_bakery();
+    story_neighbors(&game);
+    CHECK(game.neighbors[SPONGEBOB].x == 14 && game.neighbors[SPONGEBOB].y == 23);
+
+    // The turned shop's 5x3 footprint hides the old spot. Its origin alone
+    // would leave that cell clear. Check the original scan's choices with
+    // and without a City, including the tie on either side of the road cut.
+    CHECK(game.town.objects[2].kind == SEED_SHOP);
+    CHECK(day_move_facing(d,&game.town,2,(Cell){10,24},1));
+    CHECK(story_layout_changed(&game,SEED_SHOP));
+    CHECK(game.neighbors[SPONGEBOB].x == 14 && game.neighbors[SPONGEBOB].y == 22);
+    CHECK(game.neighbors[KRABS].x == 16 && game.neighbors[KRABS].y == 19);
+    game.city = city_import(d,42);
+    CHECK(game.city && city_attach(game.city,d));
+    CHECK(day_road(d,&game.town,(Cell){16,19},false));
+    CHECK(story_layout_changed(&game,-1));
+    CHECK(game.neighbors[KRABS].x == 15 && game.neighbors[KRABS].y == 19);
+    CHECK(game.neighbors[SPONGEBOB].x == 14 && game.neighbors[SPONGEBOB].y == 22);
+    CHECK(game.neighbors[DAVE].x == 23 && game.neighbors[DAVE].y == 19);
+    city_free(game.city);
+    game.city = NULL;
+}
+
 static void check_parcels(void)
 {
     FirstDay *d = &game.day;
@@ -687,6 +718,7 @@ static void check_adaptive_hud(void)
 
 int main(void)
 {
+    check_home_spots();
     check_placement();
     check_parcels();
     check_bubbles();

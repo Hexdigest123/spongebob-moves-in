@@ -129,7 +129,7 @@ static void home_spots(Game *g)
                 float distance = dx*dx + dy*dy;
                 if (distance >= best) continue;
                 Cell c = {x,y};
-                // Both callers just synced every Story footprint to the parcel index.
+                // Layout changes sync the parcel index first. A welcome reuses it unchanged.
                 if (!town_land(g,c) || (g->city ? city_at(g->city,c) != 0 : town_at(town,footprints,c) >= 0) ||
                     (!town_inside(c) && city_obstacle(g->city,c))) continue;
                 bool road = town_inside(c) ? town->paths[y][x] : city_street(g->city,c);
