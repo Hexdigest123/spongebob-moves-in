@@ -2064,6 +2064,33 @@ the current row, revision and serial. Focus loss, resizing, leaving the
 button and a changed page still cancel the press. A pickup still checks
 readiness even when a different station has just finished.
 
+**Grouped confirmations · provisional join (HEX-791).** Run
+`ctest -R '^toy_confirmations$' --output-on-failure` or use
+`./toy_panels_test --confirmations` with `--trace` or `--pictures DIR`.
+The original `toy_panels` routes remain separate. The same hidden host now
+compares manual and quick play from admission through retirement at both
+sizes and speeds. The paired trace adds `method`, cumulative kitchen start
+fees, accepted menu clicks, stock and station timers. The test compares
+the whole holiday kitchen, clock, goals and balances after each step.
+
+- Row 687 follows the first Brittle. A held press over the confirmation
+  strip at free-map tick 149 and a release plus Esc at tick 150 cannot skip
+  the opening page. Each quick step gets a second click. Salt ripening
+  during an unchanged exit, tab or recipe selection preserves navigation;
+  purchases, pickups and grouped steps still require matching readiness.
+- Seed 165: 28 deliveries, 748 coins for repeats. The guaranteed last card
+  omits the next Peanuts. The trial fills the wallet to `INT_MAX−82`;
+  the unpaid Fudge and a new Salt batch survive 771. Restore the café,
+  collect Salt and Retry once. Seed 4: 25 deliveries, 672 coins for repeats.
+  Expiry interrupts the 8-coin choice before it spends. Renew and confirm
+  again. Hot Chocolate wins early; take the spare Peanuts in Finish orders.
+- Both routes reach silent 2092111, collect berries, open 692 via Listen
+  and finish the final Salt before the doll. At retirement the only stock
+  is Chestnuts/Cranberries/Salt/Peanuts: **3/4/2/0** and **4/4/1/1**
+  respectively. Gross kitchen fees are 908 and 822 coins, including 140
+  through the first order, the final Salt and, for 165, the recovery Salt.
+  Site purchases and ordinary town production are separate.
+
 ### Infinity City · Story land and engineering checks
 
 **City after Full house (HEX-586, HEX-592):** `src/core/expansion.{c,h}`

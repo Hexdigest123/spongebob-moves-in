@@ -680,7 +680,11 @@ ToyReply toy_menu_update(ToyMenu *m, ToyQuests *q, const ToyWorld *w,
     // Drop a withdrawn control immediately, even if it returns before release.
     // Local navigation (e.g. Listen) can be available without a cooking ticket.
     bool changed = b.control != hit.control || b.did != hit.did || b.unit != hit.unit;
-    bool stale = ticket.revision && (ticket.readiness != q->readiness || ticket.serial != q->kitchen.serial);
+    // Ripening can change a transaction, but not a still-visible exit or page.
+    bool navigation = b.control == TM_CLOSE || b.control == TM_ORDER || b.control == TM_BOOK ||
+                      b.control == TM_RECIPE || b.control == TM_FINISH;
+    bool stale = ticket.revision && (ticket.serial != q->kitchen.serial ||
+                                    (!navigation && ticket.readiness != q->readiness));
     if (b.control >= TM_PREPARE && (m->coins != w->day->kitchen.coins || m->reserved != w->coins_held ||
         m->xp != w->day->kitchen.xp || m->jelly != w->day->jelly)) stale = true;
     if (b.control && (changed || stale || m->revision != q->revision)) {
