@@ -143,8 +143,24 @@ static bool near_step(Vector2 a, Vector2 b, Vector2 p, float across, float high)
            fminf(fabsf(a.y-p.y),fabsf(b.y-p.y)) < high;
 }
 
-// A reserved seat and Stan's post are hard limits. Prefer to clear his
-// whole walk too, using fixed endpoints so his progress can't move anyone.
+// Check Stan's usual walk at quarter-tile intervals (8 by 4 projected
+// pixels). Pad each sample by half that distance. Keep the 36 by 46
+// body clear on the step and allow 48 by 73 at the hammering mark.
+static int entrance_cost(Vector2 start, Vector2 post, Vector2 mark, Vector2 from)
+{
+    int steps = (int)roundf(fabsf(post.x-start.x)/8);
+    int cost = 0;
+    for (int i = 0; i < steps; ++i) {
+        float t = (float)i/steps;
+        Vector2 p = {start.x+(post.x-start.x)*t,start.y+(post.y-start.y)*t};
+        if (near_step(mark,from,p,36+4,46+2)) return 1600;
+        if (close_to(mark,p,48+4,73+2)) cost = 900;
+    }
+    return cost;
+}
+
+// A reserved seat and Stan's post are hard limits. Use fixed endpoints
+// so his progress can't move anyone.
 static int lane_cost(const Game *g, const Seats *seats, Vector2 a, Vector2 b)
 {
     if (seats->reserved && near_step(a,b,seats->actual,SEAT_X,SEAT_Y)) return -1;
@@ -154,8 +170,7 @@ static int lane_cost(const Game *g, const Seats *seats, Vector2 a, Vector2 b)
         Vector2 post = project(w->post.x,w->post.y);
         if (near_step(a,b,post,74,80)) return -1;
         Vector2 start = project(w->entrance.x,w->entrance.y);
-        if (near_step(a,b,start,48,55) || CheckCollisionPointLine(a,start,post,55) ||
-            CheckCollisionPointLine(b,start,post,55)) cost += 1600;
+        cost = entrance_cost(start,post,a,b);
     }
     // Leave the most likely seat free first. Allow two or three tile
     // steps for alternatives around the corner and the nearest open seat.

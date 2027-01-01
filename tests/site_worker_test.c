@@ -400,14 +400,20 @@ static void winter_post(void)
             CHECK(site_poses(&game,poses) == 2 && poses[0].walking && poses[1].walking);
             check_lanes();
             SitePose ref[2] = {poses[0],poses[1]};
-            for (int t = 0; t < 250 && !stan_ready(&game.winter); ++t) {
+            // Start the walks together, then hold the last worker frame
+            // while Stan finishes his longer approach.
+            for (int t = 1; t <= 250 && !stan_ready(&game.winter); ++t) {
                 winter_step(&game.winter);
+                if (t <= WORKER_WALK) {
+                    game.clock.ticks = t;
+                    CHECK(site_poses(&game,poses) == 2);
+                }
                 if (t % SIM_HZ == 0) check_pair(ref);
                 if (game.winter.faint) continue;
                 for (int i = 0; i < 2; ++i) {
-                    Vector2 v = ref[i].position, s = game.winter.position;
+                    Vector2 v = poses[i].position, s = game.winter.position;
                     Vector2 d = project(v.x-s.x,v.y-s.y);
-                    CHECK(fabsf(d.x) >= 25 || fabsf(d.y) >= 35);
+                    CHECK(fabsf(d.x) >= 48 || fabsf(d.y) >= 73);
                 }
             }
             CHECK(stan_ready(&game.winter));
