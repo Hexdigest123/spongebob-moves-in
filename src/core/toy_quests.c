@@ -359,7 +359,8 @@ int toy_speak(ToyQuests *q, const ToyWorld *w)
 bool toy_ack(ToyQuests *q, const ToyWorld *w, ToyPress press, int row)
 {
     const ToyGroup *g = toy_group(row);
-    if (!matches_control(q,w,press) || !g || q->reading != row) return false;
+    // Ripening changes the pickup controls, never the speaker or page.
+    if (!same_revision(q,w,press) || !g || q->reading != row) return false;
     toy_interrupt(q);
     if (row < g->last) {
         q->reading = q->line = row+1;

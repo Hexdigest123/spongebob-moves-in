@@ -216,12 +216,15 @@ bool toy_reader_update(ToyReader *reader, ToyQuests *q, const ToyWorld *w,
         reader->ticket = toy_press(q,w);
     } else {
         if (input.press) {
-            reader->held = hit.type;
+            reader->held = hit.value == row ? hit.type : ACT_NONE;
             reader->ticket = toy_press(q,w);
-            game->pressed = hit.type != ACT_BLOCK;
+            game->pressed = reader->held != ACT_NONE;
+        }
+        if (reader->held && (hit.type != reader->held || hit.value != row)) {
+            reader->held = ACT_NONE;
+            game->pressed = false;
         }
         if (!input.release) return true;
-        if (hit.type != reader->held || hit.value != row) reader->held = ACT_NONE;
     }
     game->pressed = false;
     ActionType action = reader->held;

@@ -35,7 +35,7 @@ typedef struct {
 
     // Transient. On restore discard old presses and restage any uncaught chase.
     uint64_t revision;
-    uint32_t readiness; // Passive pickups change ordinary controls, never the shot.
+    uint32_t readiness; // Passive ripening changes pickups, never a page or shot.
     int date, gates, target;
     ToyChase chase;
 } ToyQuests;

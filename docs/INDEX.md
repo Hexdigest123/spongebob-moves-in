@@ -1742,9 +1742,10 @@ The query works across timeout; actions resume in the next admitted winter.
 The controller rechecks orders on approach, shoulder and catch and closes
 new batches during the final shot. The two regrowing plants never block it.
 `ToyPress.readiness` invalidates early pickups when a station or plant
-becomes ready. A queued shoulder, escape or catch keeps its original ticket
-through that change. A deliberate pickup, move, block or other interruption
-still invalidates the shot. `tests/toy_quests_test.c` covers all six stations
+becomes ready. The current dialogue page and a queued shoulder, escape or
+catch keep their original tickets through that change. A deliberate pickup,
+move, block or other interruption still invalidates the shot.
+`tests/toy_quests_test.c` covers all six stations
 together, Toast and Apple refunds, blocked jelly and coin payouts, and
 ripening during each of the three shots. Ordinary town jobs remain separate.
 
@@ -1883,8 +1884,9 @@ struct dump, new part or bytes in an untouched town.
 
 ### Holiday kitchen menu · isolated trial (HEX-791)
 
-`src/ui/toy_menu.{h,c}`, `tests/toy_menu_test.c`, `CMakeLists.txt`. Built only
-into `toy_menu_test`. Run `ctest -R '^toy_menu$'` in the build. With a display,
+`src/ui/toy_menu.{h,c}`, `tests/toy_menu_test.c`, `CMakeLists.txt`. The menu
+links only into `toy_menu_test` and `toy_panels_test`.
+Run `ctest -R '^toy_menu$'` in the build. With a display,
 `./toy_menu_test --pictures FOLDER` writes examples to an existing directory
 using hidden Town windows. `./toy_menu_test --trace` writes a TSV of menu
 clicks to stdout. No audio, saves, new media or live Story entry point.
@@ -1927,7 +1929,7 @@ above. The trial stops before the chase.
 
 ### Toy Factory conversations · hidden trial (HEX-791)
 
-Only `toy_lines_test` links `src/toy_lines.{h,c}` and
+Only `toy_lines_test` and `toy_panels_test` link `src/toy_lines.{h,c}` and
 `src/ui/toy_dialogue.{h,c}`. In a silent build with disposable saves, run
 `ctest -R '^toy_lines$' --output-on-failure`. `./toy_lines_test --lines`
 prints the compiled TSV (row, scene, text key, source icon, caption, speech).
@@ -1991,6 +1993,47 @@ atlas proportions. No guest requires a home, arrival, reward or new resident.
 | Citizen, Judy, Bill | Generic happy 11850 at 661/666 regardless of Dave or Tyler. Existing mad faces 9087 and 13001 at 678/680 and 692/695 even without their houses. |
 | SpongeBob | Only 10874 at 702/706/722/727 follows `resident_picture` and `picture_frame`. Reuse happy 9070, quizzical 11636 and mad 10482 from the mood sheet. Supply determined 11110. Use quizzical for missing `spongebob_jerktonium.png` at 672/732. |
 | Mecha SpongeBob | Only 745. Lend `MechaSpongeBobPortrait.png` (14331, 234:212) for missing `MechaSpongeBob_Dialog_Origin.png`. |
+
+### Toy Factory panels · combined trial (HEX-791)
+
+`src/ui/toy_panels.{h,c}`, `tests/toy_panels_test.c`, `CMakeLists.txt`.
+Run `ctest -R '^toy_panels$' --output-on-failure` in a silent build with a
+disposable save path. `./toy_panels_test --trace` writes a TSV of page,
+order, objective and callback events. `./toy_panels_test --pictures DIR`
+writes paired hidden renders to an existing directory. Only the test target
+links this host. It keeps the reader's labeled stand-ins and uses in-memory
+quests, with no Toy save fields or live Story entry point.
+
+1. Keep a zeroed `ToyPanels` beside `ToyQuests`. Pass each unscaled interval
+   once to `toy_panels_step` before changing the calendar. The kitchen runs
+   at 1× even in a 20× town. Only the free map counts toward the 150 ticks
+   between exchanges. While waiting, the town shows the time remaining.
+2. After calendar and eligibility changes call `toy_panels_update` once per
+   frame with a viewport, screen pixel, focus, left-button edges and a pressed
+   key. Forward only `TOY_MAP_INPUT` to the map and `TOY_OTHER_INPUT` to
+   earlier dialogue. `priority` and `season_untold` suspend the trial even
+   mid-page. Report external target or reservation changes with
+   `toy_panels_interrupt`. Use `toy_panels_close` on window close or load.
+   The next opening resumes the unread page and discards the opening gesture.
+3. Draw `toy_panels_draw` over the town. **Listen**, **To town**, X or Esc
+   leave the menu; a queued exchange opens on a subsequent free frame. After
+   a delivery the receipt stays visible until the player acts. On the silent
+   bush objective (2092111), return to town to read the instructions, then
+   reopen **Holiday kitchen**. Plant and Restore request separate map
+   confirmations via `ToyDispatch.reply`. At the doll, **Finish orders**
+   leads to remaining work before the approach.
+
+Each 640×360 and 1280×720 route at 1× and 20× uses the manual menu and
+reader for all 22 goals, 25 exchanges and 132 pages. Site confirmations,
+visitor handoffs and chase evidence use controller callbacks. Seed 165
+keeps the unpaid 28th Brittle delivery and ready Salt over expiry; 192
+retains 661 under 771 and needs 33 deliveries; 74 renews after the final
+tap and needs 26. All learn eleven recipes and retire after a second expiry
+on 745. The test straddles the last tick of Chestnuts on 654, Cranberries
+on 692 and Salt on 705 (Next and Skip) and 708 (Finish). `toy_ack` checks
+the current row, revision and serial. Focus loss, resizing, leaving the
+button and a changed page still cancel the press. A pickup still checks
+readiness even when a different station has just finished.
 
 ### Infinity City · Story land and engineering checks
 
@@ -2917,6 +2960,7 @@ product 14. `Resources.csv` lists kelp as non-consumable with Reward Gold 38.
 | Toy Factory kitchen, harvests, holiday service and discoveries | `src/core/toy_kitchen.{h,c}`, `tests/toy_kitchen_test.c`, `CMakeLists.txt` | HEX-791 · [Story interface and evidence](#toy-factory-kitchen--isolated-model-hex-791). Isolated from the calendar and saves. |
 | Toy Factory quest controller, dialogue and endings | `src/core/toy_quests.{h,c}`, `tests/toy_quests_test.c`, `CMakeLists.txt` | HEX-791 · [Trial, inputs, measurements and integration](#toy-factory-quests--isolated-trial-hex-791). Core only. |
 | Toy Factory conversations, portrait roles and objectives | `src/toy_lines.{h,c}`, `src/ui/toy_dialogue.{h,c}`, `tests/toy_lines_test.c`, `CMakeLists.txt` | HEX-791 · [Script, controls, checks and portrait wiring](#toy-factory-conversations--hidden-trial-hex-791). Hidden trial only. |
+| Holiday kitchen and Toy Factory panel input | `src/ui/{toy_menu,toy_panels}.{h,c}`, `tests/{toy_menu,toy_panels}_test.c`, `CMakeLists.txt` | HEX-791 · [Menu controls](#holiday-kitchen-menu--isolated-trial-hex-791) and [combined trial](#toy-factory-panels--combined-trial-hex-791). Hidden tests only. |
 | Prizes: the list, storage, placing and `PRIZ` | `src/core/{prizes.h,prizes.c,prize_kinds.c,day.h,day.c,day_parts.c,city.c,city_save.c,town.h}`, `src/{story.c,pennants.c,city_menu.c,game.h}`, `src/render/town.c`, `src/ui/{neighborhood,decor,menus,city}.c`, `tests/{prizes,prizes_play,prizes_render,catalog}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/progression.html` | HEX-285, HEX-324 · In a Town, placed prizes stand between the trees and the lights. `prize_index` and `prize_slot` convert between the list and the Town. Placed ones have City IDs 3840–4095, a fixed range that doesn't follow `PRIZE_LIMIT`. No file holds these IDs yet. Actions name a prize by `PRIZE_OFFER` plus its slot. Rules: a full list, outer land, planks, doorsteps, reloads and damaged files. Play: storage pages, placing and the panel at four window shapes, clearing, roads and walkers. Render: a hidden window. Without a display CTest reports the last two as skipped. Review with `prizes_render_test --pictures FOLDER` or `--time WIDTH HEIGHT`. |
 | Events of a season: calendar, goals, jobs, counter, rewards and `SEAS` | `src/core/{season.h,season.c,season_table.c,day.h,day.c,day_parts.c,elapsed.h,elapsed.c,work.c,finds.c,branch_jobs.c,city.c,city_save.c}`, `tests/season_test.c`, `CMakeLists.txt` | HEX-285, HEX-305 · For the next event append a `SeasonId`, its row in `season_defs`, scenes in `season_scene` (`src/dialogue_lines.c`) and pictures in `looks` (`src/ui/season.c`). Check the table limits in `season_table.c`. Each opening date must be later than the previous one. `season_away` clamps real ticks to local midnight. `day_checkpoint` remembers a later event timestamp across rewinds. `day_job()` returns a resident's job by value, including the critic's inspection. `errand()` checks the event before the tuxedo and ordinary work slots. In a Town the building stands between the trees and the prizes, with City ID `SEASON_ID`. Test two visits per day, consecutive full stores, late outfits, full wallets and altered saves. |
 | Winter event in the running town: start, end, Stan, scenes, panel and button | `src/{story_season.c,story.c,editor.c,editor.h,game.h,dialogue.h,dialogue_lines.c,pickups.h}`, `src/ui/{season,menus,dialogue,pickups,activities,wishes,work,construction,fields,fishing,leash,museum,outings,school,tiki}.c`, `src/ui/widgets.h`, `src/render/{winter.h,winter.c,walk.c,town.c,actors.c,art.h,sprites.c,lighting.c,jellies.c,encounters.c,bubble_ride.c}`, `src/platform/{loop,input,mixer}.c`, `tests/{season_play,pantry}_test.c`, `CMakeLists.txt`, `packaging/controls.txt`, `docs/{runtime-assets.tsv,progression.html}`. Sources under "Winter event" below. | HEX-285, HEX-305 · `season_opened` runs when a town opens, `season_live` before `animate_steps`. `season_close` stops production before input; layout changes wait for a clear panel, tool, drag and arrivals. The player is paid on the click; `Winter.due` holds bottles still to fly. Stan looks for an open post up to five cells from the shooter. Only an indoor worker on the way home (`heading_home`) takes the event entrance; a pending pickup lets rent visits finish. The hidden-window play test clicks the menus, tries on all three outfits and reads every panel state. It skips without a display. Review with `season_play_test --pictures FOLDER` or `--clip FOLDER`. The pantry test clicks all 948 pickups of the fullest City during the event. |
