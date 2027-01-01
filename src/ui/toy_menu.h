@@ -8,7 +8,8 @@
 typedef enum {
     TM_NONE, TM_CLOSE, TM_ORDER, TM_BOOK, TM_RECIPE, TM_FINISH, TM_GUEST,
     TM_START, TM_CANCEL, TM_COLLECT, TM_SERVE, TM_RETRY,
-    TM_RESTORE, TM_PLANT, TM_FIND
+    TM_RESTORE, TM_PLANT, TM_FIND,
+    TM_PREPARE, TM_START_SUGAR, TM_TAKE_SUGAR, TM_BRITTLE, TM_BRITTLE_NEXT, TM_DELIVER
 } ToyControl;
 typedef struct { ToyControl control; int did, unit; } ToyButton;
 typedef struct {
@@ -16,13 +17,19 @@ typedef struct {
     ToyControl page;
     int recipe, guest;
     char receipt[144];
+    int refund; // Refused cancellation; check readiness again before giving advice.
     ToyButton held;
     ToyPress ticket;
     uint64_t revision;
+    int coins, reserved, xp, jelly; // Wallet and holds at the start of the press
 } ToyMenu;
 
 typedef struct { bool press, release, escape; } ToyMenuInput;
-typedef struct { ToyButton button; ToyResult cooking; } ToyReply;
+typedef struct {
+    ToyButton button;
+    ToyResult cooking; // Last action attempted, including a refusal or pending delivery
+    int completed, spent; // Successful actions and gross coin cost of starts on this press
+} ToyReply;
 
 // Use viewport_pointer for g->pointer and pass left-button edges and Escape.
 // The open panel owns all input. The host steps the unscaled quest clock.
