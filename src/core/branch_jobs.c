@@ -73,14 +73,40 @@ bool city_original_discard(City *city, FirstDay *day, int slot, int food)
     return true;
 }
 
-static int kelp_reserved(const Job *jobs, int count)
+static int64_t kelp_reserved(const Job *jobs, int count)
 {
-    int total = 0;
+    int64_t total = 0;
     for (int i = 0; i < count; ++i) {
         int food = jobs[i].food;
-        if (food == KELP_FRIES || food == KELP_SHAKE) total += recipes[food].needs[FOOD_KELP];
+        if ((unsigned)food < FOOD_COUNT) total += recipes[food].needs[FOOD_KELP];
     }
     return total;
+}
+
+bool kelp_supply_valid(const FirstDay *day, const City *city, const CityBranch *candidate)
+{
+    const Kitchen *k = &day->kitchen;
+    if (day->kelp_harvests < 0 || day->shakes_made < 0 || day->shakes_served < 0 ||
+        (int64_t)k->stock[KELP_SHAKE]+counter_held(city,KELP_SHAKE)+day->shakes_served > day->shakes_made)
+        return false;
+
+    // Every kelp recipe yields one. Only shakes have a lifetime count,
+    // which already includes the ones on shelves and behind counters.
+    int64_t used = k->stock[FOOD_KELP] + kelp_reserved(k->jobs,JOB_COUNT);
+    for (int food = 0; food < FOOD_COUNT; ++food) {
+        int cost = recipes[food].needs[FOOD_KELP];
+        if (!cost) continue;
+        int64_t made = food == KELP_SHAKE ? day->shakes_made :
+                       (int64_t)k->stock[food]+counter_held(city,food);
+        used += made*cost;
+    }
+    // A restore appends a new branch. A preview replaces one already here.
+    if (candidate) used += kelp_reserved(candidate->jobs,BRANCH_JOB_COUNT);
+    for (size_t i = 0; i < city_branch_count(city); ++i) {
+        const CityBranch *other = &city->branches[i];
+        if (!candidate || other->id != candidate->id) used += kelp_reserved(other->jobs,BRANCH_JOB_COUNT);
+    }
+    return used <= (int64_t)day->kelp_harvests * recipes[FOOD_KELP].yield;
 }
 
 static bool branch_recipe(const FirstDay *day, int food)
@@ -111,22 +137,7 @@ static bool jobs_valid(const FirstDay *day, const CityBranch *b, const City *cit
             !branch_recipe(day,job.food) || job.ticks < 0 ||
             job.ticks > day_recipe_ticks(day,job.food)) return false;
     }
-    // Match Story's kelp accounting, including ready batches. During restore
-    // the candidate has yet to join the city's list; live jobs count once.
-    const Kitchen *k = &day->kitchen;
-    if (day->kelp_harvests < 0 || day->shakes_made < 0 || day->shakes_served < 0 ||
-        (int64_t)k->stock[KELP_SHAKE]+counter_held(city,KELP_SHAKE)+day->shakes_served > day->shakes_made)
-        return false;
-    int64_t used = k->stock[FOOD_KELP] +
-                   (int64_t)day->shakes_made * recipes[KELP_SHAKE].needs[FOOD_KELP] +
-                   ((int64_t)k->stock[KELP_FRIES]+counter_held(city,KELP_FRIES)) *
-                       recipes[KELP_FRIES].needs[FOOD_KELP] +
-                   kelp_reserved(k->jobs,JOB_COUNT) + kelp_reserved(b->jobs,BRANCH_JOB_COUNT);
-    for (size_t i = 0; i < city_branch_count(city); ++i) {
-        const CityBranch *other = &city->branches[i];
-        if (other->id != b->id) used += kelp_reserved(other->jobs,BRANCH_JOB_COUNT);
-    }
-    return used <= (int64_t)day->kelp_harvests * recipes[FOOD_KELP].yield;
+    return kelp_supply_valid(day,city,b);
 }
 
 bool branch_jobs_valid(const FirstDay *day, const CityBranch *b)
@@ -239,14 +250,13 @@ bool branch_collect(City *city, CityId id, int slot)
     // Count collected batches for the shared harvest history and Bakery
     // journal. First-cook rewards and recipe discovery have separate triggers.
     FirstDay *day = city->story;
-    if (job->food == KELP_SHAKE && day->shakes_made == INT_MAX) return false;
-    const Recipe *r = &recipes[job->food];
+    int food = job->food;
+    const Recipe *r = &recipes[food];
+    if (food == KELP_SHAKE && day->shakes_made > INT_MAX-r->yield) return false;
     if (!day_credit(day,(Payout){.xp=r->xp})) return false;
-    if (job->food == KELP_SHAKE) ++day->shakes_made;
-    if (job->food == CROUTONS && day->croutons_made < INT_MAX) ++day->croutons_made;
-    if (job->food == SEA_SIR_SALAD && day->salads_made < INT_MAX) ++day->salads_made;
-    day->kitchen.stock[job->food] += r->yield;
+    day->kitchen.stock[food] += r->yield;
     *job = (Job){-1,0};
+    day_craft_collected(day,food,r->yield);
     return true;
 }
 

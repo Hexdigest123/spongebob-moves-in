@@ -3,7 +3,8 @@
 #include "core/level.h"
 #include "core/scenery.h"
 
-// Chum Burgers stay exclusive to Story. Dave gets the first shake tasting.
+// Chum, Banana Ice Cream and Sailor's Surprise stay exclusive to Story. Dave gets
+// the first shake tasting. Only the three staples are COMMON.
 enum { NONE, COMMON, DRINK, JELLY_MEAL, LARGE_SALAD, SPECIAL, FAMILIES };
 static const unsigned char family[FOOD_COUNT] = {
     [BURGER]=COMMON, [SALAD]=COMMON, [TOAST]=COMMON,
@@ -11,7 +12,10 @@ static const unsigned char family[FOOD_COUNT] = {
     [ORANGE_NUT]=DRINK, [CITRUS_SLURVEY]=DRINK, [SALTY_BANANA]=DRINK, [KELP_SHAKE]=DRINK,
     [JELLIED_TOAST]=JELLY_MEAL, [JELLY_PATTY]=JELLY_MEAL,
     [SEA_SIR_SALAD]=LARGE_SALAD,
-    [SEA_SALT]=SPECIAL, [BANANA_BREAD]=SPECIAL, [KELP_FRIES]=SPECIAL
+    [SEA_SALT]=SPECIAL, [BANANA_BREAD]=SPECIAL, [KELP_FRIES]=SPECIAL,
+    [TOMATO_BISQUE]=SPECIAL, [DUTCHMANS_DOUBLE]=SPECIAL, [SEAWEED_SALAD]=SPECIAL,
+    [CRYING_JOHNNY]=SPECIAL, [BRUSCHETTA]=SPECIAL, [VEGGIE_PATTY]=SPECIAL,
+    [KETCHUP_KABOBS]=SPECIAL, [WANNANANA]=DRINK, [LEMON_GELATO]=SPECIAL
 };
 
 static int group(int food)
@@ -52,7 +56,7 @@ void city_wishes_init(City *city)
     }
 }
 
-static bool on_menu(const FirstDay *day, int food)
+bool civilian_food(const FirstDay *day, int food)
 {
     return group(food) != NONE && (food != KELP_SHAKE || day->kelp_furry == 1) && day_recipe(day,food);
 }
@@ -74,7 +78,7 @@ uint64_t civilian_menu(const City *city, size_t excluded[FOOD_COUNT])
     uint64_t menu = 0;
     for (int food = 0; food < FOOD_COUNT; ++food) {
         if (excluded) excluded[food] = skip[food];
-        if (skip[food] < homes && on_menu(city->story,food)) menu |= UINT64_C(1) << food;
+        if (skip[food] < homes && civilian_food(city->story,food)) menu |= UINT64_C(1) << food;
     }
     return menu;
 }
@@ -91,10 +95,10 @@ bool city_wish_valid(const FirstDay *day, const CityHome *home)
     if (home->construction || home->phase == HOUSE_SITE || !w->random ||
         group(home->favorite) != COMMON || group(w->fallback) != COMMON || group(w->excluded) != COMMON ||
         home->favorite == w->fallback || home->favorite == w->excluded || w->fallback == w->excluded ||
-        !on_menu(day,w->food) || w->food == w->excluded || (unsigned)w->age >= WISH_TICKS || w->wait < 0 ||
+        !civilian_food(day,w->food) || w->food == w->excluded || (unsigned)w->age >= WISH_TICKS || w->wait < 0 ||
         w->served < 0 || (unsigned)w->eating > CIVILIAN_MEAL_TICKS ||
         (w->age && w->wait) || (w->eating && !w->wait)) return false;
-    if (w->shakes < 0 || w->shakes > w->served || (w->shakes && !on_menu(day,KELP_SHAKE)) ||
+    if (w->shakes < 0 || w->shakes > w->served || (w->shakes && !civilian_food(day,KELP_SHAKE)) ||
         (unsigned)w->shake_window > SHAKE_WINDOW || (unsigned)w->fur_ticks > FUR_TICKS ||
         (w->shake_window && (!w->shakes || w->fur_ticks)) || (w->fur_ticks && w->shakes < 2))
         return false;
@@ -103,7 +107,7 @@ bool city_wish_valid(const FirstDay *day, const CityHome *home)
     if (!w->served) return w->previous == -1 && !w->wait;
     if ((w->previous == KELP_SHAKE && !w->shakes) ||
         (w->previous != KELP_SHAKE && w->shakes == w->served)) return false;
-    return on_menu(day,w->previous) && w->previous != w->excluded &&
+    return civilian_food(day,w->previous) && w->previous != w->excluded &&
            w->wait <= meal_fullness(w->previous)+3*SIM_HZ;
 }
 
@@ -149,7 +153,7 @@ static void summarize(const City *city, Demand *d)
     const FirstDay *day = city->story;
     *d = (Demand){0};
     for (int food = 0; food < FOOD_COUNT; ++food) {
-        if (!on_menu(day,food)) continue;
+        if (!civilian_food(day,food)) continue;
         if (family[food] == COMMON) d->supply[food] = 1;
         else {
             int held = counter_held(city,food), spare = spare_servings(day,food);

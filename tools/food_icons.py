@@ -31,7 +31,7 @@ HEADS = {
     "Larry": ("larry/Larry", 60, 0, 170),
     "King Neptune": ("king-neptune/Neptune", 26, 0, 104),
     "Man Ray": ("man-ray/ManRay", 10, 2, 104),
-    "Gene Scallops": ("gene/GeneScallops", 8, 10, 104),
+    "The critic": ("gene/GeneScallops", 8, 10, 104),
     "Squilliam": ("squilliam/Squilliam", -8, 0, 80),
     "Officer Sage": ("desktop/officer-sage-portrait.png", 0, 2, 104),
     "Officer Coral": ("desktop/officer-coral-portrait.png", 8, 6, 104),

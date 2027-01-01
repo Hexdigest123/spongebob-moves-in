@@ -11,7 +11,16 @@ typedef enum { LETTUCE, TOMATO, ONION, PATTY, KETCHUP, BURGER, SALAD, BUN,
                LEMONADE, LIMEADE, ORANGE_NUT, CITRUS_SLURVEY, FOOD_KELP, KELP_SHAKE,
                SEA_SALT, BANANA, BANANA_ICE, SALTY_BANANA,
                POTATO, KELP_FRIES, SPONGE_CAKE, BANANA_BREAD,
-               SEA_FLOWER, CUP_CORAL, BOUQUET, CAPSIZE, FOOD_COUNT } Food;
+               SEA_FLOWER, CUP_CORAL, BOUQUET, CAPSIZE,
+               TOMATO_BISQUE, DUTCHMANS_DOUBLE, SEAWEED_SALAD, CRYING_JOHNNY, BRUSCHETTA,
+               VEGGIE_PATTY, KETCHUP_KABOBS, KRABBY_KLONE, WANNANANA, LEMON_GELATO,
+               SAILORS_SURPRISE, PAPRIKA, CHUM_SLURRY, CHUM_GREASE, CHUM_SHAKE, CHUM_FRIES,
+               FOOD_COUNT } Food;
+static inline bool chum_product(int food) { return food >= PAPRIKA && food <= CHUM_FRIES; }
+static inline bool chum_meal(int food)
+{
+    return food == CHUM_BURGER || food == KRABBY_KLONE || food == CHUM_SHAKE || food == CHUM_FRIES;
+}
 static inline bool orchard_only(int food) { return food == LEMON || food == FOOD_LIME; }
 static inline bool gift_item(int food) { return food == BOUQUET || food == CAPSIZE; }
 typedef enum { FARM, GRILL, OVEN, HOME_KITCHEN, FRUIT, JUICER, CHUM_MILL, CHUM_GRILL, SHAKE_BAR,
@@ -28,7 +37,8 @@ enum { START_PLOTS = 3, START_JOBS = 8, PLOT_COUNT = 12,
        CITY_GROWER_STEPS = 11,
        CITY_PLOT_STEP = 12, CITY_PLOTS = CITY_GROWER_STEPS * CITY_PLOT_STEP,
        CITY_POT_STEP = 6, CITY_POTS = CITY_GROWER_STEPS * CITY_POT_STEP, POT_LIMIT = POT_COUNT + CITY_POTS,
-       JOB_COUNT = STORY_JOBS + CITY_PLOTS + CITY_POTS };
+       JOB_COUNT = STORY_JOBS + CITY_PLOTS + CITY_POTS,
+       CHUM_JOB_LIMIT = 8 }; // Story market, mill and Bucket runs; checked in production.c.
 
 typedef struct {
     const char *name;

@@ -3,6 +3,7 @@
 #include "ui/widgets.h"
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/dishes.h"
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "core/preferences.h"
@@ -122,7 +123,9 @@ static void reload(FirstDay *d)
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
     bool later = day_placed(d,FRANK_LOT);
-    CHECK(size && (memcmp(before,"BBEE",4) == 0) == later && (size == BBEE_SIZE) == later);
+    // A learned dish puts a part around the same image.
+    const uint8_t *image = before+(d->dishes ? 8 : 0);
+    CHECK(size && (memcmp(image,"BBEE",4) == 0) == later && (d->dishes || (size == BBEE_SIZE) == later));
     FirstDay back;
     CHECK(day_save(d,path) && day_load(&back,path) && !remove(path));
     CHECK(day_encode(&back,after) == size && !memcmp(before,after,size));
@@ -327,12 +330,14 @@ static void jobs(FirstDay d)
     CHECK(day_valid(&d));
 }
 
-// Wishtables.csv 26, 25 and 23. Martha's own four desktop stand-ins keep her odds.
+// Wishtables.csv 26, 25 and 23. Martha's own three desktop stand-ins keep her odds.
 static const struct { int who, food; unsigned weight; } wishes[] = {
-    {FRANK,BURGER,999999}, {FRANK,LIMEADE,999999}, {FRANK,SALTY_BANANA,999999}, {FRANK,TOAST,10},
-    {MARTHA,BURGER,1111111}, {MARTHA,JELLY_PATTY,1111111}, {MARTHA,ORANGE_NUT,1111111},
+    {FRANK,BURGER,999999}, {FRANK,LIMEADE,999999}, {FRANK,SALTY_BANANA,999999},
+    {FRANK,SEAWEED_SALAD,999999}, {FRANK,TOAST,10},
+    {MARTHA,BURGER,1111111}, {MARTHA,DUTCHMANS_DOUBLE,1111111}, {MARTHA,ORANGE_NUT,1111111},
     {MARTHA,SALTY_BANANA,1111111}, {MARTHA,BANANA_BREAD,1111111}, {MARTHA,TOAST,1},
-    {TOMMY,JELLY_PATTY,833333}, {TOMMY,JELLIED_TOAST,833333}, {TOMMY,SEA_SIR_SALAD,833333}, {TOMMY,TOAST,4}
+    {TOMMY,JELLY_PATTY,833333}, {TOMMY,JELLIED_TOAST,833333}, {TOMMY,SEA_SIR_SALAD,833333},
+    {TOMMY,SEAWEED_SALAD,833333}, {TOMMY,BRUSCHETTA,833333}, {TOMMY,TOMATO_BISQUE,833333}, {TOMMY,TOAST,4}
 };
 enum { WISHES = sizeof wishes/sizeof *wishes };
 
@@ -344,7 +349,9 @@ static void wish_table(void)
             for (int n = 0; n < WISHES; ++n)
                 if (wishes[n].who == homes[i].who && wishes[n].food == food) weight = wishes[n].weight;
             CHECK(preference_weight(homes[i].who,food) == weight);
-            CHECK(unit_accepts_food(resident_unit(homes[i].who),food) == (weight != 0));
+            // An older town can still hold Martha's wish for the Double's stand-in.
+            bool kept = homes[i].who == MARTHA && food == JELLY_PATTY;
+            CHECK(unit_accepts_food(resident_unit(homes[i].who),food) == (weight != 0 || kept));
         }
 }
 
@@ -385,6 +392,9 @@ static FirstDay menu(FirstDay d)
         CHECK(day_deliver(&d,who,d.wishes[who].served,NULL));
         d.croutons_made = 1;
     }
+    CHECK(dish_learn(&d,DUTCHMANS_DOUBLE) && dish_learn(&d,SEAWEED_SALAD));
+    d.kelp_harvests += 5; // Allow two portions of each alongside the raw kelp.
+    CHECK(dish_learn(&d,BRUSCHETTA) && dish_learn(&d,TOMATO_BISQUE));
     CHECK(day_recipe(&d,SEA_SIR_SALAD) && day_valid(&d));
     return d;
 }

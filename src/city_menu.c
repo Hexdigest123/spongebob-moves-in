@@ -329,6 +329,7 @@ void city_menu_action(Game *g, Action a)
             g->overview.dish = value;
             g->overview.dish_page = v.page;
             g->overview.page = 0;
+            turn_to_recipe(g,value);
             g->cue = CUE_TAP;
             return;
         }

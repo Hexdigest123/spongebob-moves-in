@@ -145,7 +145,8 @@ enum { LEGACY_FOODS = 8, LEGACY_JOBS = 24, BBD6_FOODS = 11, BBD6_JOBS = 25,
        BBDJ_RESIDENTS = 9, BBDJ_LOTS = 32, BBDJ_STATIONS = 6, BBDN_JOBS = 38,
        BBDN_FOODS = 20, BBDN_STATIONS = 8, BBDS_JOBS = 43, BBDT_FOODS = 26,
        BBDV_FOODS = 28, BBDV_JOBS = 45, BBE4_FOODS = 32, BBE4_JOBS = 52,
-       BBE6_FOODS = 36, BBE7_LOTS = 8, BBDV_RESIDENTS = 16, IMAGE_RESIDENTS = SQUILLIAM+1 };
+       BBE6_FOODS = 36, BBE7_LOTS = 8, BBDV_RESIDENTS = 16,
+       IMAGE_RESIDENTS = SQUILLIAM+1, IMAGE_FOODS = 40 }; // Later ones use HOME, DISH and CHUM.
 _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                APPLE == 11 && FOOD_ORANGE == 12 && APPLE_JUICE == 13 && ORANGE_JUICE == 14 &&
                CROUTONS == 15 && SEA_SIR_SALAD == 16 && CHUM_CHUNKS == 17 &&
@@ -154,7 +155,7 @@ _Static_assert(TOAST == 8 && JELLIED_TOAST == 9 && JELLY_PATTY == 10 &&
                FOOD_KELP == 26 && KELP_SHAKE == 27 && SEA_SALT == 28 && BANANA == 29 &&
                BANANA_ICE == 30 && SALTY_BANANA == 31 && POTATO == 32 && KELP_FRIES == 33 &&
                SPONGE_CAKE == 34 && BANANA_BREAD == 35 && SEA_FLOWER == 36 && CUP_CORAL == 37 &&
-               BOUQUET == 38 && CAPSIZE == 39 && FOOD_COUNT == 40 &&
+               BOUQUET == 38 && CAPSIZE == 39 && IMAGE_FOODS == CAPSIZE+1 &&
                STORY_TREES == 24 && TREE_TYPES == 4 &&
                START_JOBS == 8 && STORY_JOBS == 72 && FREEZER_COUNT == 7 && SHAKE_COUNT == 2 && HOME_COUNT == 6 &&
                LEVEL_JOB_COUNT == 5 && MARKET_OFFERS == 3 &&
@@ -983,7 +984,7 @@ static bool needs_bbe6(const FirstDay *d)
 {
     bool early = !day_built(d,ICE_CREAM_LOT);
     if (d->request.line[0].target || (early && d->kitchen.stock[BANANA])) return true;
-    for (int i = BBE4_FOODS; i < FOOD_COUNT; ++i)
+    for (int i = BBE4_FOODS; i < IMAGE_FOODS; ++i)
         if (d->kitchen.stock[i]) return true;
     for (int i = 0; i < JOB_COUNT; ++i) {
         int food = d->kitchen.jobs[i].food;
@@ -1006,7 +1007,7 @@ static void bbe7_fields(FirstDay *d, int *flips, int **out)
         *out++ = &flips[i];
         if (lot < FIRST_POT) *out++ = &d->construction[lot];
     }
-    for (int i = BBE6_FOODS; i < FOOD_COUNT; ++i) *out++ = &d->kitchen.stock[i];
+    for (int i = BBE6_FOODS; i < IMAGE_FOODS; ++i) *out++ = &d->kitchen.stock[i];
     for (int i = BBE4_JOBS; i < STORY_JOBS; ++i) {
         *out++ = &d->kitchen.jobs[i].food;
         *out++ = &d->kitchen.jobs[i].ticks;
@@ -1307,10 +1308,24 @@ static bool convert_job_timers(FirstDay *d, TimerMode mode)
                          outing_defs[d->outing.kind].ticks, d->outing.inside != OUTING_PAIR);
 }
 
+// A newer food must never slip into an old job or wish, even with a valid checksum.
+static bool fits_image(const FirstDay *day)
+{
+    for (int food = IMAGE_FOODS; food < FOOD_COUNT; ++food)
+        if (day->kitchen.stock[food]) return false;
+    for (int i = 0; i < STORY_JOBS; ++i)
+        if (day->kitchen.jobs[i].food >= IMAGE_FOODS) return false;
+    int limit = day_wish_wait_limit(day,PAPRIKA);
+    for (int i = 0; i < RESIDENT_COUNT; ++i)
+        if (day->wishes[i].food >= IMAGE_FOODS || day->wishes[i].wait > limit) return false;
+    return true;
+}
+
 size_t day_encode_image(const FirstDay *day, uint8_t data[DAY_IMAGE_BYTES])
 {
-    if (!day || !data || day->saved_at < 0 ||
-        (!day->saved_at && day->saved_fast) || !day_valid(day))
+    // The image would drop a later dish without a word, so day_encode hides them first.
+    if (!day || !data || day->saved_at < 0 || day->dishes ||
+        (!day->saved_at && day->saved_fast) || !day_valid(day) || !fits_image(day))
         return 0;
 
     memset(data, 0, SAVE_SIZE);
@@ -2198,7 +2213,7 @@ bool day_read_image(FirstDay *day, const uint8_t *data, size_t size, int outer_p
     if (count < BBD3_FIELDS && next.rent == 0)
         next.visits[SPONGEBOB] = -1;
     // The later extensions identify jobs that share the early work slots.
-    if (!convert_job_timers(&next, READ_TIMERS)) return false;
+    if (!convert_job_timers(&next, READ_TIMERS) || !fits_image(&next)) return false;
     *image_version = version;
     *day = next;
     return true;

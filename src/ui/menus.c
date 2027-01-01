@@ -753,9 +753,7 @@ static void discovery(Ui *ui, bool compact)
     if (hover) ui->act = (Action){ACT_OUTFITS,outfit_defs[g->new_outfit-1].who};
     if (!ui->draw) return;
     int food = g->discovery;
-    const Recipe *recipe = &recipes[food];
     const OutfitDef *outfit = g->new_outfit ? &outfit_defs[g->new_outfit-1] : NULL;
-    const char *place = recipe->station == OVEN ? "Bakery" : "Krusty Krab";
     // Keep the outline inside the smaller reservation. The bottom edge
     // stays above the same worker controls in either layout.
     if (compact) board = (Rectangle){board.x+4,board.y+4,board.width-8,board.height-8};
@@ -765,10 +763,11 @@ static void discovery(Ui *ui, bool compact)
     DrawCircle(x,y,r+2,outfit ? (Color){22,87,117,255} : UI_PARCH);
     if (outfit) outfit_portrait(ui,outfit->who,g->new_outfit-1,(Rectangle){x-r,y-r,2*r,2*r},WHITE);
     else ui_image(ui,ui->art->food[food],(Rectangle){x-r,y-r,2*r,2*r},WHITE,true);
-    const char *title = outfit ? outfit->name : TextFormat("Learned: %s",recipe->name);
-    const char *line = outfit ? "New outfit! Click here to try it on." : TextFormat("Make it at the %s",place);
+    const char *title = outfit ? outfit->name : TextFormat("Learned: %s",recipes[food].name);
+    const char *line = outfit ? "New outfit! Click here to try it on." :
+                                TextFormat("Make it at the %s",catalog[recipe_source(food)].name);
     ui_text(ui,ui->art->title,title,compact ? (Vector2){664,548} : (Vector2){676,537},
-            compact ? ui_fit(ui->art->title,title,26,252) : 32,UI_HONEY);
+            compact ? ui_fit(ui->art->title,title,26,252) : ui_fit(ui->art->title,title,32,372),UI_HONEY);
     ui_text(ui,ui->art->body,line,compact ? (Vector2){664,574} : (Vector2){676,571},
             compact ? ui_fit(ui->art->body,line,21,252) : 24,WHITE);
 }

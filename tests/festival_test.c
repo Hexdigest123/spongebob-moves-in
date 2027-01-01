@@ -144,7 +144,8 @@ static void preview_and_cancel(void)
     CHECK(festival_preview(city,&preview) && preview.dish_goal == 3 && preview.started == 100);
     CHECK(day_recipe(&day,CHUM_BURGER) && day_recipe(&day,KELP_SHAKE));
     for (int food = 0; food < FOOD_COUNT; ++food) {
-        bool eligible = wish_food(food) && day_recipe(&day,food) && food != CHUM_BURGER && food != KELP_SHAKE;
+        bool eligible = wish_food(food) && day_recipe(&day,food) && food != CHUM_BURGER && food != KELP_SHAKE &&
+                        food != CHUM_SHAKE && food != CHUM_FRIES && food != BANANA_ICE;
         CHECK(!!(preview.eligible & DISH(food)) == eligible);
     }
     day.kitchen.stock[TOAST] = 2;

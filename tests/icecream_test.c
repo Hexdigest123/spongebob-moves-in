@@ -137,7 +137,7 @@ static void wishes(void)
         CHECK(!!preference_weight(i,SALTY_BANANA) == shake);
         CHECK(unit_accepts_food(resident_unit(i),SALTY_BANANA) == shake);
     }
-    CHECK(!wish_food(BANANA_ICE) && !recipe_drink(SEA_SALT) && recipe_drink(SALTY_BANANA));
+    CHECK(wish_food(BANANA_ICE) && !recipe_drink(SEA_SALT) && recipe_drink(SALTY_BANANA));
     // Both residents roll on the same tick. One spare scoop or shake may
     // generate a request, but cannot supply two current or queued wishes.
     for (int i = 0; i < 2; ++i) {

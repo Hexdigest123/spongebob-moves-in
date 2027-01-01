@@ -138,13 +138,19 @@ static void card(Ui *ui, Rectangle box, bool selected)
     DrawRectangleRoundedLinesEx(box,.14f,10,selected ? 5 : 3, selected ? UI_AQUA : UI_BARK);
 }
 
+void ui_pages(Ui *ui, ActionType type, int page, int pages, Rectangle box)
+{
+    float width = (box.width-96)/2;
+    ui_bar_button(ui,UI_BLUE,(Rectangle){box.x,box.y,width,box.height},"Prev",(Action){type,page-1},page > 0);
+    if (ui->draw) DrawRectangleRounded((Rectangle){box.x+width+2,box.y+5,92,box.height-10},.5f,8,UI_SEA);
+    text(ui,TextFormat("%d / %d",page+1,pages),box.x+box.width/2,box.y+box.height/2,90,25,UI_CREAM);
+    ui_bar_button(ui,UI_BLUE,(Rectangle){box.x+box.width-width,box.y,width,box.height},
+                  "Next",(Action){type,page+1},page < pages-1);
+}
+
 void product_pages(Ui *ui, ActionType type, int page, int count, float x, float y)
 {
-    int last = (count-1)/PRODUCTS_PER_PAGE;
-    ui_bar_button(ui,UI_BLUE,(Rectangle){x,y,116,46},"Prev",(Action){type,page-1},page > 0);
-    if (ui->draw) DrawRectangleRounded((Rectangle){x+118,y+5,92,36},.5f,8,UI_SEA);
-    text(ui,TextFormat("%d / %d",page+1,last+1),x+164,y+23,90,25,UI_CREAM);
-    ui_bar_button(ui,UI_BLUE,(Rectangle){x+212,y,116,46},"Next",(Action){type,page+1},page < last);
+    ui_pages(ui,type,page,1+(count-1)/PRODUCTS_PER_PAGE,(Rectangle){x,y,328,46});
 }
 
 void pantry_panel(Ui *ui)
@@ -182,7 +188,7 @@ void pantry_panel(Ui *ui)
         int kind = wood ? -1 : jar ? NET_STORE : parts ? CHUM_BUCKET : (int)recipe_source(i);
         if (hover) ui->act = selling ? (Action){ACT_SALE_OPEN,i} :
                              wood ? (Action){ACT_FINDS,0} : kind == FLOWER_POT ? (Action){ACT_FIND_POT,i} :
-                             i < FOOD_COUNT ? ui_producer_target(ui->game,i,NULL) : (Action){ACT_FIND,kind};
+                             i < FOOD_COUNT ? ui_kitchen_link(ui->game,i) : (Action){ACT_FIND,kind};
         card(ui,box,hover);
         float coin = compact ? 23 : 30;
         if (eligible)
@@ -211,7 +217,8 @@ void pantry_panel(Ui *ui)
             if (wood) label = "Town finds";
             else if (selling) label = TextFormat("Sell %s",label);
             else if (i < FOOD_COUNT && !orchard_only(i) && city_second(ui->game->city,recipes[i].station)) {
-                const CityBranch *b = ui->act.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,ui->act.value) : NULL;
+                Action target = ui_producer_target(ui->game,i,NULL);
+                const CityBranch *b = target.type == ACT_BRANCH_FIND ? city_branch(ui->game->city,target.value) : NULL;
                 label = TextFormat("Find %s %d",catalog[kind].name,b ? b->number : 1);
             } else label = TextFormat("Find %s",catalog[kind].name);
         }

@@ -14,6 +14,9 @@ typedef enum { KRABS, SPONGEBOB, DAVE, PATRICK, SQUIDWARD, SANDY, JUDY, HARRY, P
 static inline uint64_t resident_bit(int who) { return UINT64_C(1) << who; }
 _Static_assert(RESIDENT_COUNT <= 64, "Extend the resident masks");
 static inline bool is_bot(int who) { return who >= BOT_RED && who <= BOT_BLUE; }
+// The same diners can request a chum meal or still be full from one.
+enum { CHUM_DINERS = 1 + (BOT_BLUE - BOT_RED + 1) };
+static inline bool chum_diner(int who) { return who == PLANKTON || is_bot(who); }
 static inline bool is_officer(int who) { return who == OFFICER_TALL || who == OFFICER_SHORT; }
 static inline bool is_household(int who)
 {
@@ -346,6 +349,7 @@ typedef struct {
     IndoorJob tuxedo; // Squidward's search at home. The fixed image refuses him indoors, so it isn't in work[].
     CriticVisit critic; // Never at the same time as Gene's work slot.
     Prize prizes[PRIZE_LIMIT]; // In the order they were won, see prizes.h. Zero kind marks unused.
+    uint32_t dishes; // Learned recipes after Capsize For Her, a bit each, see dishes.h.
 } FirstDay;
 
 Cell find_cell(const GroundFind *item);
@@ -629,12 +633,15 @@ bool day_advance(FirstDay *day, int active_ticks, bool fast);
 bool day_advance_meal(FirstDay *day, int active_ticks, bool fast, int shore_pause);
 bool day_recipe(const FirstDay *day, int food);
 bool day_learned(const FirstDay *day, int product);
+int day_lesson(const FirstDay *day, int who); // recipe that serving who Toast teaches now, or -1
 bool day_can_start(const FirstDay *day, int slot, int food);
 bool day_start(FirstDay *day, int slot, int food);
 bool day_collect(FirstDay *day, int slot);
 bool day_discard(FirstDay *day, int slot, int food);
 // The job stays in its original slot. Capacity includes other open locations.
 bool day_collect_with_slots(FirstDay *day, int slot, int slots);
+// Called only by the two station collectors, after stock and rewards are committed.
+void day_craft_collected(FirstDay *day, int food, int portions);
 bool day_discard_with_slots(FirstDay *day, int slot, int food, int slots);
 int day_rent_left(const FirstDay *day, int who); // simulation ticks, -1 without a home
 bool day_take_rent(FirstDay *day, int who);
@@ -646,9 +653,14 @@ bool day_timed_wish(const FirstDay *day, int who);
 int day_wish_wait_limit(const FirstDay *day, int foods); // maximum ticks for a saved menu
 uint64_t day_wish_step(FirstDay *day, int ticks); // bit per refreshed resident
 Payout day_offer(const FirstDay *day, int who);
+int first_meal(int who); // what a neighbor wishes for on moving in
 int meal_coins(int food);
 int meal_fullness(int food); // Production ticks before the 1–3 second wish delay.
+bool meal_stock_only(int food); // Nobody asks for one unless a serving is there for them.
 bool day_deliver(FirstDay *day, int who, int served, Payout *paid);
+// Live Story rolls also reserve pantry servings for uncovered City orders.
+uint64_t city_story_wish_step(const struct City *city, FirstDay *day, int ticks);
+bool city_story_deliver(const struct City *city, FirstDay *day, int who, int served, Payout *paid);
 bool day_save(const FirstDay *day, const char *path);
 bool day_load(FirstDay *day, const char *path);
 

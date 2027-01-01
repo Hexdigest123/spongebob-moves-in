@@ -4,6 +4,7 @@
 #include "core/level.h"
 #include "core/outfits.h"
 #include "core/daily.h"
+#include "core/dishes.h"
 #include "core/prizes.h"
 #include "city_menu.h"
 #include "core/quests.h"
@@ -929,6 +930,7 @@ static void find_building(Game *g, int kind)
 static void tray_hint(Game *g, int food)
 {
     Station s = recipes[food].station;
+    turn_to_recipe(g,food);
     if (!city_second(g->city,s)) {
         editor_message(g,food == BOUQUET ? "Arrange a bouquet at the Flower Shop." :
                          food == CAPSIZE ? "Mix a bottle at the Perfume Shop." : meal_hint(food));
@@ -1109,6 +1111,15 @@ static void give_gift(Game *g, int food, int who)
     editor_message(g,TextFormat("%s: Thank you!   +%d coins   +%d XP",resident_names[who],paid.coins,paid.xp));
 }
 
+static void announce_recipe(Game *g)
+{
+    g->new_outfit = 0;
+    g->discovery = g->pending_recipes[0];
+    g->discovery_ticks = 5*SIM_HZ;
+    --g->pending_count;
+    memmove(g->pending_recipes,g->pending_recipes+1,g->pending_count*sizeof g->pending_recipes[0]);
+}
+
 void story_drop(Game *g, int who)
 {
     int food = g->drag_food;
@@ -1135,21 +1146,19 @@ void story_drop(Game *g, int who)
     }
     Payout paid;
     int limit = day_plot_limit(&g->day);
-    bool knew_croutons = day_recipe(&g->day,CROUTONS);
-    bool knew_salad = day_recipe(&g->day,SEA_SIR_SALAD);
+    int lesson = food == TOAST ? day_lesson(&g->day,who) : -1;
     bool requested = request_pending(&g->day,who);
-    if (!day_deliver(&g->day,who,w.served,&paid)) {
+    if (!city_story_deliver(g->city,&g->day,who,w.served,&paid)) {
         editor_message(g,g->day.kitchen.stock[food] ? "Can't collect the reward. Your meal is back in the tray." :
                                                      "That meal is out of stock.");
         return;
     }
-    if ((!knew_croutons && day_recipe(&g->day,CROUTONS)) ||
-        (!knew_salad && day_recipe(&g->day,SEA_SIR_SALAD))) {
-        g->discovery = knew_croutons ? SEA_SIR_SALAD : CROUTONS;
-        // An outfit's board makes way and comes back afterwards.
+    if (lesson >= 0) {
+        // Recipes get a full turn each. An interrupted outfit comes back afterwards.
+        g->pending_recipes[g->pending_count++] = lesson;
         if (g->discovery_ticks > 0 && g->new_outfit) g->outfits_seen &= ~(UINT32_C(1) << (g->new_outfit-1));
-        g->new_outfit = 0;
-        g->discovery_ticks = 5*SIM_HZ;
+        if (!g->discovery_ticks || g->new_outfit) announce_recipe(g);
+        turn_to_recipe(g,lesson);
     }
     encounter_greet(g,who);
     g->cue = recipe_drink(food) ? CUE_DRINK : CUE_FEED;
@@ -1686,6 +1695,10 @@ void story_outfits(Game *g)
 {
     g->dirty |= outfits_step(&g->day);
     if (g->discovery_ticks > 0 || g->activity_open) return;
+    if (g->pending_count) {
+        announce_recipe(g);
+        return;
+    }
     for (int i = 0; i < OUTFIT_COUNT; ++i) {
         uint32_t bit = UINT32_C(1) << i;
         if (!(g->day.outfits & ~g->outfits_seen & bit) || !day_present(&g->day,outfit_defs[i].who)) continue;
@@ -1706,6 +1719,31 @@ int pantry_items(const FirstDay *day, int items[PANTRY_ITEMS])
     if (day_built(day,CHUM_LOT)) items[count++] = PANTRY_PARTS;
     if (day->finds.driftwood) items[count++] = PANTRY_WOOD;
     return count;
+}
+
+int book_items(const FirstDay *day, int items[FOOD_COUNT])
+{
+    int count = 0;
+    for (int i = 0; i < FOOD_COUNT; ++i)
+        if (!dish_secret(day,i)) items[count++] = i;
+    return count;
+}
+
+int kitchen_recipes(const FirstDay *day, Station station, int foods[FOOD_COUNT])
+{
+    int count = 0;
+    for (int i = 0; i < FOOD_COUNT; ++i)
+        if (recipes[i].station == station && !orchard_only(i) && day_recipe(day,i)) foods[count++] = i;
+    return count;
+}
+
+void turn_to_recipe(Game *g, int food)
+{
+    int foods[FOOD_COUNT], count = kitchen_recipes(&g->day,recipes[food].station,foods);
+    DishPage menu = dish_page(count,RECIPE_ROWS,0);
+    if (menu.pages < 2) return;
+    for (int i = 0; i < count; ++i)
+        if (foods[i] == food) g->recipe_page = i/menu.rows;
 }
 
 static void pantry_action(Game *g, Action action)
@@ -1756,7 +1794,8 @@ static void pantry_action(Game *g, Action action)
             return;
         } else return;
     } else if (g->panel == RECIPES_PANEL && action.type == ACT_BOOK_PAGE) {
-        if (!BOOK_PAGED || value < 0 || value > (FOOD_COUNT-1)/PRODUCTS_PER_PAGE) return;
+        int items[FOOD_COUNT];
+        if (!BOOK_PAGED || value < 0 || value > (book_items(d,items)-1)/PRODUCTS_PER_PAGE) return;
         g->book_page = value;
     } else if (g->panel == RECIPES_PANEL && (action.type == ACT_BOOK_SELECT ||
                action.type == ACT_BOOK_LINK || action.type == ACT_BOOK_BACK)) {
@@ -1764,9 +1803,10 @@ static void pantry_action(Game *g, Action action)
             if (!g->book_depth) return;
             value = g->book_history[--g->book_depth];
         }
-        int i = 0;
-        while (i < FOOD_COUNT && recipes[i].did != value) ++i;
-        if (i == FOOD_COUNT) return;
+        int items[FOOD_COUNT], count = book_items(d,items), i = 0;
+        while (i < count && recipes[items[i]].did != value) ++i;
+        if (i == count) return;
+        turn_to_recipe(g,items[i]);
         if (action.type == ACT_BOOK_LINK) {
             if (!BOOK_PAGED || g->book_depth >= FOOD_COUNT) return;
             g->book_history[g->book_depth++] = g->book_product;
@@ -1778,15 +1818,18 @@ static void pantry_action(Game *g, Action action)
     g->cue = CUE_TAP;
 }
 
-// Recipes.csv Start Sound → Sound.csv. Patty and Krabby Patty use GrillSizzle.
-// Fried, garden, baked, flower, perfume and stinky starts all resolve to
-// Bwoop. Keep the action effects for unstaged voice sets and desktop recipes.
+// Recipes.csv Start Sound → Sound.csv. Patty, Krabby Patty and Krabby Klone use
+// GrillSizzle. Fried, garden, baked, soup, flower, perfume and stinky starts all
+// resolve to Bwoop. Keep the action effects for unstaged voice sets and desktop recipes.
 static AudioCue start_sound(int food)
 {
     switch (recipes[food].station) {
-    case GRILL: return food == KETCHUP || food == KELP_FRIES ? CUE_GRILL_PREP : CUE_GRILL;
+    case GRILL: return food == KETCHUP || food == KELP_FRIES || food == TOMATO_BISQUE || food == BRUSCHETTA ||
+                       food == KETCHUP_KABOBS || food == SAILORS_SURPRISE ? CUE_GRILL_PREP : CUE_GRILL;
     case FARM: case POTS: return CUE_PLANT;
-    case CHUM_GRILL: return food == CHUM_PATTY ? CUE_PREP : CUE_BAKE;
+    case CHUM_GRILL:
+        if (food == KRABBY_KLONE) return CUE_GRILL;
+        return food == CHUM_BURGER ? CUE_BAKE : CUE_PREP;
     case OVEN: case HOME_KITCHEN: case FRUIT: case JUICER: case CHUM_MILL:
     case FREEZER: case FLORIST: case PERFUMERY: return CUE_PREP;
     default: return CUE_BAKE;
@@ -1794,13 +1837,13 @@ static AudioCue start_sound(int food)
 }
 
 // Resources.csv Collected Sound is separate from the recipe's Ready Sound.
-// GardenCropCollected includes ketchup, juice, ice cream and finished gifts.
+// GardenCropCollected includes ketchup and its kabobs, juice, ice cream and finished gifts.
 static AudioCue collect_sound(int food)
 {
     switch (recipes[food].station) {
     case FARM: case POTS: return CUE_HARVEST;
     case FRUIT: case JUICER: case FREEZER: case FLORIST: case PERFUMERY: return CUE_INGREDIENT;
-    default: return food == KETCHUP ? CUE_INGREDIENT : CUE_COLLECT;
+    default: return food == KETCHUP || food == KETCHUP_KABOBS ? CUE_INGREDIENT : CUE_COLLECT;
     }
 }
 
@@ -2927,6 +2970,14 @@ void story_action(Game *g, Action action)
     case ACT_FIND:
         find_building(g, value);
         break;
+    case ACT_FIND_RECIPE: {
+        if (g->mode != STORY || g->tool != BROWSE || g->drag_food >= 0 || !task_recipe_target(g,value)) return;
+        Action target = ui_producer_target(g,value,NULL);
+        if (target.type == ACT_BRANCH_FIND) restaurant_action(g,target);
+        else if (target.type == ACT_FIND) find_building(g,target.value);
+        if (g->panel == NO_PANEL) turn_to_recipe(g,value);
+        break;
+    }
     case ACT_FIND_POT:
         if (g->panel == PANTRY_PANEL && !g->selling && (value == SEA_FLOWER || value == CUP_CORAL))
             find_pot(g,value);
@@ -2967,6 +3018,16 @@ void story_action(Game *g, Action action)
         GardenPage page = planting_page(g->station,day_slots(d,g->station),g->garden_page);
         if (value < 0 || value >= page.pages || value == page.index) return;
         g->garden_page = value;
+        g->message_time = 0;
+        g->cue = CUE_TAP;
+        break;
+    }
+    case ACT_DISH_PAGE: {
+        if (g->mode != STORY || g->tool != BROWSE || g->panel != PRODUCTION_PANEL || g->drag_food >= 0) return;
+        int foods[FOOD_COUNT];
+        DishPage menu = dish_page(kitchen_recipes(d,g->station,foods),RECIPE_ROWS,g->recipe_page);
+        if (value < 0 || value >= menu.pages || value == menu.index) return;
+        g->recipe_page = value;
         g->message_time = 0;
         g->cue = CUE_TAP;
         break;

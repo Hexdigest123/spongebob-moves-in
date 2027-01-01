@@ -5,6 +5,7 @@
 #include "ui/widgets.h"
 #include "core/city_internal.h"
 #include "core/day_codec.h"
+#include "core/dishes.h"
 #include "core/elapsed.h"
 #include "core/level.h"
 #include "core/preferences.h"
@@ -126,7 +127,9 @@ static void reload(FirstDay *d)
     uint8_t before[DAY_SAVE_BYTES], after[DAY_SAVE_BYTES];
     size_t size = day_encode(d,before);
     bool newest = day_placed(d,BILL_LOT) || day_placed(d,SQUILLIAM_LOT) || d->newcomer_line[0] || d->newcomer_line[1];
-    CHECK(size && (memcmp(before,"BBEF",4) == 0) == newest && (size == BBEF_SIZE) == newest);
+    // A learned dish puts a part around the same image.
+    const uint8_t *image = before+(d->dishes ? 8 : 0);
+    CHECK(size && (memcmp(image,"BBEF",4) == 0) == newest && (d->dishes || (size == BBEF_SIZE) == newest));
     FirstDay back;
     CHECK(day_save(d,path) && day_load(&back,path) && !remove(path));
     CHECK(day_encode(&back,after) == size && !memcmp(before,after,size));
@@ -446,15 +449,16 @@ static void jobs(FirstDay d)
 
 // Wishtables.csv 9 and 7, limited to dishes that the desktop town can make.
 static const struct { int who, food; unsigned weight; } wishes[] = {
-    {BILL,BURGER,400000}, {BILL,SALAD,400000}, {BILL,TOAST,6},
-    {SQUILLIAM,JELLY_PATTY,400000}, {SQUILLIAM,JELLIED_TOAST,400000},
-    {SQUILLIAM,SEA_SIR_SALAD,719999}, {SQUILLIAM,TOAST,10}
+    {BILL,BURGER,400000}, {BILL,SALAD,400000}, {BILL,BANANA_ICE,1199999}, {BILL,TOAST,6},
+    {SQUILLIAM,BURGER,719999}, {SQUILLIAM,JELLY_PATTY,400000}, {SQUILLIAM,JELLIED_TOAST,400000},
+    {SQUILLIAM,SEA_SIR_SALAD,719999}, {SQUILLIAM,BRUSCHETTA,719999}, {SQUILLIAM,TOMATO_BISQUE,719999},
+    {SQUILLIAM,TOAST,10}
 };
 enum { WISHES = sizeof wishes/sizeof *wishes };
 
 // Wait out one wish after the other. Nobody may get stuck on the same
-// impossible dish, even with nothing but Toast left to ask for.
-static void patience(FirstDay d, int who, int expected)
+// impossible dish or on Toast alone.
+static void patience(FirstDay d, int who)
 {
     int seen = 0;
     d.wishes[who].wait = 0;
@@ -467,12 +471,11 @@ static void patience(FirstDay d, int who, int expected)
         CHECK(next != food || next == TOAST); // Only Toast can follow itself.
         seen |= next == TOAST ? 1 : 2;
     }
-    CHECK(seen == expected);
+    CHECK(seen == 3);
 }
 
 static void wish_cycle(void)
 {
-    enum { TOAST_ONLY = 1, BOTH = 3 };
     for (int i = 0; i < NEW_HOMES; ++i)
         for (int food = 0; food < FOOD_COUNT; ++food) {
             unsigned weight = 0;
@@ -484,22 +487,23 @@ static void wish_cycle(void)
     // The first towns they move into have none of the later kitchens.
     FirstDay d = settled(neighbors_town());
     CHECK(day_recipe(&d,BURGER) && day_recipe(&d,SALAD) && day_recipe(&d,TOAST) && !day_recipe(&d,JELLIED_TOAST));
-    patience(d,BILL,BOTH);
-    patience(d,SQUILLIAM,TOAST_ONLY);
+    patience(d,BILL);
+    patience(d,SQUILLIAM);
     d = settled(judys_town());
-    patience(d,SQUILLIAM,BOTH);
+    patience(d,SQUILLIAM);
 
     // Every dish on the two tables, bought and paid for.
     Town t;
     d.jelly_toast_made = 1;
     d.kitchen.xp = level_start(30);
-    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){MARKET,31,0}));
+    CHECK(day_town(&d,&t) && day_build(&d,&t,(Object){MARKET,31,0}) && day_build(&d,&t,(Object){ICE_CREAM,31,4}));
     for (int who = KRABS; who <= SPONGEBOB; ++who) { // Croutons, then Sea Sir Salad.
         d.wishes[who] = (Wish){TOAST,0,d.wishes[who].served};
         ++d.kitchen.stock[TOAST];
         CHECK(day_deliver(&d,who,d.wishes[who].served,NULL));
         d.croutons_made = 1;
     }
+    CHECK(dish_learn(&d,BRUSCHETTA) && dish_learn(&d,TOMATO_BISQUE));
     for (int n = 0; n < WISHES; ++n) {
         FirstDay own = d;
         int who = wishes[n].who, food = wishes[n].food;

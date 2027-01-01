@@ -853,9 +853,9 @@ static bool valid_owner(const City *city, const CityRecord *record)
     int kind = parent->building.object.kind;
     if (record->type == CITY_NEIGHBOR) {
         CityNeighbor n = record->neighbor;
-        if ((kind != CONE_HOME && !civilian_house_kind(kind)) || (unsigned)n.food >= FOOD_COUNT || !wish_food(n.food) ||
+        if ((kind != CONE_HOME && !civilian_house_kind(kind)) || (unsigned)n.food >= PAPRIKA || !wish_food(n.food) ||
             !day_recipe(city->story,n.food) || n.served < 0 || n.wait < 0 ||
-            n.wait > day_wish_wait_limit(city->story,FOOD_COUNT) || (n.wait && !n.served)) return false;
+            n.wait > day_wish_wait_limit(city->story,PAPRIKA) || (n.wait && !n.served)) return false;
     } else if (record->type == CITY_ORDER) {
         CityOrder o = record->order;
         Station station = branch_station(kind);

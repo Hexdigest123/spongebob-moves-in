@@ -57,6 +57,31 @@ const Recipe recipes[FOOD_COUNT] = {
     [BOUQUET] = {"Friendly Flower Bouquet", 60014, FLORIST, 1800, 1, 0, 20, {[SEA_FLOWER] = 5}},
     [CAPSIZE] = {"Capsize For Her", 70001, PERFUMERY, 900, 1, 0, 22,
                  {[SEA_FLOWER] = 2, [CUP_CORAL] = 2}},
+    [TOMATO_BISQUE] = {"Tomato Bisque", 28, GRILL, 86400, 1, 0, 43, {[TOMATO] = 30, [ONION] = 8}},
+    [DUTCHMANS_DOUBLE] = {"Dutchman's Double", 16, GRILL, 600, 1, 0, 16,
+                          {[LETTUCE] = 2, [TOMATO] = 2, [FOOD_KELP] = 2, [KETCHUP] = 2,
+                           [PATTY] = 2, [BUN] = 1}},
+    [SEAWEED_SALAD] = {"Seaweed Salad", 22, GRILL, 300, 1, 0, 12,
+                       {[LETTUCE] = 3, [TOMATO] = 1, [ONION] = 1, [FOOD_KELP] = 3}},
+    [CRYING_JOHNNY] = {"Crying Johnny", 15, GRILL, 240, 1, 0, 12,
+                       {[BUN] = 1, [LETTUCE] = 1, [TOMATO] = 1, [ONION] = 3,
+                        [PATTY] = 1, [KETCHUP] = 1}},
+    [BRUSCHETTA] = {"Barnacle Bruschetta", 27, GRILL, 900, 1, 0, 16, {[TOMATO] = 6, [TOAST] = 1}},
+    [VEGGIE_PATTY] = {"Veggie Patty", 40, GRILL, 90, 1, 0, 10,
+                      {[LETTUCE] = 2, [TOMATO] = 2, [BUN] = 1, [KETCHUP] = 1}},
+    [KETCHUP_KABOBS] = {"Cubed Ketchup Kabobs", 95, GRILL, 1800, 1, 0, 18, {[KETCHUP] = 4}},
+    [KRABBY_KLONE] = {"Krabby Klone", 9511, CHUM_GRILL, 86400, 1, 0, 24,
+                      {[BUN] = 1, [LETTUCE] = 1, [ONION] = 1, [TOMATO] = 1,
+                       [CHUM_PATTY] = 1, [KETCHUP] = 1}},
+    [WANNANANA] = {"Wannanana", 30011, JUICER, 300, 1, 0, 14, {[BANANA] = 4}},
+    [LEMON_GELATO] = {"Lemon Gelato", 40005, FREEZER, 900, 1, 0, 17, {[LEMON] = 4}},
+    [SAILORS_SURPRISE] = {"Sailor's Surprise", 25, GRILL, 60, 1, 0, 18, {[BURGER] = 2, [FOOD_KELP] = 4}},
+    [PAPRIKA] = {"Paprika", 9007, FRUIT, 30, 1, 10, 1, {0}},
+    [CHUM_SLURRY] = {"Chum Slurry", 9502, CHUM_MILL, 7200, 1, 30, 2, {0}},
+    [CHUM_GREASE] = {"Chum Grease", 9503, CHUM_MILL, 14400, 1, 25, 4, {0}},
+    [CHUM_SHAKE] = {"Chum Shake", 9504, CHUM_GRILL, 3600, 1, 0, 1, {[CHUM_SLURRY] = 1}},
+    [CHUM_FRIES] = {"Chum Fries", 9506, CHUM_GRILL, 14400, 1, 0, 4,
+                    {[CHUM_GREASE] = 1, [POTATO] = 2, [PAPRIKA] = 1}},
 };
 
 int recipe_jelly(int food)
@@ -67,14 +92,16 @@ int recipe_jelly(int food)
 bool recipe_drink(int food)
 {
     if (food < 0 || food >= FOOD_COUNT) return false;
-    return recipes[food].station == JUICER || recipes[food].station == SHAKE_BAR || food == SALTY_BANANA;
+    return recipes[food].station == JUICER || recipes[food].station == SHAKE_BAR ||
+           food == SALTY_BANANA || food == CHUM_SHAKE;
 }
 
 bool wish_food(int food)
 {
     return food == BURGER || food == SALAD || food == TOAST || food == SEA_SIR_SALAD ||
-           food == JELLIED_TOAST || food == JELLY_PATTY || food == CHUM_BURGER ||
-           food == SEA_SALT || food == KELP_FRIES || food == BANANA_BREAD || recipe_drink(food);
+           food == JELLIED_TOAST || food == JELLY_PATTY || chum_meal(food) ||
+           food == SEA_SALT || food == BANANA_ICE || food == KELP_FRIES || food == BANANA_BREAD ||
+           recipe_drink(food) || (food >= TOMATO_BISQUE && food <= SAILORS_SURPRISE);
 }
 
 int stock_limit(int food, int slots)
@@ -86,8 +113,9 @@ int stock_limit(int food, int slots)
         [CHUM_MILL]=MILL_COUNT, [CHUM_GRILL]=CHUM_GRILL_COUNT, [SHAKE_BAR]=SHAKE_COUNT, [FREEZER]=1,
         [POTS]=1, [FLORIST]=1, [PERFUMERY]=1
     };
-    bool raw = r->station == FARM || r->station == FRUIT || r->station == POTS;
-    bool finished = (wish_food(food) && food != TOAST) || gift_item(food);
+    bool raw = r->station == FARM || (r->station == FRUIT && food != PAPRIKA) || r->station == POTS;
+    // Toast and Banana Ice Cream are also ingredients.
+    bool finished = (wish_food(food) && food != TOAST && food != BANANA_ICE) || gift_item(food);
     // The total across locations can exceed the original kitchen's job array.
     int64_t limit = raw ? 40 : finished ? 10 : 20;
     int64_t extra = slots-starter[r->station];
@@ -126,21 +154,31 @@ void kitchen_init(Kitchen *k)
 }
 
 /* Saved runs in append order. Each station's ordinals continue in its next run. */
+#define STORY_RUNS(X) \
+    X(FARM, START_PLOTS) X(GRILL, 2) X(OVEN, 3) \
+    X(FARM, PLOT_COUNT - START_PLOTS) X(GRILL, GRILL_COUNT - 2) X(OVEN, OVEN_COUNT - 3) \
+    X(HOME_KITCHEN, 1) X(FRUIT, FRUIT_COUNT) X(JUICER, JUICER_COUNT) \
+    X(HOME_KITCHEN, HOME_COUNT - 1) \
+    X(CHUM_MILL, MILL_COUNT) X(CHUM_GRILL, CHUM_GRILL_COUNT) \
+    /* Level 6–10 jobs, in level_jobs order. */ \
+    X(OVEN, 1) X(FRUIT, 1) X(JUICER, 1) X(CHUM_GRILL, 1) X(GRILL, 1) \
+    X(SHAKE_BAR, SHAKE_COUNT) X(FREEZER, FREEZER_COUNT) \
+    X(POTS, POT_COUNT) X(FLORIST, GIFT_SLOTS) X(PERFUMERY, GIFT_SLOTS)
+#define ALL_SLOTS(s, n) + (n)
+#define CHUM_SLOTS(s, n) + ((s) == FRUIT || (s) == CHUM_MILL || (s) == CHUM_GRILL ? (n) : 0)
+_Static_assert(0 STORY_RUNS(ALL_SLOTS) == STORY_JOBS, "Count every saved Story slot");
+_Static_assert(0 STORY_RUNS(CHUM_SLOTS) == CHUM_JOB_LIMIT, "Revisit the CHUM job bound");
+#define JOB_RUN(s, n) {s, n},
 static const struct { Station station; int count; } runs[] = {
-    {FARM, START_PLOTS}, {GRILL, 2}, {OVEN, 3},
-    {FARM, PLOT_COUNT - START_PLOTS}, {GRILL, GRILL_COUNT - 2}, {OVEN, OVEN_COUNT - 3},
-    {HOME_KITCHEN, 1}, {FRUIT, FRUIT_COUNT}, {JUICER, JUICER_COUNT},
-    {HOME_KITCHEN, HOME_COUNT - 1},
-    {CHUM_MILL, MILL_COUNT}, {CHUM_GRILL, CHUM_GRILL_COUNT},
-    // Level 6–10 jobs, in level_jobs order.
-    {OVEN, 1}, {FRUIT, 1}, {JUICER, 1}, {CHUM_GRILL, 1}, {GRILL, 1},
-    {SHAKE_BAR, SHAKE_COUNT},
-    {FREEZER, FREEZER_COUNT},
-    {POTS, POT_COUNT}, {FLORIST, GIFT_SLOTS}, {PERFUMERY, GIFT_SLOTS},
+    STORY_RUNS(JOB_RUN)
     // Keep each run fixed: later plots follow the previous paid pot jobs.
     {FARM, CITY_PLOT_STEP}, {POTS, CITY_POT_STEP},         // 72–83, 84–89
     {FARM, 2 * CITY_PLOT_STEP}, {POTS, 2 * CITY_POT_STEP}, // 90–113, 114–125
 };
+#undef JOB_RUN
+#undef CHUM_SLOTS
+#undef ALL_SLOTS
+#undef STORY_RUNS
 
 // From plot 49 onward each expansion appends twelve plots then six pots.
 // The earlier double run above must keep its original order.
