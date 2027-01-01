@@ -746,9 +746,10 @@ static void prize_codes(void)
         CHECK(get32(data+list+12+20*i) == 118u+i);
     reload();
     for (int i = 0; i < REWARDS; ++i) CHECK(day.prizes[i].kind == winter->rewards[i].kind);
-    // Neither the review layout ID nor the future episode's PRIZ code is a gift yet.
+    // Review IDs stay out of PRIZ. The episode's mandatory flower never uses a prize slot.
     CHECK(!prize_win(&day,NORTH_POLE) && !prize_count(&day,NORTH_POLE));
-    const uint32_t invalid[] = {132,NORTH_POLE,20075};
+    CHECK(!prize_win(&day,POINSETTIA) && !prize_count(&day,POINSETTIA));
+    const uint32_t invalid[] = {132,NORTH_POLE,20075,POINSETTIA,20068};
     for (size_t i = 0; i < sizeof invalid/sizeof *invalid; ++i) {
         put32(data+list+12,invalid[i]);
         sign(data,size);

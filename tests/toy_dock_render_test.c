@@ -1,9 +1,10 @@
 /* HEX-791: the two Toy Factory Dock drawings and the completed winter street.
  * --pictures DIR, --clip DIR or --comparisons DIR. Append --hd for 1080p
- * or --small for a 640x360 comparison. --north-pole [DIR] reviews the sign
- * on the same street without changing the original dock exports. */
+ * or --small for a 640x360 comparison. --north-pole [DIR] reviews the sign;
+ * --poinsettia [DIR] adds the flower in both facings on the same street. */
 #include "toy_dock_street.h"
 #include "north_pole.h"
+#include "poinsettia.h"
 #include "render/lighting.h"
 #include "render/shadows.h"
 
@@ -398,20 +399,20 @@ static void tour(Viewport window, int t)
     art.dock_occupied = t >= TRANSPORT;
 }
 
-static void wide_views(const char *dir, Viewport window)
+static void wide_views(const char *dir, Viewport window, const char *prefix)
 {
     camera(window,-43,-14,.90f);
     game.sky_ticks = DUSK;
-    snap(dir,"street-dusk");
+    snap(dir,TextFormat("%sstreet-dusk",prefix));
     game.sky_ticks = DAY;
-    snap(dir,"street-day");
+    snap(dir,TextFormat("%sstreet-day",prefix));
     game.sky_ticks = NIGHT;
-    snap(dir,"street-night");
+    snap(dir,TextFormat("%sstreet-night",prefix));
 }
 
 static void pictures(const char *dir, Viewport window, bool compare)
 {
-    if (!compare) wide_views(dir,window);
+    if (!compare) wide_views(dir,window,"");
     view = window;
     // Same visitor poses, snow, lamps and camera in every alignment pair.
     static const int zoom[] = {ZOOM_MIN,ZOOM_HOME,ZOOM_MAX};
@@ -439,49 +440,55 @@ static void pictures(const char *dir, Viewport window, bool compare)
     }
 }
 
-static void pole_views(const char *dir, Viewport window, int sign)
+static void decoration_views(const char *dir, Viewport window, int index)
 {
     CHECK(art.dock_occupied);
-    if (dir) wide_views(dir,window);
+    const char *prefix = game.town.flipped[index] ? "flipped-" : "";
+    if (dir) wide_views(dir,window,prefix);
     view = window;
     static const char *const labels[ZOOM_MAX+1] = {[ZOOM_MIN]="0625",[ZOOM_HOME]="100",[ZOOM_MAX]="200"};
     for (int z = ZOOM_MIN; z <= ZOOM_MAX; ++z) {
         const char *label = labels[z];
         if (z == ZOOM_MAX) frame(z,-406,-49);
         else frame(z,-43,-14);
-        pole_zoom(&game,&art,view,sign);
+        if (game.town.objects[index].kind == POINSETTIA) flower_zoom(&game,&art,view,index);
+        else pole_zoom(&game,&art,view,index);
         if (!dir || !label || (window.width > VIEW_W && z != ZOOM_MAX)) continue;
         game.sky_ticks = DAY;
-        snap(dir,TextFormat("%s-day",label));
+        snap(dir,TextFormat("%s%s-day",prefix,label));
         if (window.width <= VIEW_W) {
-            game.selected = sign;
-            snap(dir,TextFormat("%s-outline",label));
+            game.selected = index;
+            snap(dir,TextFormat("%s%s-outline",prefix,label));
             game.selected = -1;
         }
         game.sky_ticks = DUSK;
-        snap(dir,TextFormat("%s-dusk",label));
-        if (z == ZOOM_MAX) {
+        snap(dir,TextFormat("%s%s-dusk",prefix,label));
+        if (z == ZOOM_MAX && !game.town.flipped[index]) {
             // Same tick and camera, with only the final decoration removed.
-            CHECK(sign == game.town.count-1);
+            CHECK(index == game.town.count-1);
             --game.town.count;
             snap(dir,"before");
             ++game.town.count;
         }
         game.sky_ticks = NIGHT;
-        snap(dir,TextFormat("%s-night",label));
+        snap(dir,TextFormat("%s%s-night",prefix,label));
     }
 }
 
-typedef enum { DOCK_REVIEW, DOCK_FILM, DOCK_COMPARISON, POLE_REVIEW } Review;
+typedef enum { DOCK_REVIEW, DOCK_FILM, DOCK_COMPARISON, POLE_REVIEW, FLOWER_REVIEW, FLOWER_FLIPPED } Review;
 
 static void scene(const char *dir, Review review)
 {
     Viewport window = view;
     dock_block(&game);
     Cell original = game.neighbors[KRABS];
-    Cell steps[] = {visit(FACTORY,-3,7),visit(APARTMENTS,5,0),visit(CAFE,8,-4),visit(DOCK,-3,10)};
+    // Exercise every entrance and the loading apron on the furnished street.
     dock_street(&game);
-    int sign = review == POLE_REVIEW ? north_pole(&game) : -1;
+    int decoration = -1;
+    if (review == POLE_REVIEW) decoration = north_pole(&game);
+    if (review == FLOWER_REVIEW || review == FLOWER_FLIPPED)
+        decoration = poinsettia(&game,review == FLOWER_FLIPPED);
+    Cell steps[] = {visit(FACTORY,-3,7),visit(APARTMENTS,5,0),visit(CAFE,8,-4),visit(DOCK,-3,10)};
     for (int i = 0; i < 4; ++i)
         for (int j = i+1; j < 4; ++j) check_road(&game,steps[i],steps[j]);
     game.neighbors[KRABS] = original;
@@ -524,7 +531,7 @@ static void scene(const char *dir, Review review)
             UnloadImage(a);
             UnloadImage(b);
         }
-        if (review == POLE_REVIEW && t == GREETING) pole_views(dir,window,sign);
+        if (decoration >= 0 && t == GREETING) decoration_views(dir,window,decoration);
         if (t == GREETING && review != DOCK_FILM) tour(window,t);
         CHECK(sim_advance(&game.clock,1./SIM_HZ,false) == 1);
         walk_to_bell(&route,original,t);
@@ -543,8 +550,10 @@ int main(int argc, char **argv)
     bool stills = (argc == 3 || hd) && !strcmp(argv[1],"--pictures");
     bool small = argc == 4 && !strcmp(argv[3],"--small");
     bool compare = (argc == 3 || hd || small) && !strcmp(argv[1],"--comparisons");
-    bool pole = (argc == 2 || argc == 3 || hd || small) && !strcmp(argv[1],"--north-pole");
-    CHECK(argc == 1 || film || stills || compare || pole);
+    bool decoration = argc == 2 || argc == 3 || hd || small;
+    bool pole = decoration && !strcmp(argv[1],"--north-pole");
+    bool flower = decoration && !strcmp(argv[1],"--poinsettia");
+    CHECK(argc == 1 || film || stills || compare || pole || flower);
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN|FLAG_MSAA_4X_HINT);
     int initial = hd ? 1920 : small ? VIEW_W/2 : VIEW_W;
@@ -561,14 +570,22 @@ int main(int argc, char **argv)
     CHECK(art.transport_lights.id && art.transport_cutout.id && art.transport.id && !art.dock_occupied);
     check_stencil(compare ? argv[2] : NULL);
     if (compare) check_neighbor(argv[2]);
-    if (pole) {
+    if (pole || flower) {
         const char *dir = argc > 2 ? argv[2] : NULL;
-        pole_art(&art,initial <= VIEW_W ? dir : NULL);
+        const char *masks = initial <= VIEW_W ? dir : NULL;
+        if (flower) flower_art(&art,masks);
+        else pole_art(&art,masks);
         for (int width = dir ? initial : VIEW_W/2; width <= (dir ? initial : VIEW_W); width *= 2) {
             view = street_view(width);
             CHECK(view.width == width);
-            pole_depth(&game,&art,&crew,view);
-            scene(dir,POLE_REVIEW);
+            if (flower) {
+                flower_depth(&game,&art,&crew,view);
+                scene(dir,FLOWER_REVIEW);
+                scene(dir,FLOWER_FLIPPED);
+            } else {
+                pole_depth(&game,&art,&crew,view);
+                scene(dir,POLE_REVIEW);
+            }
         }
     } else if (argc == 1) {
         for (int width = VIEW_W/2; width <= VIEW_W; width *= 2) {
@@ -582,7 +599,7 @@ int main(int argc, char **argv)
             city_free(game.city);
         }
     }
-    if (!pole) scene(argc == 1 ? NULL : argv[2],film ? DOCK_FILM : compare ? DOCK_COMPARISON : DOCK_REVIEW);
+    if (!pole && !flower) scene(argc == 1 ? NULL : argv[2],film ? DOCK_FILM : compare ? DOCK_COMPARISON : DOCK_REVIEW);
     rlCheckErrors();
     elf_workers_free(&crew);
     fran_free(&fran);
